@@ -151,3 +151,61 @@ def test_employment_word_in_unrelated_sentence_is_not_period(ctx_c):
 
     p = Posting(sentences=[Sentence(sent_id="intro-1", section="intro", text="데이터를 제품 자산으로 전환합니다")])
     assert not answer("정규직 전환 돼요?", p, None).found
+
+
+# ------------------------------------------------------------------ 바꿔 말한 질문 (A17)
+
+PE_POSTING = """# title: 프로덕트 엔지니어
+[팀 소개]
+우리 팀은 공유 자전거 예약 경험을 만듭니다.
+[제품 영역의 주인으로 일합니다]
+이 팀의 엔지니어는 정해진 화면을 옮기는 사람이 아니라, 사용자의 진짜 문제를 찾아 끝까지 해결하는 사람입니다.
+주요 업무
+- 예약 화면을 설계하고 구현합니다
+자격 요건
+- TypeScript로 제품을 만든 경험이 있는 분
+- 모호한 요구를 스스로 구체화해 끝까지 책임지는 분
+- 동료와 활발히 소통하는 분
+우대 사항
+- A/B 테스트를 설계해 본 경험
+"""
+
+
+@pytest.fixture(scope="module")
+def pe():
+    bl = load_baseline()
+    p = parse_posting(PE_POSTING)
+    return p, classify(p, bl)
+
+
+@pytest.mark.parametrize("q", [
+    "이 팀은 어떤 능력을 중요시 하나요?",
+    "어떤 사람을 원하나요?",
+    "인재상이 뭐예요?",
+    "필요한 역량은?",
+    "이 회사가 중요하게 보는 자질은?",
+    "What skills are important?",
+])
+def test_paraphrased_value_questions_found(pe, q):
+    p, js = pe
+    a = answer(q, p, js)
+    assert a.found, q
+    secs = {s.sent_id: s.section for s in p.sentences}
+    assert any(secs[i] in ("required", "preferred") for i in a.sent_ids)
+    assert retrieve(q, p, js)
+
+
+def test_problem_question_uses_synonyms_and_skips_heading(pe):
+    p, js = pe
+    a = answer("이 팀은 어떤 문제를 가장 중요하게 보나요?", p, js)
+    texts = [p.text_of(i) for i in a.sent_ids]
+    assert a.found and any("진짜 문제" in t for t in texts)
+    assert not any(t.startswith("[") for t in texts)  # 소제목 줄은 근거가 아니다
+
+
+def test_heading_like_never_evidence(pe):
+    from jdlens.engine.chat import is_heading_like
+    p, js = pe
+    assert is_heading_like("[제품 영역의 주인으로 일합니다]") and not is_heading_like("문제를 [끝까지] 해결합니다")
+    for q in ["제품 영역의 주인은?", "주인으로 일하나요?"]:
+        assert all(not is_heading_like(p.text_of(i)) for i in answer(q, p, js).sent_ids)

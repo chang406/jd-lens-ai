@@ -31,7 +31,7 @@ def test_ai_mode_end_to_end_under_budget():
     settings = get_settings()
     provider = make_provider(settings)
     assert provider is not None
-    report = analyze_text(POSTING, materials_text="- Python으로 설치 점검 스크립트 개발", options=AnalyzeOptions(prep_weeks=1), provider=provider)
+    report = analyze_text(POSTING, materials_text="- Python으로 설치 점검 스크립트 개발", options=AnalyzeOptions(), provider=provider)
     assert report.mode == "ai"
     assert report.signals
     assert report.usage.cost_usd <= settings.max_cost_usd + 0.02

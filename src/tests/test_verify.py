@@ -55,7 +55,7 @@ def _materials() -> Materials:
 
 def _proposal(pid: str = "P1", **kw) -> Proposal:
     base = dict(proposal_id=pid, kind="new", title="t", one_liner="o", why="w", signal_ids=["S1"],
-                deliverables=["d"], weekly_plan=["1주차", "2주차"], done_criteria=["a", "b"], weeks=2)
+                deliverables=["d"], minimum=["a", "b"], extension=["c"])
     base.update(kw)
     return Proposal(**base)
 
@@ -63,7 +63,7 @@ def _proposal(pid: str = "P1", **kw) -> Proposal:
 @pytest.fixture
 def ctx() -> VerifyContext:
     return VerifyContext(posting=_posting(), judgements=_judgements(), materials=_materials(),
-                         prep_weeks=2, today=TODAY, fetched_pages={URL: PAGE})
+                         today=TODAY, fetched_pages={URL: PAGE})
 
 
 @pytest.fixture
@@ -84,7 +84,7 @@ def report() -> Report:
             Diagnosis(signal_id="S2", verdict="missing"),
         ],
         coverage=Coverage(strong_total=1, strong_proven=1, strong_partial=0),
-        proposals=[_proposal("P1", fact_ids=["T1"]), _proposal("P2", signal_ids=["S2"], weeks=1, weekly_plan=["1주차"])],
+        proposals=[_proposal("P1", fact_ids=["T1"]), _proposal("P2", signal_ids=["S2"])],
         rewrites=[Rewrite(line_id=2, after="배치 장애를 Python 스크립트로 자동 재시작해 [채워 넣기: 시간]을 줄였습니다.",
                           signal_ids=["S1"])],
         facts=[Fact(fact_id="T1", summary="s", url=URL, published_at=date(2026, 11, 20),
@@ -218,15 +218,22 @@ def test_v6_unknown_line(report, ctx):
     [
         (dict(signal_ids=["S9"]), "없는 신호"),
         (dict(fact_ids=["T9"]), "없는 사실"),
-        (dict(done_criteria=["a", " "]), "완료 기준"),
-        (dict(weeks=3, weekly_plan=["1", "2", "3"]), "준비 기간"),
-        (dict(weeks=2, weekly_plan=["1"]), "주차 계획"),
+        (dict(minimum=["a", " "]), "최소 버전"),
+        (dict(extension=[]), "확장 기준"),
     ],
 )
 def test_v7_proposals(report, ctx, kw, needle):
     report.proposals[0] = _proposal("P1", **kw)
     vs = verify(report, ctx)
     assert _rules(vs) == [("V7", "제안:P1")] and needle in vs[0].reason
+
+
+def test_v7_more_than_two_proposals(report, ctx):
+    """제안은 2개 고정: 초과분은 V7로 빠진다 (A17)."""
+    while len(report.proposals) < 3:
+        report.proposals.append(_proposal(f"P{len(report.proposals) + 1}"))
+    vs = verify(report, ctx)
+    assert ("V7", "제안:P3") in _rules(vs) and ("V7", "제안:P1") not in _rules(vs)
 
 
 # ------------------------------------------------------------------ apply
@@ -276,16 +283,15 @@ MATERIALS = (
 
 
 @pytest.mark.parametrize("path", POSTINGS, ids=lambda p: p.name)
-@pytest.mark.parametrize("weeks", [1, 2, 3])
 @pytest.mark.parametrize("with_materials", [False, True])
-def test_engine_reports_have_zero_violations(path, weeks, with_materials):
+def test_engine_reports_have_zero_violations(path, with_materials):
     mats = MATERIALS if with_materials else None
     r = analyze_text(path.read_text(encoding="utf-8"), materials_text=mats,
-                     options=AnalyzeOptions(prep_weeks=weeks), today=TODAY)
+                     options=AnalyzeOptions(), today=TODAY)
     assert r.mode == "basic"
     assert r.excluded == []
     ctx = VerifyContext(posting=r.posting, judgements=r.judgements, materials=r.materials,
-                        prep_weeks=weeks, today=TODAY)
+                        today=TODAY)
     assert verify(r, ctx) == []
 
 

@@ -16,6 +16,7 @@ import re
 import socket
 from collections.abc import Callable
 from datetime import date, datetime, timezone
+from typing import Any
 from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
@@ -243,8 +244,83 @@ def _jsonld_date(soup: BeautifulSoup) -> date | None:
     return None
 
 
+# 채용 사이트가 페이지 안에 넣어 두는 공고 데이터 (원티드 등 Next.js 페이지의 __NEXT_DATA__, A20).
+# 화면 글자는 "상세 정보 더 보기"로 접힌 부분이 빠지고 버튼·저작권 문구가 섞이지만, 이 데이터에는 본문 전체가 있다.
+_JD_FIELDS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("intro", "company_description", "companyIntro"), "회사 소개"),
+    (("main_tasks", "mainTasks", "responsibilities"), "주요 업무"),
+    (("requirements", "qualifications"), "자격 요건"),
+    (("preferred_points", "preferredPoints", "preferred"), "우대 사항"),
+    (("benefits",), "혜택 및 복지"),
+)
+_JD_MIN_FIELDS = 2  # 이 중 2개 이상 (주요 업무·자격 요건·우대 사항 등)이 글자로 있어야 공고 데이터로 본다
+
+
+def _find_jd_dict(o: Any, depth: int = 0) -> dict | None:
+    if depth > 12:
+        return None
+    if isinstance(o, dict):
+        keys = {k for names, _ in _JD_FIELDS[1:] for k in names}
+        hits = sum(1 for k in keys if isinstance(o.get(k), str) and o[k].strip())
+        if hits >= _JD_MIN_FIELDS:
+            return o
+        for v in o.values():
+            found = _find_jd_dict(v, depth + 1)
+            if found is not None:
+                return found
+    elif isinstance(o, list):
+        for v in o[:200]:
+            found = _find_jd_dict(v, depth + 1)
+            if found is not None:
+                return found
+    return None
+
+
+def _text_of_field(v: str) -> str:
+    if "<" in v and ">" in v:  # HTML 조각이면 글자만
+        inner = BeautifulSoup(v, "html.parser")
+        for br in inner.find_all("br"):
+            br.replace_with("\n")
+        for el in inner.find_all(["p", "li", "div"]):
+            el.insert_after("\n")
+        v = inner.get_text()
+    return "\n".join(ln.strip() for ln in v.splitlines() if ln.strip())
+
+
+def _embedded_posting(soup: BeautifulSoup) -> tuple[str, str | None] | None:
+    """페이지에 든 공고 데이터에서 (본문, 직무명). 없으면 None."""
+    tag = soup.find("script", id="__NEXT_DATA__")
+    if isinstance(tag, Tag):
+        try:
+            data = json.loads(tag.string or tag.get_text() or "")
+        except ValueError:
+            data = None
+        jd = _find_jd_dict(data) if data is not None else None
+        if jd is not None:
+            parts: list[str] = []
+            for names, heading in _JD_FIELDS:
+                val = next((jd[k] for k in names if isinstance(jd.get(k), str) and jd[k].strip()), None)
+                if val:
+                    parts.append(f"[{heading}]\n{_text_of_field(val)}")
+            pos = jd.get("position") or jd.get("title")
+            return "\n".join(parts), (pos.strip() if isinstance(pos, str) and pos.strip() else None)
+    # JSON-LD JobPosting 의 description (여러 채용 사이트가 넣는다)
+    for t in soup.find_all("script", type="application/ld+json"):
+        try:
+            data = json.loads(t.string or t.get_text() or "")
+        except ValueError:
+            continue
+        for o in data if isinstance(data, list) else [data]:
+            if isinstance(o, dict) and o.get("@type") == "JobPosting" and isinstance(o.get("description"), str):
+                body = _text_of_field(o["description"])
+                if len(body) >= 200:
+                    title = o.get("title")
+                    return body, (title.strip() if isinstance(title, str) else None)
+    return None
+
+
 def html_to_text(html: str) -> tuple[str, str | None, date | None]:
-    """(본문 텍스트, 제목, 게시일)"""
+    """(본문 텍스트, 제목, 게시일). 페이지에 공고 데이터가 들어 있으면 화면 글자 대신 그것을 쓴다."""
     soup = BeautifulSoup(html, "html.parser")
 
     title = None
@@ -267,6 +343,11 @@ def html_to_text(html: str) -> tuple[str, str | None, date | None]:
         t = soup.find("time", attrs={"datetime": True})
         if isinstance(t, Tag):
             published = _parse_date(str(t["datetime"]))
+
+    embedded = _embedded_posting(soup)
+    if embedded is not None and embedded[0].strip():
+        body, job_title = embedded
+        return body, job_title or title, published
 
     for t in soup.find_all(_DROP):
         t.decompose()

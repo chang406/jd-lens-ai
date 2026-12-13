@@ -98,8 +98,8 @@ def engine_diagnoses() -> list[Diagnosis]:
 
 def _proposal(pid: str, kind: str, title: str, sig: str = "S1") -> Proposal:
     return Proposal(proposal_id=pid, kind=kind, title=title, one_liner="엔진 제안", why="엔진",
-                    signal_ids=[sig], deliverables=["결과물"], weekly_plan=["1주차"],
-                    done_criteria=["기준 1", "기준 2"], weeks=1)
+                    signal_ids=[sig], deliverables=["결과물"], 
+                    minimum=["기준 1", "기준 2"], extension=["확장"])
 
 
 @pytest.fixture
@@ -206,21 +206,20 @@ def test_diagnose_without_materials_skips_call(posting, engine_signals, engine_d
 # ------------------------------------------------------------------ F5 제안 (V7)
 
 def test_propose_happy(engine_signals, engine_diagnoses, engine_proposals, facts):
-    r = ai_propose(replay(), engine_signals, engine_diagnoses, 2, facts, engine_proposals)
+    r = ai_propose(replay(), engine_signals, engine_diagnoses, facts, engine_proposals)
     assert r.used_ai and not r.violations
     assert [p.proposal_id for p in r.value] == ["P1", "P2"]
     assert r.value[0].kind == "reinforce" and r.value[0].fact_ids == ["T1"]
-    assert all(len(p.weekly_plan) == p.weeks for p in r.value)
+    assert all(len(p.minimum) >= 2 and p.extension for p in r.value)
 
 
 def test_propose_v7_drops_and_fills_with_engine(engine_signals, engine_diagnoses, engine_proposals):
-    r = ai_propose(ReplayProvider(BAD), engine_signals, engine_diagnoses, 2, [], engine_proposals)
+    r = ai_propose(ReplayProvider(BAD), engine_signals, engine_diagnoses, [], engine_proposals)
     reasons = [v.reason for v in r.violations]
     assert all(v.rule == "V7" for v in r.violations)
     assert any("S9" in x for x in reasons)
-    assert any("완료 기준" in x for x in reasons)
-    assert any("준비 기간" in x for x in reasons)
-    assert any("주차 계획" in x for x in reasons)
+    assert any("최소 버전" in x for x in reasons)
+    assert any("확장 기준" in x for x in reasons)
     assert any("T7" in x for x in reasons)
     assert any("reinforce" in x for x in reasons)
     titles = [p.title for p in r.value]
@@ -232,13 +231,23 @@ def test_propose_without_materials_needs_no_reinforce(engine_signals, engine_pro
     resp = copy.deepcopy(HAPPY["propose"])
     resp["proposals"][0]["kind"] = "new"
     resp["proposals"][0]["fact_ids"] = []
-    r = ai_propose(replay(propose=resp), engine_signals, [], 2, [], engine_proposals)
+    r = ai_propose(replay(propose=resp), engine_signals, [], [], engine_proposals)
     assert not r.violations and all(p.kind == "new" for p in r.value)
+
+
+def test_propose_trims_to_two(engine_signals, engine_diagnoses, engine_proposals, facts):
+    """AI가 3개를 내도 2개만 남긴다 (A17)."""
+    resp = copy.deepcopy(HAPPY["propose"])
+    extra = copy.deepcopy(resp["proposals"][1])
+    extra["title"] = "세 번째 제안"
+    resp["proposals"].append(extra)
+    r = ai_propose(replay(propose=resp), engine_signals, engine_diagnoses, facts, engine_proposals)
+    assert len(r.value) == 2 and "세 번째 제안" not in [p.title for p in r.value]
 
 
 def test_propose_all_invalid_returns_engine(engine_signals, engine_diagnoses, engine_proposals):
     resp = {"proposals": [{"kind": "new", "title": "형식 오류"}]}
-    r = ai_propose(replay(propose=resp), engine_signals, engine_diagnoses, 2, [], engine_proposals)
+    r = ai_propose(replay(propose=resp), engine_signals, engine_diagnoses, [], engine_proposals)
     assert r.value == engine_proposals and not r.used_ai and r.violations[0].rule == "V7" and r.notices
 
 
@@ -304,10 +313,41 @@ def test_chat_found_without_ids_falls_back(posting):
     assert r.value == ENGINE_ANSWER and r.violations[0].rule == "V1"
 
 
-def test_chat_no_retrieved_skips_call(posting):
+def test_chat_no_retrieved_still_calls_ai_with_whole_posting(posting):
+    """낱말이 안 겹쳐 엔진 후보가 0개여도 AI를 부르고, 공고 전체를 넘긴다 (A17)."""
     p = replay()
-    r = ai_chat(p, "q", posting, ["nope-1"], ENGINE_ANSWER)
-    assert r.value == ENGINE_ANSWER and p.calls == []
+    r = ai_chat(p, "이 팀은 어떤 능력을 중요시 하나요?", posting, ["nope-1"], ENGINE_ANSWER)
+    assert r.used_ai and r.value.answered_by == "ai" and len(p.calls) == 1
+    user = p.calls[0]["user"]
+    assert all(f"[{s.sent_id}]" in user for s in posting.sentences)
+    assert "먼저 볼 문장" not in user  # 후보가 없으면 그 칸도 없다
+
+
+def test_chat_priority_ids_listed(posting):
+    p = replay()
+    ai_chat(p, "q", posting, ["preferred-1"], ENGINE_ANSWER)
+    assert "## 먼저 볼 문장" in p.calls[0]["user"] and "[preferred-1]" in p.calls[0]["user"].split("## 먼저 볼 문장")[1]
+
+
+def test_chat_heading_like_line_is_not_evidence():
+    from jdlens.models import Sentence
+    post = Posting(sentences=[
+        Sentence(sent_id="intro-1", section="intro", text="[제품 문제 영역의 주인으로 일합니다]"),
+        Sentence(sent_id="intro-2", section="intro", text="고객의 진짜 문제를 찾아 끝까지 해결하는 사람을 찾습니다."),
+    ])
+    p = replay(chat={"answer": "고객 문제를 끝까지 해결하는 사람을 원합니다.", "sent_ids": ["intro-2", "intro-1"], "found": True})
+    r = ai_chat(p, "어떤 사람을 원하나요?", post, [], ENGINE_ANSWER)
+    assert r.value.sent_ids == ["intro-2"]
+    assert "(소제목) [제품 문제 영역의 주인으로 일합니다]" in p.calls[0]["user"]
+    assert "[intro-1]" not in p.calls[0]["user"]
+    only = replay(chat={"answer": "제목만 근거", "sent_ids": ["intro-1"], "found": True})
+    r2 = ai_chat(only, "q", post, [], ENGINE_ANSWER)
+    assert r2.value == ENGINE_ANSWER and r2.violations[0].rule == "V1" and r2.notices
+
+
+def test_chat_fallback_says_why(posting):
+    r = ai_chat(ReplayProvider(BAD), "q", posting, ["duties-2"], ENGINE_ANSWER)
+    assert r.value == ENGINE_ANSWER and any("기본 답" in n for n in r.notices)
 
 
 # ------------------------------------------------------------------ F7 동향 (V2·V3)
@@ -379,7 +419,7 @@ def test_provider_error_falls_back(posting, judgements, engine_signals):
 
 def test_missing_fixture_key_falls_back(posting, engine_proposals, engine_signals):
     p = ReplayProvider({})
-    r = ai_propose(p, engine_signals, [], 2, [], engine_proposals)
+    r = ai_propose(p, engine_signals, [], [], engine_proposals)
     assert r.value == engine_proposals and "KeyError" in r.notices[0]
 
 
@@ -393,7 +433,7 @@ def test_budget_exceeded_mid_run(posting, judgements, engine_signals, materials,
     cost_after_two = p.usage.cost_usd
     assert p.usage.llm_calls == 2 and cost_after_two > 0
 
-    r3 = ai_propose(p, r1.value, r2.value, 2, [], engine_proposals)
+    r3 = ai_propose(p, r1.value, r2.value, [], engine_proposals)
     assert r3.value == engine_proposals and not r3.used_ai
     assert r3.notices[0].startswith("비용 상한에 닿아")
     assert p.usage.budget_exhausted is True
@@ -468,7 +508,7 @@ def test_propose_fabricated_quote_in_why(posting, engine_signals, engine_diagnos
     data = copy.deepcopy(HAPPY["propose"])
     data["proposals"][0]["why"] = "공고에 “주 3회 온콜 대응이 필수입니다”라고 적혀 있어 이 제안이 맞습니다."
     data["proposals"][0]["one_liner"] = "“가장 중요하게 생각합니다”를 증명하는 도구"
-    r = ai_propose(replay(propose=data), engine_signals, engine_diagnoses, 2, facts, engine_proposals,
+    r = ai_propose(replay(propose=data), engine_signals, engine_diagnoses, facts, engine_proposals,
                    posting=posting)
     p1 = r.value[0]
     assert "온콜" not in p1.why and "(근거 신호" in p1.why

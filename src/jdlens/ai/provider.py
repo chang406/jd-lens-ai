@@ -399,7 +399,11 @@ def strict_json_schema(schema: dict) -> dict:
             return [walk(x) for x in node]
         if not isinstance(node, dict):
             return node
-        out = {k: walk(v) for k, v in node.items() if k not in _UNSUPPORTED_SCHEMA_KEYS}
+        # "properties" 아래 키는 필드 이름이다: 제약 키워드와 이름이 같아도(예: 제안의 'minimum') 지우지 않는다 (A19)
+        out = {
+            k: ({name: walk(sub) for name, sub in v.items()} if k == "properties" and isinstance(v, dict) else walk(v))
+            for k, v in node.items() if k not in _UNSUPPORTED_SCHEMA_KEYS
+        }
         if out.get("type") == "object" or "properties" in out:
             props = out.get("properties") or {}
             out["properties"] = props

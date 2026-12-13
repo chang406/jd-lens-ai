@@ -29,13 +29,9 @@ SECTION_LABELS: dict[str, str] = {
     "etc": "기타",
 }
 
-# 준비 기간별 범위 (주당 약 15시간 가정). DECISION A1 (기획 단계 D30)을 이어받는다.
-HOURS_PER_WEEK = 15
-PREP_SCOPES: dict[int, str] = {
-    1: "작게 끝내기: 핵심 신호 1개를 증명하는 작은 도구·스크립트 1개 + README",
-    2: "동작하는 결과물: 도구 1개 + 사용 문서 + 도입 전후를 비교한 측정 1개",
-    3: "완성도 높이기: 2주 범위 + 확장 1개(배포·대시보드·테스트 자동화 중) + 회고 글",
-}
+# 제안 완료 기준 개수 (V7). 기간(주) 대신 "최소 버전"과 "확장" 두 단계로 말한다 (DECISION A18).
+MIN_MINIMUM_CRITERIA = 2
+MIN_EXTENSION_CRITERIA = 1
 
 
 # ---------------- F1 공고 ----------------
@@ -148,9 +144,8 @@ class Proposal(BaseModel):
     signal_ids: list[str] = Field(min_length=1)
     fact_ids: list[str] = Field(default_factory=list)
     deliverables: list[str]
-    weekly_plan: list[str] = Field(description="주차별 계획. 길이 = weeks (V7)")
-    done_criteria: list[str] = Field(description="완료 기준 2개 이상 (V7)")
-    weeks: int = Field(ge=1, le=3)
+    minimum: list[str] = Field(description="최소 버전 완료 기준 2개 이상 (V7). 여기까지면 지원서에 쓸 수 있다")
+    extension: list[str] = Field(description="확장 완료 기준 1개 이상 (V7). 시간이 되면 더 하는 것")
 
 
 class Rewrite(BaseModel):
@@ -215,10 +210,27 @@ class Usage(BaseModel):
 # ---------------- 리포트 ----------------
 
 class AnalyzeOptions(BaseModel):
-    prep_weeks: int = Field(default=2, ge=1, le=3)
     want_proposals: bool = True
     want_trends: bool = False
     company: str | None = Field(default=None, description="동향 검색용 회사 이름 (없으면 공고에서 추정)")
+
+
+class BriefPoint(BaseModel):
+    signal_id: str
+    name: str
+    level: SignalLevel
+    reason: str = Field(description="왜 이 공고만의 신호인지 한 줄 (근거 문장 수와 판단 이유, 점수 숫자 없음)")
+    verdict: Verdict | None = Field(default=None, description="내 자료가 있으면 그 신호의 판정")
+
+
+class Brief(BaseModel):
+    """첫 화면 요약 (DECISION A17·A18). 자세히 보기의 앞부분을 자른 것이 아니라 따로 쓴 문장이다."""
+    headline: str = Field(description="공고 한 줄 요약 (문장)")
+    points: list[BriefPoint] = Field(default_factory=list, max_length=3)
+    notes: list[str] = Field(default_factory=list, description="걸림 조건·내 자료 한 문장씩")
+    gate_count: int = 0
+    next_action: str
+    next_target: str = Field(description="자세히 볼 카드 id (예: proposals-card)")
 
 
 class Report(BaseModel):
@@ -243,3 +255,4 @@ class Report(BaseModel):
     notices: list[str] = Field(default_factory=list, description="사용자에게 보일 안내 (폴백, 예산 초과 등)")
     usage: Usage = Field(default_factory=Usage)
     options: AnalyzeOptions = Field(default_factory=AnalyzeOptions)
+    brief: Brief | None = Field(default=None, description="첫 화면 요약. 검증을 마친 결과로만 만든다")

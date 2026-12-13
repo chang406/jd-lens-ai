@@ -53,10 +53,13 @@ def test_header_and_disclaimer(basic_report):
     assert "## 사용량" not in md  # 기본 모드에서는 숨김
 
 
-def test_signals_come_first(ai_report):
+def test_brief_then_signals(ai_report):
+    """맨 위는 한눈에 보기 (웹 첫 화면과 같은 요약), 그다음 신호 (A17)."""
     md = to_markdown(ai_report)
     heads = re.findall(r"^## (.+)$", md, re.M)
-    assert heads[0] == "이 공고만의 신호"
+    assert heads[:2] == ["한눈에 보기", "이 공고만의 신호"]
+    brief = md.split("## 한눈에 보기")[1].split("## 이 공고만의 신호")[0]
+    assert "**지금 할 일**:" in brief and brief.count("\n- ") <= 5
 
 
 @pytest.mark.parametrize("which", ["basic", "ai"])
@@ -89,8 +92,14 @@ def test_rewrite_before_from_materials(ai_report):
         assert f"- After: {rw.after}" in md
 
 
+def test_usage_only_in_dev_mode(ai_report):
+    """사용량·비용은 개발자용: 개발 모드에서만 내보낸다 (A18)."""
+    assert "## 사용량" not in to_markdown(ai_report)
+    assert "## 사용량" in to_markdown(ai_report, include_usage=True)
+
+
 def test_ai_sections(ai_report):
-    md = to_markdown(ai_report)
+    md = to_markdown(ai_report, include_usage=True)
     for head in ["## 내 자료 진단", "## 포트폴리오 제안", "## 이력서 고쳐 쓰기", "## 회사 최근 동향",
                  "## 가설", "## 공통 요구", "## 사용량"]:
         assert head in md
@@ -99,7 +108,7 @@ def test_ai_sections(ai_report):
     assert f"## 제외 {len(ai_report.excluded)}건" in md
     assert "<details>" in md and "</details>" in md
     assert "LLM 호출: " in md and "비용: 약 $" in md
-    assert "주차 계획" in md and "- [ ] " in md
+    assert "최소 버전" in md and "확장 (시간이 되면)" in md and "- [ ] " in md and "주차" not in md
     assert "강한 신호 1개 중 증명됨 0개, 일부 1개" in md
 
 
@@ -146,7 +155,7 @@ def test_html_in_user_and_web_text_is_escaped(ai_report):
         s.name = evil
     for p in r.proposals:
         p.title, p.why, p.one_liner = evil, evil, evil
-        p.weekly_plan = [evil]
+        p.minimum = [evil, evil]
     for f in r.facts:
         f.summary, f.quote = evil, evil
     r.notices = [evil]

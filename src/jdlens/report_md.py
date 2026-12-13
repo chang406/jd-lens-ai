@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+from jdlens.brief import make_brief
 from jdlens.models import SECTION_LABELS, Report
 
 DISCLAIMER = "회사 공식 입장이 아니며, 기준일 기준의 공개 자료 분석입니다."
@@ -22,8 +23,23 @@ RULE_LABELS = {
     "V4": "공통 위장",
     "V5": "내 자료 근거",
     "V6": "지어내기",
-    "V7": "연결·기간",
+    "V7": "연결·완료 기준",
 }
+# 섹션마다 한 문장 소개: 무엇을 다루고 어떻게 읽으면 되는지 (DECISION A18). 웹 화면(app.js)과 같은 문장이다.
+SECTION_INTROS = {
+    "brief": "흔한 요건은 걸러 내고 이 공고만의 신호를 원문 근거와 함께 모았어요. 신호를 누르면 근거 문장이 펼쳐져요.",
+    "gates": "지원 자격을 가르는 조건이니, 원문 문장이 내 상황과 맞는지만 확인하세요.",
+    "signals": "다른 공고에는 흔치 않은 이 공고만의 요구와 그 근거 문장이니, 어떤 경험을 앞세울지 고를 때 참고하세요.",
+    "materials": "내 자료에 신호마다 관련 문장이 보이는지 본 결과로, '없음'은 실력이 아니라 자료에 안 적혀 있다는 뜻이니 보강할 곳으로 읽으세요.",
+    "requirements": "자격 요건의 흔한 항목이 내 자료에 언급되는지만 본 것이니, 안 보이는 항목은 자료에 한 줄 더할지 판단하세요.",
+    "proposals": "신호를 직접 보여 줄 프로젝트 2개로, 최소 버전부터 만들고 시간이 되면 확장하세요.",
+    "rewrites": "내 자료 문장을 이 공고의 신호에 맞게 고친 예시이니, [채워 넣기]는 실제 사실로만 채우세요.",
+    "trends": "최근 회사 소식과 그로부터 짐작한 가설이니, 출처가 있는 사실과 가설을 구분해 면접 준비에 참고하세요.",
+    "map": "신호와 걸림 조건마다 근거가 된 공고 문장만 모았어요. 공고 전체는 맨 아래 '원문 전체 보기'를 펼치면 보여요.",
+    "chat": "공고에 대해 물으면 근거 문장과 함께 답하고, 공고에 없는 내용은 없다고 답해요.",
+    "excluded": "검증 규칙에 걸려 결과에서 뺀 항목이라 보통은 읽지 않아도 돼요.",
+}
+
 # 점수 항목을 말로 (숫자 없이)
 BREAKDOWN_WORDS = {
     "emphasis": "강조 표현",
@@ -79,7 +95,8 @@ def coverage_line(report: Report) -> str:
             f"증명됨 {proven}개, 일부 {partial}개입니다.")
 
 
-def to_markdown(report: Report) -> str:
+def to_markdown(report: Report, *, include_usage: bool = False) -> str:
+    """include_usage: 사용량·비용 표 (개발 모드에서만, DECISION A18)."""
     out: list[str] = []
     w = out.append
     title = report.posting.title or "채용공고"
@@ -96,11 +113,38 @@ def to_markdown(report: Report) -> str:
         w(f"> **주의**: {NOT_POSTING_WARNING}")
         w("")
 
+    # ---- 한눈에 보기 (웹 첫 화면과 같은 요약, DECISION A17·A18)
+    b = make_brief(report)
+    w("## 한눈에 보기")
+    w("")
+    w(SECTION_INTROS["brief"])
+    w("")
+    w(f"**{_esc(b.headline)}**")
+    w("")
+    for pt in b.points:
+        line = f"- {LEVEL_LABELS.get(pt.level, pt.level)} · **{_esc(pt.name)}** — {_esc(pt.reason)}"
+        if pt.verdict:
+            line += f" (내 자료: {VERDICT_LABELS.get(pt.verdict, pt.verdict)})"
+        w(line)
+    for note in b.notes:
+        w(f"- {_esc(note)}")
+    common: dict[str, int] = {}
+    for j in report.judgements:
+        if j.cls == "common":
+            for it in j.matched_items:
+                common[it] = common.get(it, 0) + 1
+    if common:
+        top = sorted(common, key=lambda k: (-common[k], k))[:10]
+        w(f"- 같은 직무 공고에 흔한 것(차별점 아님): {_esc(', '.join(top))}")
+    w("")
+    w(f"**지금 할 일**: {_esc(b.next_action)}")
+    w("")
+
     # ---- 지원 걸림 조건 (맨 위)
     if report.gates:
         w("## 지원 전에 확인할 조건")
         w("")
-        w("못 채우면 지원 자체가 어려울 수 있는 조건이에요. 근거 문장을 직접 확인해 주세요.")
+        w(SECTION_INTROS["gates"])
         w("")
         for g in report.gates:
             w(f"- **{_esc(g.label)}** ({GATE_KIND_LABELS.get(g.kind, g.kind)})")
@@ -115,16 +159,14 @@ def to_markdown(report: Report) -> str:
     # ---- 신호
     w("## 이 공고만의 신호")
     w("")
+    w(SECTION_INTROS["signals"])
+    w("")
     if not report.signals:
         w("이 공고에서 다른 공고와 뚜렷이 다른 신호를 찾지 못했습니다.")
         w("")
     for s in report.signals:
         w(f"### {_esc(s.signal_id)}. {_esc(s.name)} — {LEVEL_LABELS.get(s.level, s.level)}")
         w("")
-        reasons = [BREAKDOWN_WORDS.get(k, k) for k in s.breakdown]
-        if reasons:
-            w(f"이유: {_esc(', '.join(reasons))}")
-            w("")
         for sid in s.sent_ids:
             q = _quote_sent(report, sid)
             if q:
@@ -134,6 +176,8 @@ def to_markdown(report: Report) -> str:
     # ---- 진단
     if report.coverage is not None or report.diagnoses:
         w("## 내 자료 진단")
+        w("")
+        w(SECTION_INTROS["materials"])
         w("")
         line = coverage_line(report)
         if line:
@@ -157,8 +201,9 @@ def to_markdown(report: Report) -> str:
         found = [c for c in report.requirement_checks if c.status == "found"]
         w("## 공통 요건과 내 자료")
         w("")
-        w(f"자격 요건·주요 업무의 공통 요건 {len(report.requirement_checks)}개 중 {len(found)}개가 내 자료에 보여요. "
-          "(판정이 아니라 관련 말이 보이는지만 확인했어요.)")
+        w(SECTION_INTROS["requirements"])
+        w("")
+        w(f"공통 요건 {len(report.requirement_checks)}개 중 {len(found)}개가 내 자료에 보여요.")
         w("")
         for c in report.requirement_checks:
             text = report.posting.text_of(c.sent_id)
@@ -172,8 +217,10 @@ def to_markdown(report: Report) -> str:
     if report.proposals:
         w("## 포트폴리오 제안")
         w("")
+        w(SECTION_INTROS["proposals"])
+        w("")
         for p in report.proposals:
-            w(f"### {_esc(p.proposal_id)}. {_esc(p.title)} ({KIND_LABELS.get(p.kind, p.kind)}, {p.weeks}주)")
+            w(f"### {_esc(p.proposal_id)}. {_esc(p.title)} ({KIND_LABELS.get(p.kind, p.kind)})")
             w("")
             w(_html(p.one_liner))
             w("")
@@ -183,11 +230,11 @@ def to_markdown(report: Report) -> str:
                 w(f"- 참고한 동향: {_esc(', '.join(p.fact_ids))}")
             w(f"- 왜 이 공고에: {_esc(p.why)}")
             w("- 결과물: " + _esc(", ".join(p.deliverables)))
-            w("- 주차 계획:")
-            for i, step in enumerate(p.weekly_plan, 1):
-                w(f"  {i}. {_esc(step)}")
-            w("- 완료 기준:")
-            for crit in p.done_criteria:
+            w("- 최소 버전 (여기까지면 지원서에 쓸 수 있어요):")
+            for crit in p.minimum:
+                w(f"  - [ ] {_esc(crit)}")
+            w("- 확장 (시간이 되면):")
+            for crit in p.extension:
                 w(f"  - [ ] {_esc(crit)}")
             w("")
 
@@ -195,7 +242,7 @@ def to_markdown(report: Report) -> str:
     if report.rewrites:
         w("## 이력서 고쳐 쓰기")
         w("")
-        w("`[채워 넣기: …]` 칸은 본인의 실제 경험으로 채워 주세요.")
+        w(SECTION_INTROS["rewrites"])
         w("")
         for r in report.rewrites:
             before = report.materials.text_of(r.line_id) if report.materials else None
@@ -208,6 +255,8 @@ def to_markdown(report: Report) -> str:
     # ---- 동향
     if report.facts:
         w("## 회사 최근 동향")
+        w("")
+        w(SECTION_INTROS["trends"])
         w("")
         for f in report.facts:
             tag = " (지난 소식)" if f.stale else ""
@@ -244,7 +293,7 @@ def to_markdown(report: Report) -> str:
     if report.excluded:
         w(f"## 제외 {len(report.excluded)}건")
         w("")
-        w("검증을 통과하지 못해 결과에서 뺀 항목입니다.")
+        w(SECTION_INTROS["excluded"])
         w("")
         for v in report.excluded:
             w(f"- [{_esc(v.rule)} {RULE_LABELS.get(v.rule, '')}] {_esc(v.item_id)}: {_esc(v.reason)}")
@@ -258,8 +307,8 @@ def to_markdown(report: Report) -> str:
             w(f"- {_esc(n)}")
         w("")
 
-    # ---- 사용량 (AI 모드만)
-    if report.mode == "ai":
+    # ---- 사용량 (개발 모드 + AI 모드만)
+    if include_usage and report.mode == "ai":
         u = report.usage
         w("## 사용량")
         w("")

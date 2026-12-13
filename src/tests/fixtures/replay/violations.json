@@ -2,42 +2,213 @@
   "_comment": "검증 규칙(V1·V4·V5·V6·V7) 실패 경로 고정 응답. 합성 공고 A 기준.",
   "name_signals": {
     "signals": [
-      {"name": "없는 문장을 가리키는 신호", "sent_ids": ["duties-2", "duties-99"]},
-      {"name": "공통 요건만 모은 신호", "sent_ids": ["required-1", "required-2"]},
-      {"name": "장애 자동화", "sent_ids": ["duties-2", "preferred-1"]},
-      {"name": "점수 낮은 신호", "sent_ids": ["intro-1"]}
+      {
+        "name": "없는 문장을 가리키는 신호",
+        "sent_ids": [
+          "duties-2",
+          "duties-99"
+        ]
+      },
+      {
+        "name": "공통 요건만 모은 신호",
+        "sent_ids": [
+          "required-1",
+          "required-2"
+        ]
+      },
+      {
+        "name": "장애 자동화",
+        "sent_ids": [
+          "duties-2",
+          "preferred-1"
+        ]
+      },
+      {
+        "name": "점수 낮은 신호",
+        "sent_ids": [
+          "intro-1"
+        ]
+      }
     ]
   },
   "diagnose": {
     "diagnoses": [
-      {"signal_id": "S1", "verdict": "proven", "line_ids": [42], "note": "없는 줄을 근거로 댐"},
-      {"signal_id": "S2", "verdict": "partial", "line_ids": [], "note": "근거 줄 없음"}
+      {
+        "signal_id": "S1",
+        "verdict": "proven",
+        "line_ids": [
+          42
+        ],
+        "note": "없는 줄을 근거로 댐"
+      },
+      {
+        "signal_id": "S2",
+        "verdict": "partial",
+        "line_ids": [],
+        "note": "근거 줄 없음"
+      }
     ]
   },
   "propose": {
     "proposals": [
-      {"kind": "new", "title": "없는 신호 연결", "one_liner": "x", "why": "x", "signal_ids": ["S9"], "fact_ids": [],
-       "deliverables": ["a"], "weekly_plan": ["1주차"], "done_criteria": ["a", "b"], "weeks": 1},
-      {"kind": "new", "title": "완료 기준 1개", "one_liner": "x", "why": "x", "signal_ids": ["S1"], "fact_ids": [],
-       "deliverables": ["a"], "weekly_plan": ["1주차"], "done_criteria": ["a"], "weeks": 1},
-      {"kind": "new", "title": "준비 기간 초과", "one_liner": "x", "why": "x", "signal_ids": ["S1"], "fact_ids": [],
-       "deliverables": ["a"], "weekly_plan": ["1주차", "2주차", "3주차"], "done_criteria": ["a", "b"], "weeks": 3},
-      {"kind": "new", "title": "주차 계획 수 불일치", "one_liner": "x", "why": "x", "signal_ids": ["S1"], "fact_ids": [],
-       "deliverables": ["a"], "weekly_plan": ["1주차"], "done_criteria": ["a", "b"], "weeks": 2},
-      {"kind": "new", "title": "없는 사실 연결", "one_liner": "x", "why": "x", "signal_ids": ["S1"], "fact_ids": ["T7"],
-       "deliverables": ["a"], "weekly_plan": ["1주차"], "done_criteria": ["a", "b"], "weeks": 1},
-      {"kind": "new", "title": "통과하는 새 제안", "one_liner": "장애 기록 대시보드", "why": "S1 신호",
-       "signal_ids": ["S1"], "fact_ids": [], "deliverables": ["대시보드"], "weekly_plan": ["1주차: 수집", "2주차: 화면"],
-       "done_criteria": ["장애 10건 이상 표시", "README 있음"], "weeks": 2}
+      {
+        "kind": "new",
+        "title": "없는 신호 연결",
+        "one_liner": "x",
+        "why": "x",
+        "signal_ids": [
+          "S9"
+        ],
+        "fact_ids": [],
+        "deliverables": [
+          "a"
+        ],
+        "minimum": [
+          "a",
+          "b"
+        ],
+        "extension": [
+          "1주차"
+        ]
+      },
+      {
+        "kind": "new",
+        "title": "완료 기준 1개",
+        "one_liner": "x",
+        "why": "x",
+        "signal_ids": [
+          "S1"
+        ],
+        "fact_ids": [],
+        "deliverables": [
+          "a"
+        ],
+        "minimum": [
+          "a"
+        ],
+        "extension": [
+          "x"
+        ]
+      },
+      {
+        "kind": "new",
+        "title": "확장 기준 없음",
+        "one_liner": "x",
+        "why": "x",
+        "signal_ids": [
+          "S1"
+        ],
+        "fact_ids": [],
+        "deliverables": [
+          "a"
+        ],
+        "minimum": [
+          "a",
+          "b"
+        ],
+        "extension": []
+      },
+      {
+        "kind": "new",
+        "title": "최소 버전 빈 기준",
+        "one_liner": "x",
+        "why": "x",
+        "signal_ids": [
+          "S1"
+        ],
+        "fact_ids": [],
+        "deliverables": [
+          "a"
+        ],
+        "minimum": [
+          "a",
+          " "
+        ],
+        "extension": [
+          "x"
+        ]
+      },
+      {
+        "kind": "new",
+        "title": "없는 사실 연결",
+        "one_liner": "x",
+        "why": "x",
+        "signal_ids": [
+          "S1"
+        ],
+        "fact_ids": [
+          "T7"
+        ],
+        "deliverables": [
+          "a"
+        ],
+        "minimum": [
+          "a",
+          "b"
+        ],
+        "extension": [
+          "1주차"
+        ]
+      },
+      {
+        "kind": "new",
+        "title": "통과하는 새 제안",
+        "one_liner": "장애 기록 대시보드",
+        "why": "S1 신호",
+        "signal_ids": [
+          "S1"
+        ],
+        "fact_ids": [],
+        "deliverables": [
+          "대시보드"
+        ],
+        "minimum": [
+          "장애 10건 이상 표시",
+          "README 있음"
+        ],
+        "extension": [
+          "화면"
+        ]
+      }
     ]
   },
   "rewrite": {
     "rewrites": [
-      {"line_id": 3, "after": "Kubernetes CronJob으로 장애 재시작을 자동화했습니다.", "signal_ids": ["S1"]},
-      {"line_id": 4, "after": "Docker로 학습 환경을 묶어 팀원 12명이 같은 환경을 쓰도록 했습니다.", "signal_ids": ["S1"]},
-      {"line_id": 4, "after": "Docker 학습 환경을 표준화해 팀원 5명이 [채워 넣기: Kubernetes 등 쓴 도구]와 함께 쓰도록 했습니다.", "signal_ids": ["S1", "S9"]},
-      {"line_id": 99, "after": "없는 줄", "signal_ids": []}
+      {
+        "line_id": 3,
+        "after": "Kubernetes CronJob으로 장애 재시작을 자동화했습니다.",
+        "signal_ids": [
+          "S1"
+        ]
+      },
+      {
+        "line_id": 4,
+        "after": "Docker로 학습 환경을 묶어 팀원 12명이 같은 환경을 쓰도록 했습니다.",
+        "signal_ids": [
+          "S1"
+        ]
+      },
+      {
+        "line_id": 4,
+        "after": "Docker 학습 환경을 표준화해 팀원 5명이 [채워 넣기: Kubernetes 등 쓴 도구]와 함께 쓰도록 했습니다.",
+        "signal_ids": [
+          "S1",
+          "S9"
+        ]
+      },
+      {
+        "line_id": 99,
+        "after": "없는 줄",
+        "signal_ids": []
+      }
     ]
   },
-  "chat": {"answer": "공고에 없는 문장을 근거로 댄 답입니다.", "sent_ids": ["duties-2", "benefits-1"], "found": true}
+  "chat": {
+    "answer": "공고에 없는 문장을 근거로 댄 답입니다.",
+    "sent_ids": [
+      "duties-2",
+      "benefits-1"
+    ],
+    "found": true
+  }
 }

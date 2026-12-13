@@ -448,3 +448,22 @@ def test_cli_profile_flag_enables_ai_mode_without_key():
     assert s.ai_enabled is True and s.anthropic_api_key is None
     p = make_provider(s)
     assert isinstance(p, AnthropicProvider)  # 클라이언트 생성만, 호출은 없음
+
+
+def test_strict_schema_keeps_fields_named_like_keywords():
+    """회귀 (A19): 제안의 'minimum' 필드가 JSON 스키마 키워드 'minimum'으로 오인돼 지워지면
+    모델이 그 필드를 못 보고, 모든 AI 제안이 형식 오류로 떨어진다."""
+    from pydantic import BaseModel
+
+    from jdlens.ai import enrich
+    from jdlens.ai.provider import strict_json_schema
+
+    for name in dir(enrich):
+        obj = getattr(enrich, name)
+        if isinstance(obj, type) and issubclass(obj, BaseModel) and name.endswith("Draft") and obj.__module__ == enrich.__name__:
+            s = strict_json_schema(enrich.schema_of(obj))
+            assert set(s["properties"]) == set(obj.model_fields), name
+    s = strict_json_schema(enrich.schema_of(enrich.ProposalsDraft))
+    item = s["properties"]["proposals"]["items"]
+    assert {"minimum", "extension"} <= set(item["properties"]) and "minimum" in item["required"]
+    assert "maxLength" not in str(s)

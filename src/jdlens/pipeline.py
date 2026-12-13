@@ -45,6 +45,7 @@ from jdlens.models import (
     Signal,
     Violation,
 )
+from jdlens.brief import make_brief
 from jdlens.verify import VerifyContext, apply, verify, verify_chat
 
 AI_ONLY_NOTICE = "회사 동향은 AI 모드에서만 제공됩니다."
@@ -224,12 +225,12 @@ def analyze(
 
     # F5 제안 (동향 사실을 알면 함께 넘긴다)
     if options.want_proposals and signals:
-        proposals = engine_propose(signals, posting, diagnoses, options.prep_weeks, baseline)
+        proposals = engine_propose(signals, posting, diagnoses, baseline)
         if runner is not None:
             proposals = runner.run(
                 "propose",
                 lambda: enrich.ai_propose(
-                    provider, signals, diagnoses, options.prep_weeks, facts, proposals,  # type: ignore[arg-type]
+                    provider, signals, diagnoses, facts, proposals,  # type: ignore[arg-type]
                     has_materials=materials is not None, posting=posting, materials=materials,
                 ),
                 proposals,
@@ -271,7 +272,6 @@ def analyze(
         posting=posting,
         judgements=judgements,
         materials=materials,
-        prep_weeks=options.prep_weeks,
         today=today,
         fetched_pages=dict(recorder.pages) if recorder else {},
     )
@@ -287,6 +287,7 @@ def analyze(
             lead.append(COMMON_ONLY_NOTICE)
         notices[:0] = lead
     report.notices = _dedupe(notices)
+    report.brief = make_brief(report)
 
     # F11 사용량
     if ai_mode:
@@ -343,7 +344,6 @@ def reverify(report: Report, *, baseline: Baseline | None = None) -> Report:
         posting=r.posting,
         judgements=r.judgements,
         materials=r.materials,
-        prep_weeks=r.options.prep_weeks,
         today=r.generated_at.date(),
         fetched_pages={},
     )
@@ -357,6 +357,7 @@ def reverify(report: Report, *, baseline: Baseline | None = None) -> Report:
     added = len(r.excluded) - before
     if added:
         r.notices = _dedupe([*r.notices, REVERIFY_NOTICE.format(n=added)])
+    r.brief = make_brief(r)  # 클라이언트가 보낸 요약은 믿지 않고 다시 만든다
     return r
 
 
@@ -395,8 +396,8 @@ def chat(
     except Exception:  # noqa: BLE001
         return base
     ans = res.value
-    if verify_chat(ans, posting):
-        return base.model_copy(update={"notices": list(res.notices)}) if res.notices else base
+    if verify_chat(ans, posting):  # 마지막 관문에서 걸리면 엔진 답 + 왜 기본 답인지 한 줄
+        return base.model_copy(update={"notices": _dedupe(list(res.notices) + [enrich.CHAT_FALLBACK_NOTICE])})
     if res.notices and ans is not base:
         ans = ans.model_copy(update={"notices": _dedupe(list(ans.notices) + list(res.notices))})
     elif res.notices:

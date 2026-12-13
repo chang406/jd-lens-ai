@@ -53,7 +53,7 @@ def client() -> TestClient:
 
 
 def _analyze(client: TestClient, **body):
-    payload = {"prep_weeks": 2, "want_proposals": True, "want_trends": False}
+    payload = {"want_proposals": True, "want_trends": False}
     payload.update(body)
     return client.post("/api/analyze", json=payload)
 
@@ -64,7 +64,7 @@ def _analyze(client: TestClient, **body):
 def test_healthz_basic(client):
     r = client.get("/healthz")
     assert r.status_code == 200
-    assert r.json() == {"status": "ok", "mode": "basic", "version": "1.0.0"}
+    assert r.json() == {"status": "ok", "mode": "basic", "version": "1.0.0", "dev": False}
 
 
 def test_healthz_ai_when_key_set():
@@ -135,12 +135,12 @@ def test_analyze_text_basic_without_materials(client):
     assert rep["signals"], "합성 공고 A에는 신호가 있어야 함"
     ids = {s["sent_id"] for s in rep["posting"]["sentences"]}
     assert all(sid in ids for s in rep["signals"] for sid in s["sent_ids"])
-    assert 1 <= len(rep["proposals"]) <= 3
-    assert all(len(p["weekly_plan"]) == p["weeks"] <= 2 for p in rep["proposals"])
+    assert len(rep["proposals"]) == 2
+    assert all(len(p["minimum"]) >= 2 and p["extension"] and "weeks" not in p for p in rep["proposals"])
 
 
 def test_analyze_text_basic_with_materials(client):
-    r = _analyze(client, text=TEXT_A, materials=MATERIALS, prep_weeks=1)
+    r = _analyze(client, text=TEXT_A, materials=MATERIALS)
     assert r.status_code == 200, r.text
     rep = r.json()
     assert rep["mode"] == "basic"
@@ -152,7 +152,7 @@ def test_analyze_text_basic_with_materials(client):
     for d in rep["diagnoses"]:
         if d["verdict"] in ("proven", "partial"):
             assert d["line_ids"] and set(d["line_ids"]) <= line_ids
-    assert all(p["weeks"] == 1 for p in rep["proposals"])
+    assert len(rep["proposals"]) == 2
 
 
 def test_analyze_without_proposals(client):
@@ -174,7 +174,7 @@ def test_analyze_requires_exactly_one_input(client):
 
 
 def test_analyze_validation_error_does_not_echo_input(client):
-    r = _analyze(client, text="비밀 자료 SECRET123", prep_weeks=9)
+    r = _analyze(client, text="비밀 자료 SECRET123", want_proposals="SECRET123-아님")
     assert r.status_code == 422
     assert "SECRET123" not in r.text
     assert r.json()["error"]
@@ -347,7 +347,7 @@ def test_report_md_rejects_invalid(client):
 def test_upload_txt_file(client):
     r = client.post(
         "/api/analyze/upload",
-        data={"text": TEXT_A, "materials": "Kubernetes로 서비스를 배포했습니다.", "prep_weeks": "2",
+        data={"text": TEXT_A, "materials": "Kubernetes로 서비스를 배포했습니다.",
               "want_proposals": "true", "want_trends": "false"},
         files=[("files", ("resume.txt", MATERIALS.encode("utf-8"), "text/plain"))],
     )
@@ -524,7 +524,20 @@ def test_index_defaults_to_text_tab_and_has_sample():
     assert 'id="sample-btn"' in html and "샘플 공고로 체험" in html
     assert 'id="url-error"' in html and "동적 페이지" in html
     assert 'id="gates-card"' in html and "지원 전에 확인하세요" in html
-    assert 'id="section-nav"' in html and 'id="chat-fab"' in html
+    assert 'id="brief-card"' in html and 'id="chat-fab"' in html
+
+
+def test_first_screen_is_brief_and_rest_is_folded():
+    """첫 화면은 한눈에 보기 한 장, 나머지 결과 카드는 접어 둔다 (A17)."""
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert html.index('id="brief-card"') < html.index('id="signals-card"')
+    for card in ("gates-card", "signals-card", "materials-card", "proposals-card", "rewrites-card",
+                 "trends-card", "map-card", "usage-card"):
+        assert re.search(r'<details[^>]*id="' + card + '"', html), card
+    assert re.search(r'<details[^>]*id="[a-z-]+-card"[^>]*\bopen\b', html) is None  # 처음엔 모두 접힘
+    assert "function reveal(" in js and "reveal(target)" in js  # 바로가기는 접힌 카드를 펼친다
+    assert "report.brief" in js
 
 
 def test_js_uses_evidence_wording_not_proven():
@@ -555,3 +568,50 @@ def test_clear_and_new_analysis_controls_exist():
     assert '$("new-btn").addEventListener("click", resetAll)' in js
     for field in ("posting-text", "posting-url", "materials-text", "materials-files"):
         assert f'$("{field}").value = ""' in js
+
+
+def test_section_intros_match_markdown_and_no_weeks_selector():
+    """섹션마다 한 문장 소개가 웹·Markdown에 같게 있고, 준비 기간 선택은 없다 (A18)."""
+    from jdlens.report_md import SECTION_INTROS
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    for key, text in SECTION_INTROS.items():
+        assert text in html, key
+        assert text.count(". ") <= 1, key  # 한두 문장 이내
+    assert "opt-weeks" not in html and "prep_weeks" not in js and "주차" not in js
+    assert "최소 버전" in js and "확장" in js
+
+
+def test_usage_card_only_in_dev_mode(monkeypatch):
+    """사용량은 개발자용: JDLENS_DEV_MODE일 때만 healthz가 dev=true (A18)."""
+    from fastapi.testclient import TestClient
+
+    from jdlens.config import Settings
+    from jdlens.web.app import create_app
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert 'report.mode === "ai" && state.dev' in js
+    assert TestClient(create_app(Settings(dev_mode=True))).get("/healthz").json()["dev"] is True
+    assert Settings.from_env({"JDLENS_DEV_MODE": "true"}).dev_mode is True
+    assert Settings.from_env({}).dev_mode is False
+
+
+def test_dashboard_template_and_onepager():
+    """첫 화면 대시보드와 PDF 한 장은 고정 템플릿: 분석 데이터로만 채우고 AI를 부르지 않는다 (A20)."""
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    for id_ in ("dash-badges", "dash-common", "brief-points", "dash-bar", "dash-trust", "pdf-btn", "onepager"):
+        assert f'id="{id_}"' in html, id_
+    assert "✓ 원문 일치" in js and "window.print()" in js
+    assert "/api/" not in js.split("function buildOnepager")[1].split("function onPdf")[0]  # 한 장 요약은 서버·AI 호출 없음
+    assert "@media print" in css and "body.print-onepager" in css
+
+
+def test_evidence_groups_and_original_folded():
+    """근거 문장 모아 보기: 신호·걸림 조건별 근거만, 원문 전체는 따로 접힘 (A21)."""
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert 'id="evidence-groups"' in html and 'id="original-fold"' in html and "원문 전체 보기" in html
+    assert html.index('id="evidence-groups"') < html.index('id="sentence-map"')
+    assert re.search(r'<details[^>]*id="original-fold"[^>]*\bopen\b', html) is None
+    assert "HEADING_LIKE.test(t)" in js  # 소제목 줄은 근거 묶음에 넣지 않는다

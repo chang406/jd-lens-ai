@@ -2,7 +2,8 @@
 
 전략
 1. 신호 선택: 점수 높은 순(강함 우선). 서로 다른 원형(archetype)을 우선하고, 모자라면 같은 원형도 허용.
-   개수는 min(3, max(2, 신호 수)). 신호가 1개여도 같은 신호의 다른 각도(도구 / 측정·리포트)로 2개.
+   개수는 항상 PROPOSAL_COUNT(2)개. 신호가 1개여도 같은 신호의 다른 각도(도구 / 측정·리포트)로 2개.
+   자료에 보강할 줄이 있으면 보강안 1개 + 새 제안 1개 (DECISION A17).
 2. 원형 매핑: 신호 자신의 개념으로 고른다 (archetype_ranking: 이름에 걸린 낱말 × 3 + 근거 문장마다 1,
    같으면 아래 순서). 곁가지 문장의 낱말 하나가 원형을 정하지 않는다.
    폐쇄망·고객사 → 오프라인 설치/사전점검 도구 / 멀티테넌트 → 격리 데모 / 스케줄링 → 스케줄러 시뮬레이터 /
@@ -11,8 +12,8 @@
 3. 보강안: 보강할 자료 줄이 있을 때만 1개를 kind="reinforce" 로. 대상은 partial 중 가장 강한 신호,
    없으면 proven 중 가장 강한 신호를 더 깊게. 모두 missing 이면 보강안 없이 전부 "new".
    보강안 제목은 신호 이름으로 짓는다 (원형 제목의 낱말이 신호에 없을 수 있다). why 에는 자료 줄 번호만 적는다.
-4. 기간: weeks = prep_weeks. weekly_plan 길이 = weeks, 범위는 models.PREP_SCOPES 를 따른다.
-   1주 = 핵심 도구 + README / 2주 = + 사용 문서 + 전후 비교 1건 / 3주 = + 확장 1개 + 회고 글.
+4. 완료 기준 두 단계 (DECISION A18): 기간(주)을 정하지 않는다.
+   최소 버전 = 원형의 핵심 완료 기준 2개 + README로 재현 / 확장 = 전후 측정 1건 + 확장 기능 1개.
 """
 from __future__ import annotations
 
@@ -21,7 +22,6 @@ from dataclasses import dataclass
 
 from jdlens.engine.baseline import Baseline
 from jdlens.models import (
-    HOURS_PER_WEEK,
     SECTION_LABELS,
     Diagnosis,
     Posting,
@@ -29,8 +29,7 @@ from jdlens.models import (
     Signal,
 )
 
-MAX_PROPOSALS = 3
-MIN_PROPOSALS = 2
+PROPOSAL_COUNT = 2  # 제안 개수 고정 (DECISION A17)
 
 
 @dataclass(frozen=True)
@@ -203,36 +202,18 @@ def _sections_text(signal: Signal, posting: Posting) -> str:
     return "·".join(f"[{SECTION_LABELS[s]}]" for s in seen) or "공고"
 
 
-def _weekly_plan(a: Archetype, weeks: int) -> list[str]:
-    h = HOURS_PER_WEEK
-    if weeks == 1:
-        return [f"1주차(약 {h}시간): {a.build}. README에 실행 방법과 결과 1개를 정리"]
-    if weeks == 2:
-        return [
-            f"1주차(약 {h}시간): {a.build}",
-            f"2주차(약 {h}시간): {a.measure}. 사용 문서(README) 정리",
-        ]
-    return [
-        f"1주차(약 {h}시간): {a.build}",
-        f"2주차(약 {h}시간): {a.measure}. 사용 문서(README) 정리",
-        f"3주차(약 {h}시간): 확장 1개({a.extension}), 만든 과정과 배운 점을 회고 글로 쓰기",
-    ]
+def _deliverables(a: Archetype) -> list[str]:
+    return list(a.core)
 
 
-def _deliverables(a: Archetype, weeks: int) -> list[str]:
-    out = list(a.core)
-    if weeks >= 2:
-        out += ["사용 문서", "도입 전후 비교 1건(수치)"]
-    if weeks >= 3:
-        out += [f"확장 1개: {a.extension}", "회고 글"]
-    return out
+def _minimum(a: Archetype) -> list[str]:
+    """최소 버전: 여기까지 하면 지원서에 '해 봤다'고 쓸 수 있다."""
+    return [*a.criteria, "처음 보는 사람이 README만 보고 실행할 수 있다"]
 
 
-def _criteria(a: Archetype, weeks: int) -> list[str]:
-    out = list(a.criteria)
-    if weeks >= 2:
-        out.append("처음 보는 사람이 README만 보고 10분 안에 실행해 본다")
-    return out
+def _extension(a: Archetype) -> list[str]:
+    """확장: 시간이 되면 더 하는 것. 숫자로 말할 거리와 한 단계 더 나간 기능."""
+    return [a.measure, a.extension]
 
 
 def _why_new(signal: Signal, posting: Posting, a: Archetype) -> str:
@@ -289,17 +270,15 @@ def propose(
     signals: list[Signal],
     posting: Posting,
     diagnoses: list[Diagnosis],
-    prep_weeks: int,
     baseline: Baseline,
 ) -> list[Proposal]:
     if not signals:
         return []
-    weeks = max(1, min(3, prep_weeks))
     ranked = sorted(
         signals, key=lambda s: (s.level != "strong", -s.score, _signal_num(s.signal_id))
     )
     dmap = {d.signal_id: d for d in diagnoses}
-    target = min(MAX_PROPOSALS, max(MIN_PROPOSALS, len(ranked)))
+    target = PROPOSAL_COUNT
 
     # 보강할 줄이 있어야 보강안이다: 일부(partial) 중 가장 강한 신호, 없으면 증명(proven) 중 가장 강한 신호.
     # 모두 '없음'이면 보강할 자료가 없으므로 보강안을 만들지 않고 전부 새 프로젝트로 제안한다.
@@ -378,11 +357,10 @@ def propose(
                 one_liner=one,
                 why=why,
                 signal_ids=[s.signal_id],
-                deliverables=_deliverables(a, weeks)
+                deliverables=_deliverables(a)
                 + (["기존 자료 줄을 새 결과로 고쳐 쓰기"] if reinforce else []),
-                weekly_plan=_weekly_plan(a, weeks),
-                done_criteria=_criteria(a, weeks),
-                weeks=weeks,
+                minimum=_minimum(a),
+                extension=_extension(a),
             )
         )
     return out

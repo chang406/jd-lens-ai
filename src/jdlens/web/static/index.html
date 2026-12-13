@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>JD-Lens — 채용공고 근거 지도</title>
+  <title>JD-Lens — 채용공고에서 이 회사만의 신호 찾기</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/app.js" defer></script>
@@ -15,7 +15,7 @@
     <div class="wrap header-row">
       <div>
         <h1 class="brand">JD-Lens</h1>
-        <p class="tagline">채용공고를 문장 단위 근거 지도로 바꾸고, 이 공고만의 신호를 찾아 드립니다.</p>
+        <p class="tagline">흔한 요건은 걸러 내고, 이 회사만의 신호와 지원 전 걸림 조건을 공고 원문 근거와 함께 보여 드려요.</p>
       </div>
       <span id="mode-badge" class="badge badge-mode" aria-live="polite">모드 확인 중</span>
     </div>
@@ -79,14 +79,6 @@
               <input type="checkbox" id="opt-proposals" name="want_proposals" checked>
               <label for="opt-proposals">포트폴리오 제안</label>
             </div>
-            <div id="weeks-row" class="sub-row">
-              <label for="opt-weeks">준비 기간</label>
-              <select id="opt-weeks" name="prep_weeks">
-                <option value="1">1주</option>
-                <option value="2" selected>2주</option>
-                <option value="3">3주</option>
-              </select>
-            </div>
             <div class="check-row">
               <input type="checkbox" id="opt-trends" name="want_trends" disabled aria-describedby="trends-hint">
               <label for="opt-trends">회사 최근 동향</label>
@@ -123,36 +115,64 @@
         <p id="posting-warning-text"></p>
       </div>
 
-      <section id="gates-card" class="card warn-card jump-target" aria-labelledby="gates-title" hidden>
-        <h3 id="gates-title" tabindex="-1">지원 전에 확인하세요</h3>
-        <p class="warn-sub">충족하지 못하면 지원 자체가 어려울 수 있는 조건입니다. 공고 원문 문장을 함께 보여 드려요.</p>
-        <ul id="gates" class="gate-list"></ul>
-      </section>
+      <section id="brief-card" class="card brief-card dash" aria-labelledby="brief-title">
+        <div class="dash-top">
+          <h3 id="brief-title" class="brief-kicker">한눈에 보기</h3>
+          <button type="button" id="pdf-btn" class="btn btn-small">PDF 한 장으로 저장</button>
+        </div>
+        <p class="intro-line">흔한 요건은 걸러 내고 이 공고만의 신호를 원문 근거와 함께 모았어요. 신호를 누르면 근거 문장이 펼쳐져요.</p>
+        <p id="brief-headline" class="brief-headline"></p>
+        <div id="dash-badges" class="dash-badges" hidden></div>
 
-      <section id="summary-card" class="card summary-card" aria-labelledby="summary-title">
-        <h3 id="summary-title" class="visually-hidden">결과 요약</h3>
-        <p id="summary-heading" class="summary-heading"></p>
-        <ul id="summary" class="summary-list"></ul>
-      </section>
+        <div id="dash-compare" class="dash-compare">
+          <div class="dash-col dash-col-common">
+            <h4>같은 직무 공고에 흔한 것</h4>
+            <p class="dash-sub">직무 기준 목록과 겹친 요건이라 차별점이 아니에요</p>
+            <div id="dash-common" class="chips"></div>
+          </div>
+          <div class="dash-arrow" aria-hidden="true">→</div>
+          <div class="dash-col dash-col-unique">
+            <h4>이 공고만의 신호</h4>
+            <p class="dash-sub">누르면 원문 근거가 펼쳐져요</p>
+            <ol id="brief-points" class="sig-tiles"></ol>
+          </div>
+        </div>
 
-      <nav id="section-nav" class="section-nav" aria-label="결과 바로가기">
-        <ul id="section-nav-list"></ul>
-      </nav>
+        <div id="dash-bar-wrap" class="dash-bar-wrap">
+          <div id="dash-bar" class="dash-bar" role="img"></div>
+          <p id="dash-bar-legend" class="dash-legend"></p>
+        </div>
+
+        <ul id="dash-trust" class="dash-trust" aria-label="일반 AI 채팅과 다른 점"></ul>
+        <ul id="brief-notes" class="brief-notes" hidden></ul>
+        <div class="brief-action">
+          <span class="brief-action-label">지금 할 일</span>
+          <a id="brief-action" href="#proposals-card" class="brief-action-link"></a>
+        </div>
+      </section>
 
       <ul id="notices" class="notices"></ul>
 
-      <section class="card jump-target" id="signals-card" aria-labelledby="signals-title">
-        <h3 id="signals-title" tabindex="-1">이 공고만의 신호</h3>
-        <p class="hint">신호를 누르면 아래 문장 지도에서 근거 문장을 표시합니다.</p>
-        <div id="signals" class="signal-grid"></div>
-      </section>
+      <p class="more-head">자세히 보기 <span class="muted">· 궁금한 것만 펼쳐 보세요</span></p>
 
-      <section class="card jump-target" id="materials-card" hidden aria-labelledby="materials-title">
-        <h3 id="materials-title" tabindex="-1">내 자료</h3>
+      <details id="gates-card" class="card fold jump-target" hidden>
+        <summary><h3 id="gates-title" tabindex="-1">⚠ 지원 전에 확인하세요</h3><span id="gates-count" class="fold-count"></span></summary>
+        <p class="intro-line">지원 자격을 가르는 조건이니, 원문 문장이 내 상황과 맞는지만 확인하세요.</p>
+        <ul id="gates" class="gate-list"></ul>
+      </details>
+
+      <details class="card fold jump-target" id="signals-card">
+        <summary><h3 id="signals-title" tabindex="-1">이 공고만의 신호</h3><span id="signals-count" class="fold-count"></span></summary>
+        <p class="intro-line">다른 공고에는 흔치 않은 이 공고만의 요구와 그 근거 문장이니, 어떤 경험을 앞세울지 고를 때 참고하세요.</p>
+        <div id="signals" class="signal-grid"></div>
+      </details>
+
+      <details class="card fold jump-target" id="materials-card" hidden>
+        <summary><h3 id="materials-title" tabindex="-1">내 자료</h3><span id="materials-count" class="fold-count"></span></summary>
+        <p class="intro-line">내 자료에 신호마다 관련 문장이 보이는지 본 결과로, '없음'은 실력이 아니라 자료에 안 적혀 있다는 뜻이니 보강할 곳으로 읽으세요.</p>
         <div id="diagnosis-block">
           <h4 class="sub-title">신호별 근거</h4>
           <p id="coverage" class="coverage"></p>
-          <p id="verdict-help" class="hint">판정은 내 자료에 신호와 관련된 근거 문장이 보이는지만 본다는 뜻입니다. 실력이나 경험의 깊이를 평가하지 않습니다.</p>
           <p id="diagnosis-empty" class="empty-state" hidden></p>
           <div class="table-wrap" id="diagnosis-wrap">
             <table id="diagnosis-table" class="diag-table">
@@ -162,58 +182,59 @@
           </div>
         </div>
         <div id="checks-block">
-          <h4 class="sub-title">공통 요건 중 내 자료에 보이는 것 / 안 보이는 것</h4>
-          <p class="hint">자격 요건의 흔한 항목이 내 자료에 언급되는지만 봅니다. 충족 여부 판정이 아닙니다.</p>
+          <h4 class="sub-title">공통 요건이 내 자료에 보이나요</h4>
+          <p class="intro-line">자격 요건의 흔한 항목이 내 자료에 언급되는지만 본 것이니, 안 보이는 항목은 자료에 한 줄 더할지 판단하세요.</p>
           <p id="checks-empty" class="empty-state" hidden></p>
           <div id="checks" class="checks-grid"></div>
         </div>
-      </section>
+      </details>
 
-      <section class="card jump-target" id="proposals-card" hidden aria-labelledby="proposals-title">
-        <h3 id="proposals-title" tabindex="-1">포트폴리오 제안</h3>
+      <details class="card fold jump-target" id="proposals-card" hidden>
+        <summary><h3 id="proposals-title" tabindex="-1">포트폴리오 제안</h3><span id="proposals-count" class="fold-count"></span></summary>
+        <p class="intro-line">신호를 직접 보여 줄 프로젝트 2개로, 최소 버전부터 만들고 시간이 되면 확장하세요.</p>
         <div id="proposals" class="proposal-list"></div>
-      </section>
+      </details>
 
-      <section class="card" id="rewrites-card" hidden aria-labelledby="rewrites-title">
-        <h3 id="rewrites-title">이력서 문장 고쳐 쓰기</h3>
-        <p class="hint">[채워 넣기] 부분은 직접 확인한 사실로 채워 주세요.</p>
+      <details class="card fold" id="rewrites-card" hidden>
+        <summary><h3 id="rewrites-title">이력서 문장 고쳐 쓰기</h3><span id="rewrites-count" class="fold-count"></span></summary>
+        <p class="intro-line">내 자료 문장을 이 공고의 신호에 맞게 고친 예시이니, [채워 넣기]는 실제 사실로만 채우세요.</p>
         <div id="rewrites"></div>
-      </section>
+      </details>
 
-      <section class="card" id="trends-card" hidden aria-labelledby="trends-title">
-        <h3 id="trends-title">회사 최근 동향</h3>
+      <details class="card fold" id="trends-card" hidden>
+        <summary><h3 id="trends-title">회사 최근 동향</h3><span id="trends-count" class="fold-count"></span></summary>
+        <p class="intro-line">최근 회사 소식과 그로부터 짐작한 가설이니, 출처가 있는 사실과 가설을 구분해 면접 준비에 참고하세요.</p>
         <ul id="facts" class="fact-list"></ul>
         <div id="hypotheses-wrap" hidden>
           <h4>가설</h4>
           <ul id="hypotheses" class="hyp-list"></ul>
         </div>
-      </section>
+      </details>
 
-      <section class="card jump-target" id="map-card" aria-labelledby="map-title">
-        <h3 id="map-title" tabindex="-1">공고 문장 지도</h3>
-        <div class="legend" aria-label="범례">
-          <span class="cls cls-unique">고유</span> 이 공고에서 두드러지는 문장
-          <span class="cls cls-common">공통</span> 같은 직무 공고에 흔한 문장
-          <span class="cls cls-info">정보</span> 근무 조건·절차 등
-        </div>
-        <p class="hint">문장을 누르면(▸) 판정 이유가 펼쳐집니다.</p>
-        <div id="sentence-map"></div>
-      </section>
+      <details class="card fold jump-target" id="map-card">
+        <summary><h3 id="map-title" tabindex="-1">근거 문장 모아 보기</h3><span id="map-count" class="fold-count"></span></summary>
+        <p class="intro-line">신호와 걸림 조건마다 근거가 된 공고 문장만 모았어요. 공고 전체는 맨 아래 '원문 전체 보기'를 펼치면 보여요.</p>
+        <div id="evidence-groups" class="evidence-groups"></div>
+        <details id="original-fold" class="sub-fold original-fold">
+          <summary>원문 전체 보기</summary>
+          <div id="sentence-map"></div>
+        </details>
+      </details>
 
-      <details id="excluded-card" class="card" hidden>
-        <summary id="excluded-summary">제외 0건</summary>
-        <p class="hint">검증 규칙에 걸려 결과에서 뺀 항목입니다.</p>
+      <details id="excluded-card" class="card fold" hidden>
+        <summary><h3 id="excluded-summary">제외 0건</h3></summary>
+        <p class="intro-line">검증 규칙에 걸려 결과에서 뺀 항목이라 보통은 읽지 않아도 돼요.</p>
         <ul id="excluded"></ul>
       </details>
 
-      <section class="card" id="usage-card" hidden aria-labelledby="usage-title">
-        <h3 id="usage-title">사용량</h3>
+      <details class="card fold" id="usage-card" hidden>
+        <summary><h3 id="usage-title">사용량</h3></summary>
         <dl id="usage" class="usage"></dl>
-      </section>
+      </details>
 
       <section class="card chat jump-target" id="chat-card" aria-labelledby="chat-title">
         <h3 id="chat-title" tabindex="-1">공고와 대화하기</h3>
-        <p class="hint">공고에 대해 물어보세요. 답에는 근거 문장이 붙습니다. 공고에 없는 내용은 없다고 답합니다.</p>
+        <p class="intro-line">공고에 대해 물으면 근거 문장과 함께 답하고, 공고에 없는 내용은 없다고 답해요.</p>
         <div id="chat-log" class="chat-log" aria-live="polite"></div>
         <form id="chat-form" class="chat-form">
           <label for="chat-input" class="visually-hidden">질문</label>
@@ -225,6 +246,9 @@
   </main>
 
   <a id="chat-fab" class="chat-fab" href="#chat-card" hidden>공고에 질문하기</a>
+
+  <!-- PDF 한 장 요약: 인쇄할 때만 보인다 (같은 분석 데이터, AI 호출 없음, A20) -->
+  <section id="onepager" class="onepager" aria-hidden="true"></section>
 
   <footer class="site-footer wrap">
     <p>JD-Lens · 입력한 공고와 내 자료는 서버에 저장하지 않습니다. 점수나 합격 가능성은 보여 드리지 않습니다.</p>

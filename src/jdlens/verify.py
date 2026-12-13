@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from jdlens.models import (
+    MIN_EXTENSION_CRITERIA,
+    MIN_MINIMUM_CRITERIA,
     ChatAnswer,
     Coverage,
     Materials,
@@ -24,6 +26,7 @@ from jdlens.models import (
 )
 
 MIN_QUOTE_CHARS = 10
+MAX_PROPOSALS = 2  # engine.propose.PROPOSAL_COUNT 와 같다 (DECISION A17)
 STALE_MONTHS = 6
 MAX_AGE_MONTHS = 12
 
@@ -44,7 +47,6 @@ class VerifyContext:
     posting: Posting
     judgements: list[SentenceJudgement]
     materials: Materials | None = None
-    prep_weeks: int = 2
     today: date = field(default_factory=date.today)
     fetched_pages: dict[str, str] = field(default_factory=dict, metadata={"doc": "url → 본문 텍스트"})
 
@@ -186,7 +188,7 @@ def _v7_proposals(report: Report, ctx: VerifyContext) -> list[Violation]:
     out: list[Violation] = []
     sig_ids = {s.signal_id for s in report.signals}
     fact_ids = {f.fact_id for f in report.facts}
-    for p in report.proposals:
+    for k, p in enumerate(report.proposals):
         item = P_PROPOSAL + p.proposal_id
         reason: str | None = None
         unknown_s = [s for s in p.signal_ids if s not in sig_ids]
@@ -197,12 +199,12 @@ def _v7_proposals(report: Report, ctx: VerifyContext) -> list[Violation]:
             reason = f"없는 신호 ID: {', '.join(unknown_s)}"
         elif unknown_f:
             reason = f"없는 사실 ID: {', '.join(unknown_f)}"
-        elif len([c for c in p.done_criteria if c.strip()]) < 2:
-            reason = "완료 기준이 2개 미만"
-        elif p.weeks > ctx.prep_weeks:
-            reason = f"기간 {p.weeks}주 > 준비 기간 {ctx.prep_weeks}주"
-        elif len(p.weekly_plan) != p.weeks:
-            reason = f"주차 계획 {len(p.weekly_plan)}개 ≠ 기간 {p.weeks}주"
+        elif len([c for c in p.minimum if c.strip()]) < MIN_MINIMUM_CRITERIA:
+            reason = f"최소 버전 완료 기준이 {MIN_MINIMUM_CRITERIA}개 미만"
+        elif len([c for c in p.extension if c.strip()]) < MIN_EXTENSION_CRITERIA:
+            reason = "확장 기준 없음"
+        elif k >= MAX_PROPOSALS:
+            reason = f"제안은 {MAX_PROPOSALS}개까지 (초과분)"
         if reason:
             out.append(Violation(rule="V7", item_id=item, reason=reason))
     return out
@@ -247,7 +249,7 @@ def _v3_facts_only(report: Report, ctx: VerifyContext) -> list[Violation]:
     """V2(페이지 대조)를 할 수 없을 때(연 페이지 본문이 없을 때)의 날짜 검사만."""
     pages = {f.url: normalize_ws(f.quote) for f in report.facts}
     ctx2 = VerifyContext(posting=ctx.posting, judgements=ctx.judgements, materials=ctx.materials,
-                         prep_weeks=ctx.prep_weeks, today=ctx.today, fetched_pages=pages)
+                         today=ctx.today, fetched_pages=pages)
     return [v for v in _v2_v3_facts(report, ctx2) if v.rule == "V3"]
 
 

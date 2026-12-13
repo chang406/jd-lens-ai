@@ -44,6 +44,8 @@ _HEADINGS: dict[str, tuple[str, ...]] = {
         "근무조건", "고용조건", "근무환경", "근무형태", "근무지", "기타", "지원방법", "유의사항",
         "benefits", "perks", "benefitsandperks", "hiringprocess", "interviewprocess", "howtoapply",
         "workconditions", "location", "compensation", "others", "etc", "notes",
+        # 채용 사이트 화면의 정보 칸 제목 (A20): 이 아래 값(마감일, 주소, 태그)은 자격 요건이 아니다
+        "근무지역", "근무위치", "마감일", "채용기간", "접수기간", "기술스택", "기술스택•툴", "기술스택툴", "태그",
     ),
 }
 _HEADING_TO_SECTION: dict[str, str] = {k: sec for sec, keys in _HEADINGS.items() for k in keys}
@@ -51,6 +53,25 @@ _HEADING_TO_SECTION: dict[str, str] = {k: sec for sec, keys in _HEADINGS.items()
 # 페이지 제목처럼 쓰이는 제목: 줄 자체는 버리고 intro로 둔다
 _PAGE_TITLES = {"포지션상세", "채용상세", "채용공고", "공고상세", "jobdetails", "jobdescription"}
 _PAGE_TITLES.discard("jobdescription")
+
+# 채용 사이트 화면 문구 (버튼·안내·저작권). 공고 문장이 아니므로 버린다 (A20).
+_CHROME_EXACT = {
+    "상세정보더보기", "더보기", "접기", "팔로우", "탐색하기", "공유하기", "지원하기", "북마크", "저장하기",
+    "목록으로", "목록보기", "신고하기", "관심기업", "즉시지원",
+}
+_CHROME_RE = re.compile(
+    r"무단\s{0,3}전재|재배포|크롤링할\s{0,3}수\s{0,3}없|저작권자|저작자산|영업자산|채용\s{0,3}정보는.{0,40}(?:동의|바탕)|"
+    r"더\s{0,3}많은\s{0,3}포지션|지원할\s{0,3}만한|어떠한\s{0,3}보장도|copyright|all rights reserved|[©ⓒ]",
+    re.IGNORECASE,
+)
+
+
+def is_site_chrome(line: str) -> bool:
+    s = line.strip()
+    if re.sub(r"[\s_/&·,.•]+", "", s).lower() in _CHROME_EXACT:
+        return True
+    return len(s) <= 200 and _CHROME_RE.search(s) is not None
+
 
 _META_RE = re.compile(r"^#\s*([A-Za-z_][\w\- ]{0,30}):\s*(.*)$")
 _BULLET_RE = re.compile(r"^\s*(?:[-*•●·○▪▫◦‣∙]|\d{1,2}[.)])\s+")
@@ -156,7 +177,7 @@ def parse_posting(text: str, source_url: str | None = None, title: str | None = 
 
     for raw in body:
         line = raw.strip()
-        if len(line) < 2:
+        if len(line) < 2 or is_site_chrome(line):
             continue
         h = _heading_of(line)
         if h:

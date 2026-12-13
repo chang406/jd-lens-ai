@@ -58,9 +58,39 @@ _INTENTS: list[tuple[str, re.Pattern[str], tuple[str, ...], str]] = [
      ("required",), "지원 자격과 관련된 내용을 찾았어요."),
     ("employment", re.compile(r"인턴|근무|고용|정규직|계약직|채용 ?형태|근무지|재택|출근|full[- ]?time|intern|remote|employment", re.I),
      ("etc", "intro"), "근무·고용 형태와 관련된 내용을 찾았어요."),
-    ("company", re.compile(r"회사|팀 ?소개|어떤 ?팀|무슨 ?팀|조직|company|about|\bteam\b", re.I),
+    ("company", re.compile(r"회사 ?소개|팀 ?소개|어떤 ?팀|무슨 ?팀|어떤 ?회사|무슨 ?회사|조직|company|about", re.I),
      ("intro",), "회사·팀 소개와 관련된 내용을 찾았어요."),
+    # "어떤 능력을 중요시하나요?", "어떤 사람을 원하나요?" — 낱말이 공고에 그대로 없어도 자격·우대·인재상 문장으로 간다
+    ("value", re.compile(
+        r"능력|역량|자질|스킬|skills?\b|인재상?|어떤 ?사람|어떤 ?분|어떤 ?개발자|중요(?:시|하게|한|해|하다)?|"
+        r"가치|원하|찾는|강조|핵심|기대하|important|value|looking for", re.I),
+     ("required", "preferred"), "공고가 중요하게 보는 점과 관련된 내용을 찾았어요."),
 ]
+VALUE_CUE = re.compile(
+    r"중요|핵심|가장|반드시|필수|원합니다|찾습니다|찾고|사람|분을|분이|분과|인재|역량|능력|강점|기대|"
+    r"important|critical|key\b|must|looking for", re.I)
+VALUE_CUE_BOOST = 1.2
+
+# 질문 낱말 ↔ 공고에 흔히 쓰이는 다른 표현 (질의 용어를 넓힐 때만 쓴다)
+_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "문제": ("과제", "이슈", "problem", "challenge"),
+    "협업": ("커뮤니케이션", "소통", "협력", "collaborat"),
+    "소통": ("커뮤니케이션", "협업", "communicat"),
+    "경험": ("경력", "experience"),
+    "경력": ("경험", "experience"),
+    "성장": ("학습", "growth"),
+    "주도": ("오너십", "owner", "자기주도", "주도적"),
+    "오너십": ("owner", "주도", "책임"),
+    "고객": ("사용자", "customer", "user"),
+}
+
+# 근거로 쓰지 않는 소제목 같은 줄: "[제품 문제 영역의 owner로서 일합니다]", "【팀 소개】"
+_HEADING_LIKE = re.compile(r"^\s*(?:\[[^\]]{1,60}\]|【[^】]{1,60}】|<[^>]{1,60}>|「[^」]{1,60}」|#{1,6}\s.{1,60})\s*$")
+
+
+def is_heading_like(text: str) -> bool:
+    """줄 전체가 괄호로 감싼 짧은 제목이거나 '## 제목' 꼴이면 True (대화 근거에서 뺀다)."""
+    return _HEADING_LIKE.match(text) is not None
 
 # 근무·고용 속성: (이름, 질문 패턴, 강한 근거(값이 있음), 약한 근거(말만 있음))
 _ATTRS: list[tuple[str, re.Pattern[str], re.Pattern[str], re.Pattern[str] | None]] = [
@@ -95,6 +125,9 @@ _QUESTION_WORDS = {
     "do", "does", "did", "you", "your", "is", "are", "was", "the", "a", "an", "what", "how", "any", "there",
     "we", "our", "they", "it", "this", "that", "can", "will", "should", "need", "needed", "per", "about",
     "사항", "항목", "정보", "부분", "쪽", "있", "없", "건가", "인지", "할까",
+    # 질문의 주어·꾸밈말: 공고 문장에 그대로 나올 필요가 없다
+    "팀", "회사", "저희", "여기", "이곳", "직무", "포지션", "가장", "제일", "주로", "특히", "많이", "보", "생각",
+    "보는", "보나", "하는", "여기는", "생각하는", "것", "점",
 }
 _TERM_SPLIT = re.compile(r"[^\w+#/\-]+")
 
@@ -131,10 +164,10 @@ def _term_groups(terms: list[str]) -> list[list[str]]:
     try:
         bl = load_baseline()
     except Exception:  # noqa: BLE001 — 기준선이 없어도 대화는 돈다
-        return [[t] for t in terms]
+        return [[t, *_SYNONYMS.get(t, ())] for t in terms]
     groups: list[list[str]] = []
     for t in terms:
-        g = [t]
+        g = [t] + [v for v in _SYNONYMS.get(t, ()) if v != t]
         for c in bl.concepts_of_term(t):
             for v in bl.concept_terms(c):
                 # 개념 묶음 안에서도 같은 대상의 다른 이름만 (2자 이상, 일반어 제외)
@@ -166,9 +199,11 @@ def _score(question: str, posting: Posting, judgements: list[SentenceJudgement] 
     intents = _intents(question)
     boost_secs: set[str] = set()
     stack = False
+    value = False
     for name, secs, _ in intents:
         boost_secs |= set(secs)
         stack = stack or name == "stack"
+        value = value or name == "value"
     terms = _query_terms(question)
     out.terms = terms
     groups = _term_groups(terms)
@@ -185,6 +220,8 @@ def _score(question: str, posting: Posting, judgements: list[SentenceJudgement] 
         idf.append(math.log(1 + (n - df + 0.5) / (df + 0.5)))
 
     for s, low, dl in zip(sents, lows, lens):
+        if is_heading_like(s.text):
+            continue  # 소제목은 근거가 아니다
         score = 0.0
         hit = False
         for g, w in zip(groups, idf):
@@ -203,6 +240,8 @@ def _score(question: str, posting: Posting, judgements: list[SentenceJudgement] 
             continue  # 질의 용어가 하나도 없는 문장은 근거가 아니다
         if s.section in boost_secs and (not stack or s.section == "intro" or _has_latin_tech(s.text)):
             score += INTENT_BOOST
+        if value and s.section != "etc" and VALUE_CUE.search(s.text):
+            score += VALUE_CUE_BOOST
         j = jmap.get(s.sent_id)
         if j is not None and j.cls == "unique":
             score *= UNIQUE_MULT
@@ -235,7 +274,7 @@ def _attr_evidence(question: str, posting: Posting, attr: tuple[str, re.Pattern[
     for rx in (strong, weak):
         if rx is None:
             continue
-        cands = [s for s in posting.sentences if rx.search(strip_bullet(s.text))]
+        cands = [s for s in posting.sentences if rx.search(strip_bullet(s.text)) and not is_heading_like(s.text)]
         if cands:
             order = {s.sent_id: i for i, s in enumerate(posting.sentences)}
 

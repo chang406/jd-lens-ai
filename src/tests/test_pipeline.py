@@ -46,15 +46,15 @@ def _web() -> ReplayWebTools:
     return ReplayWebTools.from_fixture(copy.deepcopy(HAPPY))
 
 
-def _run_ai(provider, web=None, *, trends=True, materials=MATERIALS_A, weeks=2):
+def _run_ai(provider, web=None, *, trends=True, materials=MATERIALS_A):
     return analyze_text(TEXT_A, title=TITLE_A, materials_text=materials,
-                        options=AnalyzeOptions(want_trends=trends, prep_weeks=weeks),
+                        options=AnalyzeOptions(want_trends=trends),
                         provider=provider, web=web, today=TODAY)
 
 
 def _ctx(r, pages=None):
     return VerifyContext(posting=r.posting, judgements=r.judgements, materials=r.materials,
-                         prep_weeks=r.options.prep_weeks, today=TODAY, fetched_pages=pages or {})
+                         today=TODAY, fetched_pages=pages or {})
 
 
 # ------------------------------------------------------------------ 기본 모드
@@ -81,7 +81,7 @@ def test_basic_mode_all_fixtures(path, materials):
         assert [d.signal_id for d in r.diagnoses] == [s.signal_id for s in r.signals]
         assert r.coverage is not None
     if r.signals:
-        assert 1 <= len(r.proposals) <= 3
+        assert len(r.proposals) == 2
     assert r.excluded == []
 
 

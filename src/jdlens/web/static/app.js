@@ -23,7 +23,7 @@
   };
   var RULES = {
     V1: "공고 근거 없음", V2: "외부 근거 불일치", V3: "날짜 문제", V4: "공통 문장만으로 된 신호",
-    V5: "내 자료 근거 없음", V6: "원문에 없는 내용", V7: "제안 연결·기간 문제"
+    V5: "내 자료 근거 없음", V6: "원문에 없는 내용", V7: "제안 연결·완료 기준 문제"
   };
   var QUOTES_SHOWN = 2;
 
@@ -57,7 +57,7 @@
     "기술: Python, Linux, Docker, Git"
   ].join("\n");
 
-  var state = { mode: "basic", report: null, inputTab: "text", busy: false, chatVisible: false };
+  var state = { dev: false, mode: "basic", report: null, inputTab: "text", busy: false, chatVisible: false };
 
   // ---------------------------------------------------------------- DOM 도우미
 
@@ -95,8 +95,23 @@
     return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
+  /** 접힌 카드(details) 안에 있으면 바깥 카드까지 모두 펼친다. */
+  function reveal(node) {
+    var d = node && node.closest ? node.closest("details") : null;
+    while (d) {
+      d.open = true;
+      d = d.parentElement ? d.parentElement.closest("details") : null;
+    }
+  }
+
+  function setCount(id, text) {
+    var n = $(id);
+    if (n) n.textContent = text || "";
+  }
+
   function scrollAndFocus(target, focusNode, block) {
     if (!target) return;
+    reveal(target);
     target.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: block || "start" });
     if (focusNode) focusNode.focus({ preventScroll: true });
   }
@@ -192,7 +207,7 @@
   function loadMode() {
     fetch("/healthz", { headers: { "Accept": "application/json" } })
       .then(function (r) { return r.ok ? r.json() : { mode: "basic" }; })
-      .then(function (b) { setMode(b.mode); }, function () { setMode("basic"); });
+      .then(function (b) { state.dev = !!b.dev; setMode(b.mode); }, function () { setMode("basic"); });
   }
 
   // ---------------------------------------------------------------- 입력 폼
@@ -212,7 +227,6 @@
   }
 
   function syncOptionRows() {
-    show($("weeks-row"), $("opt-proposals").checked);
     show($("company-row"), $("opt-trends").checked && !$("opt-trends").disabled);
   }
 
@@ -249,7 +263,6 @@
 
   function collectOptions() {
     return {
-      prep_weeks: parseInt($("opt-weeks").value, 10) || 2,
       want_proposals: $("opt-proposals").checked,
       want_trends: $("opt-trends").checked && !$("opt-trends").disabled,
       company: $("opt-company").value.trim() || null
@@ -345,7 +358,6 @@
       var fd = new FormData();
       if (useUrl) fd.append("url", url); else fd.append("text", text);
       if (materials) fd.append("materials", materials);
-      fd.append("prep_weeks", String(opts.prep_weeks));
       fd.append("want_proposals", opts.want_proposals ? "true" : "false");
       fd.append("want_trends", opts.want_trends ? "true" : "false");
       if (opts.company) fd.append("company", opts.company);
@@ -387,7 +399,8 @@
     renderMeta(report);
     var restNotices = renderPostingWarning(report);
     renderGates(report);
-    renderSummary(report);
+    document.querySelectorAll("#results details.fold").forEach(function (d) { d.open = false; });
+    renderBrief(report);
     renderNotices(restNotices);
     renderSignals(report);
     renderMaterials(report);
@@ -399,7 +412,6 @@
     renderUsage(report);
     clear($("chat-log"));
     show($("results"), true);
-    renderNav();
     updateFab();
     scrollAndFocus($("results"), $("results-title"));
   }
@@ -443,6 +455,7 @@
     var ul = $("gates");
     clear(ul);
     show($("gates-card"), gates.length > 0);
+    setCount("gates-count", gates.length ? gates.length + "건" : "");
     gates.forEach(function (g) {
       var quotes = el("ul", { className: "evidence" });
       (g.sent_ids || []).forEach(function (sid) {
@@ -468,45 +481,178 @@
       (cov.strong_partial ? ", 일부 " + cov.strong_partial + "개" : "");
   }
 
-  function summaryLink(href, label, value) {
-    return el("li", null, el("a", { href: href, className: "summary-item", onclick: onJumpLink },
-      el("span", { className: "summary-label" }, label), el("span", { className: "summary-value" }, value)));
+  function shorten(text, max) {
+    text = String(text || "");
+    return text.length > max ? text.slice(0, max - 1) + "…" : text;
   }
 
-  function renderSummary(report) {
-    var p = report.posting || {};
-    var company = report.options && report.options.company;
-    var head = [company, p.title].filter(function (x) { return x; }).join(" · ");
-    var h = $("summary-heading");
-    h.textContent = head;
-    show(h, !!head);
+  /** 흔한 요건(기준선과 겹친 항목)을 많이 나온 순으로. */
+  function commonItems(report) {
+    var count = {};
+    (report.judgements || []).forEach(function (j) {
+      if (j.cls !== "common") return;
+      (j.matched_items || []).forEach(function (it) { count[it] = (count[it] || 0) + 1; });
+    });
+    return Object.keys(count).sort(function (a, b) { return count[b] - count[a] || (a < b ? -1 : 1); });
+  }
 
-    var ul = $("summary");
-    clear(ul);
-    var sigs = report.signals || [];
-    ul.appendChild(summaryLink("#signals-card", "이 공고만의 신호",
-      sigs.length ? sigs.length + "개 (강함 " + strongCount(report) + "개)" : "찾지 못함"));
-    var gates = report.gates || [];
-    if (gates.length) ul.appendChild(summaryLink("#gates-card", "걸림 조건", gates.length + "건 · 지원 전 확인"));
-    else ul.appendChild(el("li", null, el("span", { className: "summary-item" },
-      el("span", { className: "summary-label" }, "걸림 조건"), el("span", { className: "summary-value" }, "찾지 못함"))));
-    if (report.materials) {
-      var bits = [];
-      if ((report.diagnoses || []).length && report.coverage) {
-        var cov = report.coverage;
-        bits.push(cov.strong_total ? "강한 신호 " + cov.strong_total + "개 중 근거 있음 " + cov.strong_proven + "개" : "강한 신호 없음");
+  function clsCounts(report) {
+    var c = { unique: 0, common: 0, info: 0 };
+    (report.judgements || []).forEach(function (j) { if (c[j.cls] !== undefined) c[j.cls] += 1; });
+    return c;
+  }
+
+  function signalById(report, sid) {
+    return (report.signals || []).filter(function (s) { return s.signal_id === sid; })[0] || null;
+  }
+
+  /** 신호 타일: 누르면 코드로 원문과 맞춰 본 근거 문장이 펼쳐진다. */
+  function signalTile(report, pt) {
+    var sig = signalById(report, pt.signal_id);
+    var lv = pt.level === "strong" ? "strong" : "medium";
+    var quotes = el("ul", { className: "tile-quotes" });
+    ((sig && sig.sent_ids) || []).forEach(function (sid) {
+      var t = sentText(report, sid);
+      if (t === null) return;
+      quotes.appendChild(el("li", null,
+        el("span", { className: "verified" }, "✓ 원문 일치"), " ",
+        el("span", { className: "section-tag" }, sectionOf(sid)), " ", t));
+    });
+    var body = el("div", { className: "tile-body", hidden: true },
+      quotes,
+      sig ? el("button", { type: "button", className: "link-btn", onclick: function () {
+        highlightSentences(sig.sent_ids, "신호: " + sig.name, { text: "← 한눈에 보기로 돌아가기", node: $("brief-card"), focus: head });
+      } }, "공고 원문에서 위치 보기") : null);
+    var head = el("button", {
+      type: "button", className: "tile-head", "aria-expanded": "false",
+      onclick: function (ev) {
+        var open = ev.currentTarget.getAttribute("aria-expanded") !== "true";
+        ev.currentTarget.setAttribute("aria-expanded", open ? "true" : "false");
+        body.hidden = !open;
       }
-      var checks = report.requirement_checks || [];
-      if (checks.length) {
-        var found = checks.filter(function (c) { return c.status === "found"; }).length;
-        bits.push("공통 요건 " + checks.length + "개 중 " + found + "개 보임");
-      }
-      ul.appendChild(summaryLink("#materials-card", "내 자료", bits.length ? bits.join(" · ") : "확인 결과 보기"));
-    } else {
-      ul.appendChild(el("li", null, el("span", { className: "summary-item" },
-        el("span", { className: "summary-label" }, "내 자료"),
-        el("span", { className: "summary-value" }, "넣지 않음 · 넣으면 신호별 근거를 확인해 드려요"))));
+    },
+      el("span", { className: "meter meter-" + lv, "aria-label": "강도 " + LEVEL[lv] },
+        el("i", null), el("i", null), el("i", null)),
+      el("span", { className: "tile-name" }, pt.name),
+      pt.verdict ? el("span", { className: "tag" }, "내 자료: " + (VERDICT[pt.verdict] || pt.verdict)) : null,
+      el("span", { className: "tile-why" }, pt.reason || ""));
+    return el("li", { className: "sig-tile tile-" + lv }, head, body);
+  }
+
+  /** 첫 화면: 걸림 조건 배지, 흔한 것 → 이 공고만의 것 도식, 문장 구성 막대, 다른 점, 지금 할 일. */
+  function renderBrief(report) {
+    var b = report.brief || { headline: "", points: [], notes: [], gate_count: 0, next_action: "", next_target: "map-card" };
+    $("brief-headline").textContent = b.headline || "";
+
+    var badges = $("dash-badges");
+    clear(badges);
+    (report.gates || []).forEach(function (g) {
+      badges.appendChild(el("a", { href: "#gates-card", className: "gate-badge", onclick: onJumpLink }, "⚠ " + g.label));
+    });
+    show(badges, (report.gates || []).length > 0);
+
+    var common = commonItems(report);
+    var cbox = $("dash-common");
+    clear(cbox);
+    common.slice(0, 10).forEach(function (it) { cbox.appendChild(el("span", { className: "chip chip-common" }, it)); });
+    if (!common.length) cbox.appendChild(el("span", { className: "muted" }, "흔한 요건이 거의 없어요"));
+    if (common.length > 10) cbox.appendChild(el("span", { className: "muted" }, "외 " + (common.length - 10) + "개"));
+
+    var ol = $("brief-points");
+    clear(ol);
+    (b.points || []).forEach(function (pt) { ol.appendChild(signalTile(report, pt)); });
+    if (!(b.points || []).length) ol.appendChild(el("li", { className: "muted" }, "뚜렷한 신호를 찾지 못했어요"));
+
+    var c = clsCounts(report);
+    var total = c.unique + c.common + c.info || 1;
+    var bar = $("dash-bar");
+    clear(bar);
+    [["unique", "이 공고만의 문장"], ["common", "흔한 요건 문장"], ["info", "조건·절차 정보"]].forEach(function (k) {
+      if (!c[k[0]]) return;
+      var seg = el("span", { className: "seg seg-" + k[0], title: k[1] + " " + c[k[0]] + "개" });
+      seg.style.flexGrow = String(c[k[0]]);
+      bar.appendChild(seg);
+    });
+    bar.setAttribute("aria-label", "공고 문장 " + total + "개 중 이 공고만의 문장 " + c.unique + "개, 흔한 요건 " + c.common + "개, 정보 " + c.info + "개");
+    var lg = $("dash-bar-legend");
+    clear(lg);
+    append(lg, [el("strong", null, "공고 문장 " + total + "개"), " 중 ",
+      el("span", { className: "key-unique" }, "이 공고만의 문장 " + c.unique + "개"), " · ",
+      el("span", { className: "key-common" }, "흔한 요건 " + c.common + "개"), " · ",
+      el("span", { className: "key-info" }, "조건·절차 " + c.info + "개")]);
+
+    var trust = $("dash-trust");
+    clear(trust);
+    var nQuotes = (report.signals || []).reduce(function (n, s) { return n + (s.sent_ids || []).length; }, 0);
+    [["기준선 비교", "같은 직무 공고의 흔한 요건 목록과 대조해 걸러 냈어요"],
+     ["원문 대조", "신호의 근거 문장 " + nQuotes + "개를 공고 원문과 코드로 맞춰 봤어요"],
+     ["걸림 조건", (report.gates || []).length ? "지원 자격을 가르는 조건 " + report.gates.length + "건을 따로 뽑았어요" : "지원 자격을 가르는 조건을 찾아봤어요 (없음)"]
+    ].forEach(function (t) {
+      trust.appendChild(el("li", null, el("strong", null, t[0]), el("span", null, t[1])));
+    });
+
+    // 공고가 아니거나 비어 있으면 도식은 숨긴다 (빈 칸만 보이면 헷갈린다)
+    var isPosting = report.looks_like_posting !== false && ((report.posting && report.posting.sentences) || []).length > 0;
+    show($("dash-compare"), isPosting);
+    show($("dash-bar-wrap"), isPosting);
+    show($("dash-trust"), isPosting);
+
+    var notes = $("brief-notes");
+    clear(notes);
+    (b.notes || []).forEach(function (n, i) {
+      if (i === 0 && b.gate_count > 0) return; // 걸림 조건은 위 배지로 보인다
+      notes.appendChild(el("li", null, n));
+    });
+    show(notes, notes.childNodes.length > 0);
+    var a = $("brief-action");
+    a.textContent = b.next_action || "";
+    a.setAttribute("href", "#" + (b.next_target || "map-card"));
+  }
+
+  // ---------------------------------------------------------------- PDF 한 장 (인쇄)
+
+  function buildOnepager(report) {
+    var b = report.brief || { headline: "", points: [] };
+    var box = $("onepager");
+    clear(box);
+    var p = report.posting || {};
+    box.appendChild(el("header", { className: "op-head" },
+      el("h1", null, "JD-Lens 한 장 요약"),
+      el("p", null, [p.title, "기준일 " + fmtDate(report.generated_at)].filter(function (x) { return x; }).join(" · "))));
+    box.appendChild(el("p", { className: "op-headline" }, b.headline || ""));
+    if ((report.gates || []).length) {
+      box.appendChild(el("div", { className: "op-badges" }, report.gates.map(function (g) { return el("span", { className: "gate-badge" }, "⚠ " + g.label); })));
     }
+    var sigs = el("div", { className: "op-col" }, el("h2", null, "이 공고만의 신호"));
+    (b.points || []).forEach(function (pt) {
+      var sig = signalById(report, pt.signal_id);
+      var q = sig ? sentText(report, sig.sent_ids[0]) : null;
+      sigs.appendChild(el("div", { className: "op-sig" },
+        el("strong", null, (pt.level === "strong" ? "■■■ " : "■■□ ") + pt.name),
+        el("p", null, pt.reason || ""),
+        q ? el("blockquote", null, "✓ " + q) : null));
+    });
+    var common = el("div", { className: "op-col op-common" }, el("h2", null, "같은 직무 공고에 흔한 것"),
+      el("p", null, commonItems(report).slice(0, 12).join(" · ") || "거의 없음"));
+    box.appendChild(el("div", { className: "op-grid" }, sigs, common));
+    var props = report.proposals || [];
+    if (props.length) {
+      var pl = el("div", { className: "op-props" }, el("h2", null, "포트폴리오 제안"));
+      props.forEach(function (pr) {
+        pl.appendChild(el("div", { className: "op-prop" }, el("strong", null, pr.title), el("p", null, pr.one_liner),
+          el("p", { className: "op-small" }, "최소 버전: " + (pr.minimum || []).join(" / "))));
+      });
+      box.appendChild(pl);
+    }
+    box.appendChild(el("p", { className: "op-action" }, "지금 할 일: " + (b.next_action || "")));
+    box.appendChild(el("footer", null, "회사 공식 입장이 아니며, 기준일 기준의 공개 자료 분석입니다. 인용 문장은 모두 공고 원문과 코드로 대조했습니다."));
+  }
+
+  function onPdf() {
+    if (!state.report) return;
+    buildOnepager(state.report);
+    document.body.classList.add("print-onepager");
+    window.print();
   }
 
   function renderNotices(notices) {
@@ -515,18 +661,13 @@
     notices.forEach(function (n) { ul.appendChild(el("li", { className: "alert alert-info" }, n)); });
   }
 
-  function judgementMap(report) {
-    var m = {};
-    (report.judgements || []).forEach(function (j) { m[j.sent_id] = j; });
-    return m;
-  }
-
   function renderSignals(report) {
     var box = $("signals");
     clear(box);
     var sigs = report.signals || [];
+    setCount("signals-count", sigs.length ? sigs.length + "개 · 강함 " + strongCount(report) + "개" : "찾지 못함");
     if (!sigs.length) {
-      box.appendChild(el("p", { className: "empty-state" }, "이 공고에서 두드러지는 신호를 찾지 못했습니다. 공고 문장 지도에서 문장별 판정을 확인해 주세요."));
+      box.appendChild(el("p", { className: "empty-state" }, "이 공고에서 두드러지는 신호를 찾지 못했어요. 근거 문장 모아 보기의 '원문 전체 보기'에서 공고를 확인해 주세요."));
       return;
     }
     sigs.forEach(function (s) {
@@ -553,10 +694,6 @@
           }
         }, moreLabel);
       }
-      var reasons = el("ul", { className: "reasons" });
-      Object.keys(s.breakdown || {}).forEach(function (k) {
-        if (BREAKDOWN[k]) reasons.appendChild(el("li", null, BREAKDOWN[k]));
-      });
       var card = el("article", {
         className: "signal level-" + (s.level === "strong" ? "strong" : "medium"),
         id: "signal-" + String(s.signal_id).replace(/[^A-Za-z0-9_-]/g, "_"),
@@ -568,12 +705,11 @@
           s.named_by === "ai" ? el("span", { className: "badge badge-soft" }, "AI 이름") : null),
         quotes,
         more,
-        reasons.childNodes.length ? el("div", { className: "why" }, el("span", { className: "why-label" }, "이렇게 본 이유"), reasons) : null,
         el("button", {
           type: "button", className: "btn btn-small map-btn",
           "aria-pressed": "false",
           onclick: function (ev) { toggleHighlight(s, ev.currentTarget); }
-        }, "문장 지도에서 보기"));
+        }, "공고 원문에서 위치 보기"));
       box.appendChild(card);
     });
   }
@@ -618,10 +754,53 @@
     highlightSentences([sid], "대화 근거", { text: "← 대화로 돌아가기", node: $("chat-card"), focus: chip });
   }
 
+  var HEADING_LIKE = /^\s*(?:\[[^\]]{1,60}\]|【[^】]{1,60}】|<[^>]{1,60}>|「[^」]{1,60}」)\s*$/;
+
+  /** 근거 문장 모아 보기: 신호·걸림 조건별로 근거 문장만 (DECISION A21). 원문 전체는 접어 둔다. */
+  function renderEvidenceGroups(report) {
+    var box = $("evidence-groups");
+    clear(box);
+    var groups = [];
+    (report.gates || []).forEach(function (g) { groups.push({ title: "⚠ 걸림 조건: " + g.label, cls: "grp-gate", ids: g.sent_ids || [] }); });
+    var b = report.brief || { points: [] };
+    var order = (b.points || []).map(function (p) { return p.signal_id; });
+    var sigs = (report.signals || []).slice().sort(function (x, y) {
+      var ix = order.indexOf(x.signal_id), iy = order.indexOf(y.signal_id);
+      return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy);
+    });
+    sigs.forEach(function (s) {
+      groups.push({ title: s.name, level: s.level === "strong" ? "strong" : "medium", cls: "grp-signal", ids: s.sent_ids || [] });
+    });
+    var n = 0;
+    groups.forEach(function (g) {
+      var ul = el("ul", { className: "grp-quotes" });
+      g.ids.forEach(function (sid) {
+        var t = sentText(report, sid);
+        if (t === null || HEADING_LIKE.test(t)) return;
+        n += 1;
+        ul.appendChild(el("li", null, el("span", { className: "section-tag" }, sectionOf(sid)), " ", t));
+      });
+      if (!ul.childNodes.length) return;
+      box.appendChild(el("section", { className: "grp " + g.cls },
+        el("h4", null,
+          g.level ? el("span", { className: "meter meter-" + g.level, "aria-label": "강도 " + LEVEL[g.level] }, el("i", null), el("i", null), el("i", null)) : null,
+          " ", g.title),
+        ul));
+    });
+    if (!box.childNodes.length) box.appendChild(el("p", { className: "empty-state" }, "표시할 신호·걸림 조건 문장이 없어요. 원문 전체 보기에서 공고를 확인해 주세요."));
+    setCount("map-count", n ? "문장 " + n + "개" : "");
+  }
+
+  /** 원문 전체 (접힘). 신호·걸림 조건 문장만 진하게, 소제목 줄은 작은 제목으로. */
   function renderMap(report) {
+    renderEvidenceGroups(report);
+    $("original-fold").open = false;
     var box = $("sentence-map");
     clear(box);
-    var jm = judgementMap(report);
+    var marks = {};
+    function mark(sid) { marks[sid] = true; }
+    (report.signals || []).forEach(function (s) { (s.sent_ids || []).forEach(mark); });
+    (report.gates || []).forEach(function (g) { (g.sent_ids || []).forEach(mark); });
     var bySection = {};
     ((report.posting && report.posting.sentences) || []).forEach(function (s) {
       (bySection[s.section] = bySection[s.section] || []).push(s);
@@ -631,17 +810,11 @@
       if (!list || !list.length) return;
       var ol = el("ol", { className: "sentences" });
       list.forEach(function (s) {
-        var j = jm[s.sent_id] || { cls: "info", reason: "판정 없음" };
-        var cls = CLS[j.cls] ? j.cls : "info";
-        var detail = el("div", { className: "sent-detail" },
-          el("p", null, el("strong", null, "판정 이유: "), j.reason || ""),
-          (j.matched_items && j.matched_items.length) ? el("p", null, el("strong", null, "일치한 기준선 항목: "), j.matched_items.join(", ")) : null);
-        ol.appendChild(el("li", { id: sentDomId(s.sent_id), className: "sentence cls-bg-" + cls, tabindex: "-1", dataset: { sid: s.sent_id } },
-          el("details", null,
-            el("summary", null,
-              el("span", { className: "cls cls-" + cls }, CLS[cls]), " ",
-              el("span", { className: "sent-text" }, s.text)),
-            detail)));
+        var head = HEADING_LIKE.test(s.text);
+        ol.appendChild(el("li", {
+          id: sentDomId(s.sent_id), className: "sentence " + (head ? "subhead" : marks[s.sent_id] ? "key" : "dim"),
+          tabindex: "-1", dataset: { sid: s.sent_id }
+        }, el("span", { className: "sent-text" }, head ? s.text.replace(/^\s*[\[【<「]|[\]】>」]\s*$/g, "") : s.text)));
       });
       box.appendChild(el("section", { className: "map-section" }, el("h4", null, SECTION[sec] || sec), ol));
     });
@@ -651,12 +824,12 @@
     var card = $("materials-card");
     show(card, !!report.materials);
     if (!report.materials) return;
+    setCount("materials-count", (report.diagnoses || []).length ? coverageText(report.coverage) : "");
 
     // 신호별 근거
     var diags = report.diagnoses || [];
     var hasDiag = diags.length > 0;
     show($("coverage"), hasDiag);
-    show($("verdict-help"), hasDiag);
     show($("diagnosis-wrap"), hasDiag);
     show($("diagnosis-empty"), !hasDiag);
     $("diagnosis-empty").textContent = (report.signals || []).length
@@ -706,25 +879,29 @@
     clear(box);
     var props = report.proposals || [];
     show(card, props.length > 0);
+    setCount("proposals-count", props.length ? props.length + "개" : "");
     props.forEach(function (p) {
-      var plan = el("ol", { className: "plan" });
-      (p.weekly_plan || []).forEach(function (w, i) { plan.appendChild(el("li", null, /^\s*\d+\s*주차/.test(w) ? null : el("strong", null, (i + 1) + "주차 "), w)); });
-      var done = el("ul", { className: "checklist" });
-      (p.done_criteria || []).forEach(function (c) { done.appendChild(el("li", null, c)); });
+      function checklist(items) {
+        var ul = el("ul", { className: "checklist" });
+        (items || []).forEach(function (c) { ul.appendChild(el("li", null, c)); });
+        return ul;
+      }
       var dels = el("ul", null);
       (p.deliverables || []).forEach(function (c) { dels.appendChild(el("li", null, c)); });
       var linked = (p.signal_ids || []).map(function (sid) { return signalName(report, sid); }).join(", ");
       box.appendChild(el("article", { className: "proposal" },
         el("div", { className: "signal-head" },
           el("span", { className: "badge " + (p.kind === "reinforce" ? "badge-reinforce" : "badge-new") }, p.kind === "reinforce" ? "보강안" : "새 프로젝트"),
-          el("h4", null, p.title),
-          el("span", { className: "badge badge-soft" }, p.weeks + "주")),
+          el("h4", null, p.title)),
         el("p", { className: "one-liner" }, p.one_liner),
-        el("p", null, el("strong", null, "왜 이 공고에: "), p.why),
-        linked ? el("p", { className: "muted" }, "연결된 신호: " + linked) : null,
-        dels.childNodes.length ? el("div", null, el("h5", null, "결과물"), dels) : null,
-        el("div", null, el("h5", null, "주차별 계획"), plan),
-        el("div", null, el("h5", null, "완료 기준"), done)));
+        linked ? el("div", { className: "tags" }, el("span", { className: "tag" }, "신호: " + linked)) : null,
+        el("div", { className: "levels" },
+          el("div", { className: "level-box" }, el("h5", null, "최소 버전"), el("p", { className: "muted small" }, "여기까지면 지원서에 쓸 수 있어요"), checklist(p.minimum)),
+          el("div", { className: "level-box" }, el("h5", null, "확장"), el("p", { className: "muted small" }, "시간이 되면 더 해 보세요"), checklist(p.extension))),
+        el("details", { className: "sub-fold" },
+          el("summary", null, "왜 이 제안인지 · 결과물"),
+          el("p", null, p.why),
+          dels.childNodes.length ? el("div", null, el("h5", null, "결과물"), dels) : null)));
     });
   }
 
@@ -734,6 +911,7 @@
     clear(box);
     var list = report.rewrites || [];
     show(card, list.length > 0);
+    setCount("rewrites-count", list.length ? list.length + "줄" : "");
     list.forEach(function (r) {
       var before = lineText(report, r.line_id);
       box.appendChild(el("div", { className: "rewrite" },
@@ -746,6 +924,7 @@
     var facts = report.facts || [];
     var hyps = report.hypotheses || [];
     show($("trends-card"), facts.length > 0 || hyps.length > 0);
+    setCount("trends-count", facts.length ? "소식 " + facts.length + "개" : "");
     var ul = $("facts");
     clear(ul);
     facts.forEach(function (f) {
@@ -782,7 +961,7 @@
 
   function renderUsage(report) {
     var u = report.usage || {};
-    var on = report.mode === "ai";
+    var on = report.mode === "ai" && state.dev; // 개발자용 (JDLENS_DEV_MODE)
     show($("usage-card"), on);
     var dl = $("usage");
     clear(dl);
@@ -801,11 +980,6 @@
 
   // ---------------------------------------------------------------- 바로가기·대화 버튼
 
-  var NAV = [
-    ["signals-card", "신호"], ["gates-card", "걸림 조건"], ["materials-card", "내 자료"],
-    ["proposals-card", "포폴 제안"], ["map-card", "문장 지도"], ["chat-card", "대화"]
-  ];
-
   function onJumpLink(ev) {
     var href = ev.currentTarget.getAttribute("href") || "";
     var target = $(href.slice(1));
@@ -814,16 +988,6 @@
     var heading = target.querySelector("h3[tabindex]");
     if (target.id === "chat-card") heading = $("chat-input");
     scrollAndFocus(target, heading);
-  }
-
-  function renderNav() {
-    var ul = $("section-nav-list");
-    clear(ul);
-    NAV.forEach(function (n) {
-      var target = $(n[0]);
-      if (!target || target.hidden) return;
-      ul.appendChild(el("li", null, el("a", { href: "#" + n[0], onclick: onJumpLink }, n[1])));
-    });
   }
 
   function updateFab() {
@@ -861,7 +1025,7 @@
           var t = sentText(report, sid);
           if (t === null) return;
           chips.appendChild(el("button", {
-            type: "button", className: "chip chip-sent", title: "문장 지도에서 보기",
+            type: "button", className: "chip chip-sent", title: "공고 원문에서 위치 보기",
             onclick: function (e) { scrollToSentence(sid, e.currentTarget); }
           }, t));
         });
@@ -869,7 +1033,7 @@
           el("span", { className: "who" }, ans.answered_by === "ai" ? "답 (AI)" : "답"),
           el("p", null, ans.answer),
           (ans.notices || []).length ? el("div", { className: "muted" }, (ans.notices || []).map(function (n) { return el("p", { className: "muted" }, n); })) : null,
-          chips.childNodes.length ? el("div", null, el("span", { className: "muted" }, "근거 문장 (누르면 문장 지도로 이동)"), chips) : null);
+          chips.childNodes.length ? el("div", null, el("span", { className: "muted" }, "근거 문장 (누르면 공고 원문 위치로 이동)"), chips) : null);
         log.replaceChild(node, pending);
         input.value = "";
       })
@@ -941,6 +1105,9 @@
   // ---------------------------------------------------------------- 시작
 
   function init() {
+    $("brief-action").addEventListener("click", onJumpLink);
+    $("pdf-btn").addEventListener("click", onPdf);
+    window.addEventListener("afterprint", function () { document.body.classList.remove("print-onepager"); });
     $("tab-url").addEventListener("click", function () { selectTab("url", false); });
     $("tab-text").addEventListener("click", function () { selectTab("text", false); });
     document.querySelector(".tabs").addEventListener("keydown", function (ev) {

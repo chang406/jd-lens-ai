@@ -88,7 +88,6 @@ class AnalyzeRequest(BaseModel):
     url: str | None = None
     text: str | None = None
     materials: str | None = None
-    prep_weeks: int = Field(default=2, ge=1, le=3)
     want_proposals: bool = True
     want_trends: bool = False
     company: str | None = Field(default=None, max_length=100)
@@ -411,7 +410,6 @@ def create_app(
 
         _check_len(materials, "내 자료")
         options = AnalyzeOptions(
-            prep_weeks=req.prep_weeks,
             want_proposals=req.want_proposals,
             want_trends=req.want_trends,
             company=_clean(req.company),
@@ -426,7 +424,7 @@ def create_app(
 
     @app.get("/healthz")
     def healthz() -> dict:
-        return {"status": "ok", "mode": _mode_available(), "version": VERSION}
+        return {"status": "ok", "mode": _mode_available(), "version": VERSION, "dev": settings.dev_mode}
 
     @app.post("/api/analyze")
     def analyze(req: AnalyzeRequest, request: Request) -> JSONResponse:
@@ -440,7 +438,6 @@ def create_app(
         url: str | None = Form(default=None),
         text: str | None = Form(default=None),
         materials: str | None = Form(default=None),
-        prep_weeks: int = Form(default=2, ge=1, le=3),
         want_proposals: bool = Form(default=True),
         want_trends: bool = Form(default=False),
         company: str | None = Form(default=None, max_length=100),
@@ -478,7 +475,7 @@ def create_app(
         else:
             mats = join_materials(items) if items else None
         req = AnalyzeRequest(
-            prep_weeks=prep_weeks, want_proposals=want_proposals, want_trends=want_trends, company=company
+            want_proposals=want_proposals, want_trends=want_trends, company=company
         )
         _check_len(mats, "내 자료")
         posting = _posting_from(url, text)
@@ -512,7 +509,7 @@ def create_app(
         from jdlens.pipeline import reverify
 
         # 클라이언트가 보낸 리포트는 믿지 않는다: V1·V3~V7을 다시 검사한 뒤 그린다 (V2는 페이지가 없어 생략)
-        md = _guarded(lambda: to_markdown(reverify(req.report)))
+        md = _guarded(lambda: to_markdown(reverify(req.report), include_usage=settings.dev_mode))
         ascii_name, utf8_name = md_filenames(req.report)
         return Response(
             md.encode("utf-8"),

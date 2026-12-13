@@ -22,9 +22,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from jdlens.ai import prompts
 from jdlens.ai.provider import BudgetExceeded, LLMProvider, WebTools, _to_date
+from jdlens.engine.propose import PROPOSAL_COUNT
 from jdlens.verify import P_HYP, invented_tokens, months_before, normalize_ws
 from jdlens.models import (
-    PREP_SCOPES,
+    MIN_EXTENSION_CRITERIA,
+    MIN_MINIMUM_CRITERIA,
     SECTION_LABELS,
     ChatAnswer,
     Diagnosis,
@@ -98,9 +100,8 @@ class ProposalDraft(_Draft):
     signal_ids: list[str] = Field(min_length=1)
     fact_ids: list[str] = Field(default_factory=list)
     deliverables: list[str] = Field(min_length=1)
-    weekly_plan: list[str] = Field(min_length=1)
-    done_criteria: list[str]
-    weeks: int = Field(ge=1, le=3)
+    minimum: list[str]
+    extension: list[str]
 
 
 class ProposalsDraft(_Draft):
@@ -459,19 +460,17 @@ def ai_diagnose(
 # ================================================================ F5 제안
 
 
-def _proposal_violation(p: ProposalDraft, prep_weeks: int, sig_ids: set[str], fact_ids: set[str]) -> str | None:
+def _proposal_violation(p: ProposalDraft, sig_ids: set[str], fact_ids: set[str]) -> str | None:
     unknown_s = [s for s in p.signal_ids if s not in sig_ids]
     if unknown_s:
         return f"없는 신호 ID: {', '.join(unknown_s)}"
     unknown_f = [f for f in p.fact_ids if f not in fact_ids]
     if unknown_f:
         return f"없는 사실 ID: {', '.join(unknown_f)}"
-    if len([c for c in p.done_criteria if c.strip()]) < 2:
-        return "완료 기준이 2개 미만"
-    if p.weeks > prep_weeks:
-        return f"기간 {p.weeks}주 > 준비 기간 {prep_weeks}주"
-    if len(p.weekly_plan) != p.weeks:
-        return f"주차 계획 {len(p.weekly_plan)}개 ≠ 기간 {p.weeks}주"
+    if len([c for c in p.minimum if c.strip()]) < MIN_MINIMUM_CRITERIA:
+        return f"최소 버전 완료 기준이 {MIN_MINIMUM_CRITERIA}개 미만"
+    if len([c for c in p.extension if c.strip()]) < MIN_EXTENSION_CRITERIA:
+        return "확장 기준 없음"
     return None
 
 
@@ -491,7 +490,6 @@ def ai_propose(
     provider: LLMProvider,
     signals: Sequence[Signal],
     diagnoses: Sequence[Diagnosis],
-    prep_weeks: int,
     facts: Sequence[Fact],
     engine_proposals: list[Proposal],
     *,
@@ -510,7 +508,6 @@ def ai_propose(
             f"{d.signal_id}: {d.verdict}" + (f" — {d.note}" if d.note else "") for d in diagnoses))
     if facts:
         parts.append("## 회사 동향 사실\n" + "\n".join(f"{f.fact_id} ({f.published_at}) {f.summary}" for f in facts))
-    parts.append(f"## 준비 기간\n{prep_weeks}주 — 범위: {PREP_SCOPES.get(prep_weeks, '')}")
     parts.append("## 지원자 자료\n" + ("있음 (보강 제안 1개 이상 필요)" if has_materials else "없음"))
     try:
         draft = _call(provider, "propose", "propose", "\n\n".join(parts), ProposalsDraft, max_tokens=3000)
@@ -533,7 +530,7 @@ def ai_propose(
         except ValidationError:
             violations.append(Violation(rule="V7", item_id=item, reason="제안 형식 오류"))
             continue
-        reason = _proposal_violation(p, prep_weeks, sig_ids, fact_ids)
+        reason = _proposal_violation(p, sig_ids, fact_ids)
         if reason:
             violations.append(Violation(rule="V7", item_id=item, reason=reason))
             continue
@@ -542,7 +539,7 @@ def ai_propose(
             if bad:
                 violations.append(Violation(rule="V1", item_id=item, reason=_quote_reason(bad, "공고")))
         valid.append(p)
-    valid = valid[:3]
+    valid = valid[:PROPOSAL_COUNT]
 
     chosen: list[Proposal] = [
         Proposal(proposal_id="", **p.model_dump(include=set(Proposal.model_fields) - {"proposal_id"}))
@@ -555,14 +552,14 @@ def ai_propose(
         violations.append(Violation(rule="V7", item_id="AI제안", reason="자료가 있는데 보강 제안(reinforce)이 없음"))
         engine_reinforce = next((p for p in engine_proposals if p.kind == "reinforce"), None)
         if engine_reinforce is not None:
-            if len(chosen) >= 3:
+            if len(chosen) >= PROPOSAL_COUNT:
                 chosen.pop()
             chosen.append(engine_reinforce.model_copy())
 
-    if len(chosen) < 2:
+    if len(chosen) < PROPOSAL_COUNT:
         titles = {p.title for p in chosen}
         for ep in engine_proposals:
-            if len(chosen) >= 2:
+            if len(chosen) >= PROPOSAL_COUNT:
                 break
             if ep.title not in titles:
                 chosen.append(ep.model_copy())
@@ -622,6 +619,32 @@ def ai_rewrite(
 # ================================================================ F6 대화
 
 
+CHAT_MAX_SENTENCES = 400  # 공고 전체를 넘기되, 비정상적으로 긴 입력은 여기서 자른다
+CHAT_FALLBACK_NOTICE = "AI 답이 근거 확인을 통과하지 못해 기본 답을 보여 드려요."
+
+
+def _chat_context(posting: Posting, priority: Sequence[str]) -> str:
+    """공고 전체를 섹션별로. 소제목 같은 줄은 ID 없이 '(소제목)'으로 보여 준다 (근거로 못 쓴다)."""
+    from jdlens.engine.chat import is_heading_like
+
+    keep = set(priority)
+    sents = list(posting.sentences)
+    if len(sents) > CHAT_MAX_SENTENCES:
+        head = sents[:CHAT_MAX_SENTENCES]
+        sents = head + [s for s in sents[CHAT_MAX_SENTENCES:] if s.sent_id in keep]
+    lines: list[str] = []
+    prev: str | None = None
+    for s in sents:
+        if s.section != prev:
+            lines.append(f"### {SECTION_LABELS[s.section]}")
+            prev = s.section
+        if is_heading_like(s.text):
+            lines.append(f"(소제목) {s.text}")
+        else:
+            lines.append(f"[{s.sent_id}] {s.text}")
+    return "\n".join(lines)
+
+
 def ai_chat(
     provider: LLMProvider,
     question: str,
@@ -629,13 +652,19 @@ def ai_chat(
     retrieved_sent_ids: Sequence[str],
     engine_answer: ChatAnswer,
 ) -> Enriched[ChatAnswer]:
-    retrieved = [s for s in _dedupe(retrieved_sent_ids) if posting.text_of(s) is not None]
-    if not retrieved:
+    """공고 전체를 근거 후보로 주고 AI가 답한다 (DECISION A17).
+
+    retrieved_sent_ids 는 엔진이 낱말로 고른 '먼저 볼 문장'일 뿐이다. 비어 있어도 AI를 부른다
+    (질문 낱말이 공고에 그대로 없을 때가 AI가 가장 필요한 때다)."""
+    from jdlens.engine.chat import is_heading_like
+
+    if not posting.sentences:
         return Enriched(engine_answer)
-    user = (
-        f"## 질문\n{question}\n\n## 관련 공고 문장\n"
-        + "\n".join(f"[{s}] {posting.text_of(s)}" for s in retrieved)
-    )
+    priority = [s for s in _dedupe(retrieved_sent_ids) if posting.text_of(s) is not None]
+    user = "## 공고 전체\n" + _chat_context(posting, priority)
+    if priority:
+        user += "\n\n## 먼저 볼 문장 (질문과 낱말이 겹치는 후보)\n" + ", ".join(f"[{s}]" for s in priority)
+    user += f"\n\n## 질문\n{question}"
     try:
         draft = _call(provider, "chat", "chat", user, ChatDraft, max_tokens=800)
     except _Fallback as f:
@@ -646,17 +675,18 @@ def ai_chat(
     unknown = [s for s in ids if s not in known]
     if unknown:
         v = Violation(rule="V1", item_id="대화", reason=f"공고에 없는 문장 ID: {', '.join(unknown)}")
-        return Enriched(engine_answer, violations=[v])
+        return Enriched(engine_answer, violations=[v], notices=[CHAT_FALLBACK_NOTICE])
+    ids = [s for s in ids if not is_heading_like(posting.text_of(s) or "")]  # 소제목은 근거 칩으로 쓰지 않는다
     if draft.found and not ids:
         v = Violation(rule="V1", item_id="대화", reason="근거 문장 ID 없는 답")
-        return Enriched(engine_answer, violations=[v])
+        return Enriched(engine_answer, violations=[v], notices=[CHAT_FALLBACK_NOTICE])
     violations: list[Violation] = []
     pointer = f"(근거 문장 {', '.join(ids)})" if ids else ""
     text, bad = _scrub_quotes(draft.answer.strip(), _posting_texts(posting), pointer)
     if bad:
         violations.append(Violation(rule="V1", item_id="대화", reason=_quote_reason(bad, "공고")))
         if len(re.sub(r"\(근거 문장[^)]*\)", "", text).strip()) < 2:  # 남은 말이 없으면 엔진 답
-            return Enriched(engine_answer, violations=violations)
+            return Enriched(engine_answer, violations=violations, notices=[CHAT_FALLBACK_NOTICE])
     ans = ChatAnswer(question=question, answer=text, sent_ids=ids if draft.found else [],
                      found=draft.found, answered_by="ai")
     return Enriched(ans, used_ai=True, violations=violations)

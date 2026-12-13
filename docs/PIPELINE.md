@@ -67,7 +67,7 @@ def build_signals(posting: Posting, judgements: list[SentenceJudgement], baselin
 def score_group(posting, judgements, sent_ids, baseline) -> tuple[int, dict[str, int]]
 # engine/diagnose.py · engine/propose.py · engine/chat.py
 def diagnose(signals, posting, materials, baseline) -> list[Diagnosis]
-def propose(signals, posting, diagnoses, prep_weeks, baseline) -> list[Proposal]
+def propose(signals, posting, diagnoses, baseline) -> list[Proposal]  # A18: prep_weeks 제거
 def answer(question: str, posting: Posting, judgements) -> ChatAnswer
 # verify.py
 def verify(report: Report, ctx: VerifyContext) -> list[Violation]

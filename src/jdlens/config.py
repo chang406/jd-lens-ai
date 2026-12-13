@@ -43,6 +43,10 @@ class Settings(BaseModel):
         description="키 대신 `ant auth login` 프로필로 AI 모드를 켠다 (JDLENS_USE_CLI_PROFILE=true, A15)",
     )
 
+    dev_mode: bool = Field(
+        default=False, description="개발자 화면(사용량·비용)을 보인다 (JDLENS_DEV_MODE=true, A18)"
+    )
+
     @property
     def ai_enabled(self) -> bool:
         return bool(self.anthropic_api_key) or self.use_cli_profile
@@ -66,6 +70,8 @@ class Settings(BaseModel):
             data["allow_fetch"] = _parse_bool(env["JDLENS_ALLOW_FETCH"])
         if "JDLENS_USE_CLI_PROFILE" in env:
             data["use_cli_profile"] = _parse_bool(env["JDLENS_USE_CLI_PROFILE"])
+        if "JDLENS_DEV_MODE" in env:
+            data["dev_mode"] = _parse_bool(env["JDLENS_DEV_MODE"])
         if env.get("JDLENS_MAX_INPUT_CHARS", "").strip():
             data["max_input_chars"] = int(env["JDLENS_MAX_INPUT_CHARS"])
         return cls(**data)

@@ -50,6 +50,11 @@ _OTHER: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"비자|visa|취업\s{0,3}(?:허가|자격)|work (?:authori[sz]ation|permit)|right to work", re.IGNORECASE),
      "취업 비자·근무 자격 필요"),
     (re.compile(r"병역|군필|military service", re.IGNORECASE), "병역 조건"),
+    # 연구 실적 (A20): "국제 학회에 논문을 게재한 경험", "first-author publication", "특허 출원"
+    (re.compile(r"논문\S{0,3}\s{0,3}(?:\S{0,10}\s{0,3})?(?:게재|출판|발표|accepted)|"
+                r"publications?\b|published\s{1,3}(?:papers?|at|in)|first[- ]author|제1\s{0,2}저자|"
+                r"특허\S{0,3}\s{0,3}(?:출원|등록|보유)", re.IGNORECASE),
+     "논문·특허 실적"),
     (re.compile(r"(?:근무|출근|입사|출장|상주|야간|교대|주말)\S{0,6}\s{0,3}가능(?:하신|한|자)", re.IGNORECASE), "근무 조건 충족 필요"),
     (re.compile(r"(?<![가-힣])필수(?!\s{0,3}(?:는\s{0,3})?아니|\s{0,3}아님)|반드시|\bmust\b|\brequired\b", re.IGNORECASE),
      "필수 조건"),
@@ -114,6 +119,12 @@ def find_gates(posting: Posting, judgements: list[SentenceJudgement] | None = No
             _add(out, "other", label, s.sent_id)
             break
     # 경력 조건이 여러 문장이면 가장 높은 연차가 실제 걸림이다: 같은 이름끼리만 합쳤으므로 그대로 둔다.
+    # "A ... / 또는 B ..."로 이어진 같은 이름의 조건은 이미 한 걸림 조건으로 묶였다. 둘 중 하나면 된다는 것을 이름에 적는다.
+    smap = {s.sent_id: s.text for s in posting.sentences}
+    for g in out:
+        if len(g.sent_ids) > 1 and any(re.match(r"^\s*(?:[-*•·]\s*)?(?:또는|혹은|or)\b", smap.get(sid, ""), re.I)
+                                       for sid in g.sent_ids[1:]):
+            g.label = f"{g.label} (둘 중 하나)" if len(g.sent_ids) == 2 else f"{g.label} (여러 조건 중 하나)"
     return out[:MAX_GATES]
 
 

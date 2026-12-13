@@ -2,17 +2,45 @@
   "_comment": "pipeline.analyze AI 모드 전 경로 고정 응답 (합성 공고 A, 제목 '[한빛AI] ML 플랫폼 엔지니어', 기준일 2026-12-13). 손으로 쓴 고정본이며 일부 항목은 일부러 검증에 걸리게 했다.",
   "name_signals": {
     "signals": [
-      {"name": "장애를 자동화·표준화로 잇기", "sent_ids": ["duties-2"]},
-      {"name": "장애 대응 문서화", "sent_ids": ["preferred-1"]},
-      {"name": "공통 요건 묶음", "sent_ids": ["required-1", "required-2"]}
+      {
+        "name": "장애를 자동화·표준화로 잇기",
+        "sent_ids": [
+          "duties-2"
+        ]
+      },
+      {
+        "name": "장애 대응 문서화",
+        "sent_ids": [
+          "preferred-1"
+        ]
+      },
+      {
+        "name": "공통 요건 묶음",
+        "sent_ids": [
+          "required-1",
+          "required-2"
+        ]
+      }
     ]
   },
   "diagnose": {
     "diagnoses": [
-      {"signal_id": "S1", "verdict": "partial", "line_ids": [3],
-       "note": "재시작을 자동화한 경험은 있지만 표준화해 제품 개선으로 연결한 근거는 아직 없습니다."},
-      {"signal_id": "S2", "verdict": "proven", "line_ids": [5],
-       "note": "장애 대응 기록을 정리한 경험이 있습니다."}
+      {
+        "signal_id": "S1",
+        "verdict": "partial",
+        "line_ids": [
+          3
+        ],
+        "note": "재시작을 자동화한 경험은 있지만 표준화해 제품 개선으로 연결한 근거는 아직 없습니다."
+      },
+      {
+        "signal_id": "S2",
+        "verdict": "proven",
+        "line_ids": [
+          5
+        ],
+        "note": "장애 대응 기록을 정리한 경험이 있습니다."
+      }
     ]
   },
   "propose": {
@@ -22,90 +50,171 @@
         "title": "배치 장애 자동 복구를 표준 런북으로 키우기",
         "one_liner": "이미 만든 재시작 스크립트를 장애 유형별 런북과 알림으로 확장합니다.",
         "why": "S1 신호는 장애 해결을 자동화하고 표준화해 제품 개선까지 잇는 것을 가장 중요하게 봅니다.",
-        "signal_ids": ["S1"],
+        "signal_ids": [
+          "S1"
+        ],
         "fact_ids": [],
-        "deliverables": ["장애 유형별 런북 문서", "자동 복구 스크립트 저장소"],
-        "weekly_plan": ["1주차: 지난 장애 기록을 유형별로 정리하고 복구 스크립트를 일반화", "2주차: 런북과 알림 연동, 도입 전후 복구 시간 비교"],
-        "done_criteria": ["장애 유형 3개 이상에 런북과 스크립트가 있음", "도입 전후 복구 시간을 비교한 표가 README에 있음"],
-        "weeks": 2
+        "deliverables": [
+          "장애 유형별 런북 문서",
+          "자동 복구 스크립트 저장소"
+        ],
+        "minimum": [
+          "장애 유형 3개 이상에 런북과 스크립트가 있음",
+          "도입 전후 복구 시간을 비교한 표가 README에 있음"
+        ],
+        "extension": [
+          "런북과 알림 연동, 도입 전후 복구 시간 비교"
+        ]
       },
       {
         "kind": "new",
         "title": "장애 회고 문서 템플릿 만들기",
         "one_liner": "장애 대응 과정을 같은 형식으로 남기는 회고 템플릿과 예시 2건을 만듭니다.",
         "why": "S2 신호는 장애 대응 과정을 문서로 남겨 표준화한 경험입니다.",
-        "signal_ids": ["S2"],
+        "signal_ids": [
+          "S2"
+        ],
         "fact_ids": [],
-        "deliverables": ["회고 템플릿", "예시 회고 2건"],
-        "weekly_plan": ["1주차: 템플릿 작성과 예시 회고 2건 정리"],
-        "done_criteria": ["템플릿에 원인·영향·재발 방지 칸이 있음", "예시 회고 2건이 템플릿을 따름"],
-        "weeks": 1
+        "deliverables": [
+          "회고 템플릿",
+          "예시 회고 2건"
+        ],
+        "minimum": [
+          "템플릿에 원인·영향·재발 방지 칸이 있음",
+          "예시 회고 2건이 템플릿을 따름"
+        ],
+        "extension": [
+          "템플릿 작성과 예시 회고 2건 정리"
+        ]
       },
       {
         "kind": "new",
-        "title": "준비 기간을 넘는 제안",
-        "one_liner": "x", "why": "x", "signal_ids": ["S1"], "fact_ids": [],
-        "deliverables": ["a"], "weekly_plan": ["1주차", "2주차", "3주차"], "done_criteria": ["a", "b"], "weeks": 3
+        "title": "확장 기준이 빠진 제안",
+        "one_liner": "x",
+        "why": "x",
+        "signal_ids": [
+          "S1"
+        ],
+        "fact_ids": [],
+        "deliverables": [
+          "a"
+        ],
+        "minimum": [
+          "a",
+          "b"
+        ],
+        "extension": []
       }
     ]
   },
-  "trends_queries": {"queries": ["한빛AI ML 플랫폼팀"]},
-  "trends_pick": {"urls": [
-    "https://blog.hanbit-ai.example/gpu-scheduler",
-    "https://news.example/hanbit-ai-series-b",
-    "https://blog.hanbit-ai.example/2025-retro"
-  ]},
+  "trends_queries": {
+    "queries": [
+      "한빛AI ML 플랫폼팀"
+    ]
+  },
+  "trends_pick": {
+    "urls": [
+      "https://blog.hanbit-ai.example/gpu-scheduler",
+      "https://news.example/hanbit-ai-series-b",
+      "https://blog.hanbit-ai.example/2025-retro"
+    ]
+  },
   "trends": {
     "facts": [
-      {"ref": "F1", "url": "https://blog.hanbit-ai.example/gpu-scheduler",
-       "summary": "ML 플랫폼팀이 GPU 스케줄러를 사내 표준으로 바꿨다고 밝혔습니다.",
-       "quote": "ML 플랫폼팀은 지난달 GPU 작업 스케줄러를 사내 표준으로 전환했습니다.",
-       "published_at": "2026-11-20"},
-      {"ref": "F2", "url": "https://news.example/hanbit-ai-series-b",
-       "summary": "한빛AI가 시리즈 B 투자를 받았습니다.",
-       "quote": "한빛AI는 시리즈 B 투자를 유치했다고 밝혔다.",
-       "published_at": "2026-04-01"},
-      {"ref": "F3", "url": "https://blog.hanbit-ai.example/2025-retro",
-       "summary": "2025년 회고 글입니다.",
-       "quote": "2025년 한 해 동안 장애 대응 자동화에 집중했습니다.",
-       "published_at": "2025-10-01"}
+      {
+        "ref": "F1",
+        "url": "https://blog.hanbit-ai.example/gpu-scheduler",
+        "summary": "ML 플랫폼팀이 GPU 스케줄러를 사내 표준으로 바꿨다고 밝혔습니다.",
+        "quote": "ML 플랫폼팀은 지난달 GPU 작업 스케줄러를 사내 표준으로 전환했습니다.",
+        "published_at": "2026-11-20"
+      },
+      {
+        "ref": "F2",
+        "url": "https://news.example/hanbit-ai-series-b",
+        "summary": "한빛AI가 시리즈 B 투자를 받았습니다.",
+        "quote": "한빛AI는 시리즈 B 투자를 유치했다고 밝혔다.",
+        "published_at": "2026-04-01"
+      },
+      {
+        "ref": "F3",
+        "url": "https://blog.hanbit-ai.example/2025-retro",
+        "summary": "2025년 회고 글입니다.",
+        "quote": "2025년 한 해 동안 장애 대응 자동화에 집중했습니다.",
+        "published_at": "2025-10-01"
+      }
     ],
     "hypotheses": [
-      {"text": "스케줄러 표준화 직후라, 운영 자동화를 문서로 남기는 사람을 중요하게 볼 수 있습니다.", "based_on": ["F1", "S1"]},
-      {"text": "회고 글을 보면 장애 자동화가 오래된 관심사일 수 있습니다.", "based_on": ["F3"]}
+      {
+        "text": "스케줄러 표준화 직후라, 운영 자동화를 문서로 남기는 사람을 중요하게 볼 수 있습니다.",
+        "based_on": [
+          "F1",
+          "S1"
+        ]
+      },
+      {
+        "text": "회고 글을 보면 장애 자동화가 오래된 관심사일 수 있습니다.",
+        "based_on": [
+          "F3"
+        ]
+      }
     ]
   },
   "rewrite": {
     "rewrites": [
-      {"line_id": 3,
-       "after": "반복되던 배치 서버 장애를 Python 스크립트로 자동 재시작하도록 바꾸고, 복구 시간을 [채워 넣기: 줄어든 시간]만큼 줄였습니다.",
-       "signal_ids": ["S1"]},
-      {"line_id": 4,
-       "after": "Docker와 Kubernetes로 학습 환경을 묶어 팀원 12명이 같은 환경을 쓰도록 했습니다.",
-       "signal_ids": ["S1"]}
+      {
+        "line_id": 3,
+        "after": "반복되던 배치 서버 장애를 Python 스크립트로 자동 재시작하도록 바꾸고, 복구 시간을 [채워 넣기: 줄어든 시간]만큼 줄였습니다.",
+        "signal_ids": [
+          "S1"
+        ]
+      },
+      {
+        "line_id": 4,
+        "after": "Docker와 Kubernetes로 학습 환경을 묶어 팀원 12명이 같은 환경을 쓰도록 했습니다.",
+        "signal_ids": [
+          "S1"
+        ]
+      }
     ]
   },
   "chat": {
     "answer": "반복되는 장애를 해결해 자동화하고 표준화한 뒤 제품 개선으로 연결하는 것을 가장 중요하게 본다고 적혀 있습니다.",
-    "sent_ids": ["duties-2"],
+    "sent_ids": [
+      "duties-2"
+    ],
     "found": true
   },
   "_web": {
     "search": [
-      {"title": "GPU 스케줄러를 표준으로 바꾼 이야기", "url": "https://blog.hanbit-ai.example/gpu-scheduler", "snippet": "2026-11"},
-      {"title": "한빛AI 시리즈 B", "url": "https://news.example/hanbit-ai-series-b", "snippet": "2026-04"},
-      {"title": "2025 회고", "url": "https://blog.hanbit-ai.example/2025-retro", "snippet": ""}
+      {
+        "title": "GPU 스케줄러를 표준으로 바꾼 이야기",
+        "url": "https://blog.hanbit-ai.example/gpu-scheduler",
+        "snippet": "2026-11"
+      },
+      {
+        "title": "한빛AI 시리즈 B",
+        "url": "https://news.example/hanbit-ai-series-b",
+        "snippet": "2026-04"
+      },
+      {
+        "title": "2025 회고",
+        "url": "https://blog.hanbit-ai.example/2025-retro",
+        "snippet": ""
+      }
     ],
     "pages": {
       "https://blog.hanbit-ai.example/gpu-scheduler": {
         "text": "기술 블로그\nML 플랫폼팀은 지난달 GPU 작업 스케줄러를\n사내 표준으로 전환했습니다. 연구자는 대기 시간이 줄었다고 말합니다.",
-        "published_at": "2026-11-20"},
+        "published_at": "2026-11-20"
+      },
       "https://news.example/hanbit-ai-series-b": {
         "text": "[뉴스] 한빛AI는 시리즈 B 투자를 유치했다고 밝혔다. 회사는 인프라 인력을 늘릴 계획이다.",
-        "published_at": "2026-04-01"},
+        "published_at": "2026-04-01"
+      },
       "https://blog.hanbit-ai.example/2025-retro": {
         "text": "2025년 한 해 동안 장애 대응 자동화에 집중했습니다.",
-        "published_at": "2025-10-01"}
+        "published_at": "2025-10-01"
+      }
     }
   }
 }
