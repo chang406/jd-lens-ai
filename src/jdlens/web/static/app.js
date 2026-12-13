@@ -28,36 +28,8 @@
   var QUOTES_SHOWN = 4;  // "근거 보기"를 펼친 뒤 한 번에 보이는 근거 수
 
   // 체험용 합성 공고·이력서 (실제 회사·인물과 관계없음)
-  var SAMPLE_POSTING = [
-    "# title: [가상] 리프트랩 AI 인프라 엔지니어",
-    "리프트랩 플랫폼팀은 연구자가 모델 실험에만 집중하도록 GPU 학습 인프라를 만드는 팀입니다.",
-    "[주요 업무]",
-    "- 사내 GPU 클러스터의 학습 작업 스케줄링과 자원 할당을 설계하고 운영합니다.",
-    "- 연구자가 직접 실험 환경을 띄울 수 있는 셀프서비스 도구를 개발합니다.",
-    "- 학습 작업 실패 원인을 추적하는 모니터링·알림 체계를 만듭니다.",
-    "- 폐쇄망 고객사에 학습 플랫폼을 설치하고 업그레이드 과정을 자동화합니다.",
-    "[자격 요건]",
-    "- 인프라 또는 백엔드 개발 실무 경력 3년 이상",
-    "- Linux와 Docker 컨테이너 환경에 대한 이해",
-    "- Python 또는 Go로 운영 도구를 만들어 본 경험",
-    "[우대 사항]",
-    "- Kubernetes 기반 서비스 운영 경험",
-    "- Slurm, Kueue 같은 배치 스케줄러 사용 경험",
-    "- 장애 회고 문서를 작성하고 팀에 공유해 본 경험",
-    "우리 팀은 무엇보다 반복되는 문제를 도구로 없애는 태도를 가장 중요하게 생각합니다."
-  ].join("\n");
-  var SAMPLE_MATERIALS = [
-    "김예시 | sample@example.com",
-    "예시대학교 컴퓨터공학과 졸업",
-    "예시스타트업 백엔드 인턴 (6개월)",
-    "- FastAPI로 사내 데이터 조회 API를 만들고 Docker로 배포했습니다.",
-    "- 반복되던 배치 실패를 Python 스크립트로 감지해 메신저 알림을 보내도록 자동화했습니다.",
-    "- 장애 대응 과정을 위키 문서로 정리해 팀에 공유했습니다.",
-    "개인 프로젝트: 집 GPU 서버의 학습 작업 대기열을 관리하는 간단한 CLI 도구",
-    "기술: Python, Linux, Docker, Git"
-  ].join("\n");
 
-  var state = { dev: false, mode: "basic", report: null, inputTab: "text", busy: false, chatVisible: false };
+  var state = { dev: false, mode: "basic", report: null, inputTab: "url", busy: false, chatVisible: false };
 
   // ---------------------------------------------------------------- DOM 도우미
 
@@ -212,7 +184,7 @@
 
   // ---------------------------------------------------------------- 입력 폼
 
-  var TABS = [["text", "tab-text", "panel-text"], ["url", "tab-url", "panel-url"]];
+  var TABS = [["url", "tab-url", "panel-url"], ["text", "tab-text", "panel-text"]];
 
   function selectTab(name, focus) {
     state.inputTab = name;
@@ -235,8 +207,40 @@
     var btn = $("analyze-btn");
     btn.disabled = on;
     btn.setAttribute("aria-busy", on ? "true" : "false");
-    btn.textContent = on ? "분석 중…" : "분석하기";
+    btn.textContent = on ? "읽는 중…" : "분석하기";
     $("form-status").textContent = msg || "";
+    if (!on) stopProgress();
+  }
+
+  // 분석 중 단계 표시: 서버가 실제로 밟는 순서를 시간에 맞춰 넘긴다(정확한 진행률은 아님).
+  var progressTimer = null;
+  function startProgress(useUrl, hasMaterials) {
+    var steps = [useUrl ? "공고 페이지를 여는 중" : "공고를 문장으로 나누는 중",
+      "같은 직무 공고에 흔한 요건을 걸러 내는 중",
+      "이 회사만 강조하는 신호를 고르는 중"];
+    if (hasMaterials) steps.push("내 자료에서 근거를 찾는 중");
+    steps.push("인용을 원문과 한 줄씩 맞춰 보는 중");
+    if (state.mode === "ai") steps.push("AI 정리를 다듬는 중 · 20~30초쯤 걸려요");
+    var ol = $("progress");
+    clear(ol);
+    steps.forEach(function (t) { ol.appendChild(el("li", null, t)); });
+    ol.hidden = false;
+    var i = 0;
+    var items = ol.children;
+    function tick() {
+      for (var k = 0; k < items.length; k++) {
+        items[k].className = k < i ? "done" : (k === i ? "now" : "");
+      }
+      if (i < items.length - 1) i += 1;
+    }
+    tick();
+    var gap = state.mode === "ai" ? 3200 : 700;
+    progressTimer = setInterval(tick, gap);
+  }
+  function stopProgress() {
+    if (progressTimer) { clearInterval(progressTimer); progressTimer = null; }
+    var ol = $("progress");
+    if (ol) ol.hidden = true;
   }
 
   function showFormError(msg) {
@@ -273,15 +277,6 @@
     $("posting-count").textContent = $("posting-text").value.length.toLocaleString("ko-KR");
   }
 
-  function fillSample() {
-    selectTab("text", false);
-    clearErrors();
-    $("posting-text").value = SAMPLE_POSTING;
-    $("materials-text").value = SAMPLE_MATERIALS;
-    updateCount();
-    $("sample-status").textContent = "샘플 공고와 샘플 이력서를 채웠습니다. 가상의 회사·인물입니다. [분석하기]를 눌러 보세요.";
-    $("analyze-btn").focus();
-  }
 
   /** 입력 칸(공고 텍스트·URL·내 자료·파일·회사 이름)과 오류를 비운다. 결과는 그대로 둔다. */
   function clearInputs() {
@@ -292,9 +287,9 @@
     $("materials-files").value = "";
     $("opt-company").value = "";
     updateCount();
-    $("sample-status").textContent = "입력을 모두 지웠습니다.";
-    selectTab("text", false);
-    $("posting-text").focus();
+    $("sample-status").textContent = "입력을 모두 지웠어요.";
+    selectTab("url", false);
+    $("posting-url").focus();
   }
 
   /** 새로 분석: 입력과 결과를 모두 비우고 처음 화면으로. */
@@ -370,10 +365,11 @@
       req = postJSON("/api/analyze", payload);
     }
 
-    setBusy(true, useUrl ? "공고를 가져와 분석하고 있습니다…" : "분석하고 있습니다…");
+    setBusy(true, "");
+    startProgress(useUrl, !!(materials || (files && files.length)));
     req.then(function (res) { return res.json(); })
       .then(function (report) {
-        setBusy(false, "분석이 끝났습니다.");
+        setBusy(false, "다 읽었어요. 아래에서 결과를 보세요.");
         collapseForm(inputSummaryText(useUrl, url, text, report));
         renderReport(report);
       })
@@ -426,6 +422,7 @@
   function renderMeta(report) {
     var p = report.posting || {};
     var parts = ["기준일 " + fmtDate(report.generated_at), report.mode === "ai" ? "AI 모드" : "기본 모드"];
+    if (report.company) parts.splice(0, 0, "회사 " + report.company);
     var meta = $("report-meta");
     clear(meta);
     append(meta, parts.join(" · "));
@@ -545,7 +542,7 @@
     },
       el("span", { className: "meter meter-" + lv, "aria-label": "강도 " + LEVEL[lv] },
         el("i", null), el("i", null), el("i", null)),
-      el("span", { className: "tile-name" }, pt.name),
+      el("span", { className: "tile-name" }, el("span", { className: "mark" }, pt.name)),
       pt.verdict ? el("span", { className: "tag" }, "내 자료: " + (VERDICT[pt.verdict] || pt.verdict)) : null,
       el("span", { className: "tile-why" }, (sig && sig.meaning) || pt.reason || ""));
     return el("li", { className: "sig-tile tile-" + lv }, head, body);
@@ -559,7 +556,7 @@
     var badges = $("dash-badges");
     clear(badges);
     (report.gates || []).forEach(function (g) {
-      badges.appendChild(el("a", { href: "#gates-card", className: "gate-badge", onclick: onJumpLink }, "⚠ " + g.label));
+      badges.appendChild(el("a", { href: "#gates-card", className: "gate-badge", onclick: onJumpLink }, g.label));
     });
     show(badges, (report.gates || []).length > 0);
 
@@ -633,7 +630,7 @@
       el("p", null, [p.title, "기준일 " + fmtDate(report.generated_at)].filter(function (x) { return x; }).join(" · "))));
     box.appendChild(el("p", { className: "op-headline" }, b.headline || ""));
     if ((report.gates || []).length) {
-      box.appendChild(el("div", { className: "op-badges" }, report.gates.map(function (g) { return el("span", { className: "gate-badge" }, "⚠ " + g.label); })));
+      box.appendChild(el("div", { className: "op-badges" }, report.gates.map(function (g) { return el("span", { className: "gate-badge" }, g.label); })));
     }
     var sigs = el("div", { className: "op-col" }, el("h2", null, "이 공고만의 신호"));
     (b.points || []).forEach(function (pt) {
@@ -777,7 +774,7 @@
     var box = $("evidence-groups");
     clear(box);
     var groups = [];
-    (report.gates || []).forEach(function (g) { groups.push({ title: "⚠ 걸림 조건: " + g.label, cls: "grp-gate", ids: g.sent_ids || [] }); });
+    (report.gates || []).forEach(function (g) { groups.push({ title: "걸림 조건 · " + g.label, cls: "grp-gate", ids: g.sent_ids || [] }); });
     var b = report.brief || { points: [] };
     var order = (b.points || []).map(function (p) { return p.signal_id; });
     var sigs = (report.signals || []).slice().sort(function (x, y) {
@@ -1050,7 +1047,7 @@
     btn.disabled = true;
     var log = $("chat-log");
     log.appendChild(el("div", { className: "msg msg-q" }, el("span", { className: "who" }, "질문"), q));
-    var pending = el("div", { className: "msg msg-a pending" }, "답을 찾고 있습니다…");
+    var pending = el("div", { className: "msg msg-a pending" }, el("span", { className: "ico-loupe", "aria-hidden": "true" }), " 공고를 훑어보는 중…");
     log.appendChild(pending);
     var report = state.report;
     postJSON("/api/chat", { posting: report.posting, question: q })
@@ -1150,8 +1147,8 @@
       if (ev.key === "ArrowRight" || ev.key === "ArrowLeft" || ev.key === "Home" || ev.key === "End") {
         ev.preventDefault();
         var next = state.inputTab === "url" ? "text" : "url";
-        if (ev.key === "Home") next = "text";
-        if (ev.key === "End") next = "url";
+        if (ev.key === "Home") next = "url";
+        if (ev.key === "End") next = "text";
         selectTab(next, true);
       }
     });
@@ -1160,7 +1157,6 @@
       selectTab("text", false);
       $("posting-text").focus();
     });
-    $("sample-btn").addEventListener("click", fillSample);
     $("clear-btn").addEventListener("click", clearInputs);
     $("new-btn").addEventListener("click", resetAll);
     $("reopen-btn").addEventListener("click", expandForm);
@@ -1172,7 +1168,7 @@
     $("dl-md").addEventListener("click", onDownloadMd);
     $("dl-json").addEventListener("click", onDownloadJson);
     $("chat-fab").addEventListener("click", onJumpLink);
-    selectTab("text", false);
+    selectTab("url", false);
     syncOptionRows();
     updateCount();
     watchChat();

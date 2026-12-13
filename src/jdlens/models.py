@@ -269,3 +269,4 @@ class Report(BaseModel):
     options: AnalyzeOptions = Field(default_factory=AnalyzeOptions)
     brief: Brief | None = Field(default=None, description="첫 화면 요약. 검증을 마친 결과로만 만든다")
     material_sources: list[MaterialSource] = Field(default_factory=list, description="내 자료 읽기 상태")
+    company: str | None = Field(default=None, max_length=100, description="동향 검색에 쓴 회사 이름 (직접 입력 또는 공고에서 찾음)")

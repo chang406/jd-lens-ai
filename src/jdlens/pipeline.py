@@ -50,7 +50,7 @@ from jdlens.brief import make_brief
 from jdlens.verify import VerifyContext, apply, verify, verify_chat
 
 AI_ONLY_NOTICE = "회사 동향은 AI 모드에서만 제공됩니다."
-NO_COMPANY_NOTICE = "회사 동향: 회사 이름을 알 수 없어 건너뛰었습니다 (회사 이름을 직접 넣어 주세요)."
+NO_COMPANY_NOTICE = "회사 동향: 공고에서 회사 이름을 찾지 못해 건너뛰었어요. 옵션의 '회사 이름'에 적고 다시 분석해 주세요."
 SKIPPED_NOTICE = "비용 상한에 닿아 남은 AI 단계({steps})를 건너뛰고 기본 결과를 썼습니다."
 CRASH_NOTICE = "{step}: AI 단계에서 예기치 않은 오류가 나 기본 결과를 썼습니다."
 EMPTY_POSTING_NOTICE = "공고에서 분석할 문장을 찾지 못했어요. 공고 본문을 텍스트로 붙여 넣었는지 확인해 주세요."
@@ -308,6 +308,7 @@ def analyze(
         facts=facts,
         hypotheses=hypotheses,
         options=options,
+        company=infer_company(posting, options),
     )
     if runner is not None:
         report.excluded = list(runner.violations)

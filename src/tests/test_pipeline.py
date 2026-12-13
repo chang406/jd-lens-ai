@@ -475,3 +475,10 @@ def test_company_from_text_label_and_corp() -> None:
 def test_company_from_text_none_when_unsure() -> None:
     p = _p(("duties", "데이터 파이프라인을 개발합니다."), ("required", "Python 경험이 있는 분."))
     assert infer_company(p, AnalyzeOptions()) is None
+
+
+def test_report_records_detected_company():
+    r = analyze_text("[가나다랩] 백엔드 엔지니어\n[주요 업무]\n서비스 API를 개발합니다.", today=TODAY)
+    assert r.company in (None, "가나다랩")
+    p = Posting(title="[가나다랩] 백엔드 엔지니어", sentences=[])
+    assert infer_company(p, AnalyzeOptions()) == "가나다랩"

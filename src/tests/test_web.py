@@ -516,13 +516,13 @@ def test_report_md_download_filename(client):
     assert cd.isascii()
 
 
-def test_index_defaults_to_text_tab_and_has_sample():
+def test_index_defaults_to_url_tab_without_sample():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
-    assert html.index('id="tab-text"') < html.index('id="tab-url"')
-    assert re.search(r'id="tab-text"[^>]*aria-selected="true"', html)
-    assert re.search(r'id="panel-url"[^>]*hidden', html)
-    assert 'id="sample-btn"' in html and "샘플 공고로 체험" in html
-    assert 'id="url-error"' in html and "동적 페이지" in html
+    assert html.index('id="tab-url"') < html.index('id="tab-text"')
+    assert re.search(r'id="tab-url"[^>]*aria-selected="true"', html)
+    assert re.search(r'id="panel-text"[^>]*hidden', html)
+    assert 'id="sample-btn"' not in html
+    assert 'id="url-error"' in html
     assert 'id="gates-card"' in html and "지원 전에 확인하세요" in html
     assert 'id="brief-card"' in html and 'id="chat-fab"' in html
 
