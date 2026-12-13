@@ -68,7 +68,7 @@
             <legend>내 자료 (선택)</legend>
             <p class="hint">이력서·포트폴리오 내용을 넣으면 신호별로 자료에 근거가 보이는지 확인합니다. 연락처는 가려지고, 서버에 저장하지 않습니다.</p>
             <label for="materials-text">붙여넣기</label>
-            <textarea id="materials-text" name="materials" rows="6" placeholder="이력서나 포트폴리오 내용을 붙여넣어 주세요."></textarea>
+            <textarea id="materials-text" name="materials" rows="6" placeholder="이력서·포트폴리오 내용을 붙여넣어 주세요. 포트폴리오 링크는 한 줄에 하나씩 넣으면 읽어 와요(최대 3개)."></textarea>
             <label for="materials-files">파일로 올리기 (.txt, .md, .pdf · 합계 약 1MB까지)</label>
             <input type="file" id="materials-files" name="files" accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf" multiple>
           </fieldset>
@@ -163,13 +163,14 @@
 
       <details class="card fold jump-target" id="signals-card">
         <summary><h3 id="signals-title" tabindex="-1">이 공고만의 신호</h3><span id="signals-count" class="fold-count"></span></summary>
-        <p class="intro-line">다른 공고에는 흔치 않은 이 공고만의 요구와 그 근거 문장이니, 어떤 경험을 앞세울지 고를 때 참고하세요.</p>
+        <p class="intro-line">이 공고가 특히 강조하는 요구예요. 카드마다 무슨 뜻인지와 할 일을 먼저 보고, 근거 문장은 필요할 때 펼쳐 보세요.</p>
         <div id="signals" class="signal-grid"></div>
       </details>
 
       <details class="card fold jump-target" id="materials-card" hidden>
         <summary><h3 id="materials-title" tabindex="-1">내 자료</h3><span id="materials-count" class="fold-count"></span></summary>
         <p class="intro-line">내 자료에 신호마다 관련 문장이 보이는지 본 결과로, '없음'은 실력이 아니라 자료에 안 적혀 있다는 뜻이니 보강할 곳으로 읽으세요.</p>
+        <ul id="material-sources" class="material-sources" aria-label="읽은 자료"></ul>
         <div id="diagnosis-block">
           <h4 class="sub-title">신호별 근거</h4>
           <p id="coverage" class="coverage"></p>

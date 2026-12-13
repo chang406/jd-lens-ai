@@ -494,8 +494,8 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .onepager { display: none; }
 @media print {
   body.print-onepager > *:not(#onepager) { display: none !important; }
-  body.print-onepager #onepager { display: block; color: #000; background: #fff; font-size: 11pt; }
-  @page { size: A4; margin: 14mm; }
+  body.print-onepager #onepager { display: block; color: #000; background: #fff; font-size: 10.5pt; line-height: 1.4; }
+  @page { size: A4; margin: 12mm; }
   .op-head h1 { margin: 0; font-size: 18pt; }
   .op-head p { margin: 2px 0 10px; color: #444; }
   .op-headline { font-size: 13pt; font-weight: 700; margin: 0 0 10px; }
@@ -503,15 +503,16 @@ details.fold[open] > summary { margin-bottom: 12px; }
   .op-badges .gate-badge { color: #000; background: #fff; border: 1px solid #000; }
   .op-grid { display: grid; grid-template-columns: 1.7fr 1fr; gap: 14px; }
   .op-col h2, .op-props h2 { font-size: 12pt; margin: 6px 0; border-bottom: 1px solid #000; }
-  .op-sig { margin-bottom: 8px; break-inside: avoid; }
-  .op-sig p { margin: 2px 0; color: #333; font-size: 10pt; }
-  .op-sig blockquote { margin: 2px 0 0; padding-left: 8px; border-left: 2px solid #000; font-size: 10pt; }
+  .op-sig { margin-bottom: 6px; break-inside: avoid; }
+  .op-sig p { margin: 1px 0; color: #333; font-size: 9.5pt; }
+  .op-sig .op-do { color: #000; }
+  .op-sig blockquote { margin: 2px 0 0; padding-left: 8px; border-left: 2px solid #000; font-size: 9pt; color: #444; }
   .op-common p { color: #555; }
   .op-prop { margin-bottom: 6px; break-inside: avoid; }
   .op-prop p { margin: 1px 0; }
   .op-small { font-size: 9.5pt; color: #333; }
-  .op-action { margin-top: 10px; font-weight: 700; font-size: 12pt; }
-  #onepager footer { margin-top: 14px; font-size: 8.5pt; color: #555; }
+  .op-action { margin-top: 8px; font-weight: 700; font-size: 12pt; }
+  #onepager footer { margin-top: 8px; font-size: 8.5pt; color: #555; }
 }
 
 /* ---- 근거 문장 모아 보기 (DECISION A21) ---- */
@@ -526,3 +527,22 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .sentence.subhead { padding: 8px 10px 2px; font-weight: 700; font-size: 0.85rem; color: var(--text); list-style: none; }
 
 .dash-compare[hidden], .dash-bar-wrap[hidden], .dash-trust[hidden] { display: none; }
+
+/* 신호 카드: 의미·할 일을 먼저, 근거는 접기 (DECISION A23) */
+.sig-guide { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; margin: 12px 0 4px; }
+.sig-guide dt { font-size: 0.8rem; font-weight: 700; color: var(--muted); padding-top: 2px; white-space: nowrap; }
+.sig-guide dd { margin: 0; line-height: 1.5; }
+.sig-guide .dt-action { color: var(--primary); }
+.sig-guide .dd-action { font-weight: 600; }
+.evidence-fold { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
+.evidence-fold > summary { cursor: pointer; font-size: 0.875rem; color: var(--muted); }
+.evidence-fold[open] > summary { margin-bottom: 4px; }
+.tile-action { margin: 0 0 6px; }
+.tile-reason { margin: 0 0 8px; font-size: 0.85rem; }
+
+/* 내 자료 읽기 상태 (DECISION A24) */
+.material-sources { list-style: none; padding: 0; margin: 8px 0 12px; display: grid; gap: 4px; font-size: 0.875rem; }
+.material-sources li { overflow-wrap: anywhere; }
+.material-sources .src-ok .src-state { color: var(--proven); font-weight: 700; }
+.material-sources .src-fail .src-state { color: var(--error); font-weight: 700; }
+.material-sources .src-fail { color: var(--error); }

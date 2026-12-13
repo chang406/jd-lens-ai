@@ -75,6 +75,8 @@ class _Draft(BaseModel):
 class SignalDraft(_Draft):
     name: str = Field(min_length=1, max_length=40, description="짧은 한국어 신호 이름")
     sent_ids: list[str] = Field(min_length=1, description="공고 문장 ID")
+    meaning: str = Field(default="", max_length=120, description="이 회사가 실제로 찾는 사람 (한 문장)")
+    action: str = Field(default="", max_length=160, description="지원자가 이력서·면접에서 할 일 (한 문장)")
 
 
 class SignalsDraft(_Draft):
@@ -332,7 +334,7 @@ def ai_name_signals(
     used: set[str] = set()
     violations: list[Violation] = []
     # (점수, 강도 내역, 이름, 문장 ID, 누가 묶었나)
-    scored: list[tuple[int, dict[str, int], str, list[str], Literal["engine", "ai"]]] = []
+    scored: list[tuple[int, dict[str, int], str, list[str], Literal["engine", "ai"], str, str]] = []
     for i, g in enumerate(draft.signals, 1):
         item = f"AI신호{i}:{g.name}"
         unknown = [s for s in g.sent_ids if s not in known]
@@ -356,7 +358,12 @@ def ai_name_signals(
         if not name:
             name = f"고유 신호 {i}"
         used.update(unique_ids)
-        scored.append((score, breakdown, name, unique_ids, "ai"))
+        # 의미·할 일은 해석 문장이라 인용이 아니어야 한다: 공고에 없는 따옴표 인용은 지운다.
+        meaning, bad_m = _scrub_quotes(g.meaning.strip(), sources, "")
+        action, bad_a = _scrub_quotes(g.action.strip(), sources, "")
+        if bad_m or bad_a:
+            violations.append(Violation(rule="V1", item_id=item, reason=_quote_reason(bad_m + bad_a, "공고")))
+        scored.append((score, breakdown, name, unique_ids, "ai", meaning, action))
 
     if not scored:
         label = STEP_LABELS["name_signals"]
@@ -376,7 +383,7 @@ def ai_name_signals(
             if score < MEDIUM_MIN:
                 continue
         used.update(rest)
-        scored.append((score, breakdown, sg.name, rest, "engine"))
+        scored.append((score, breakdown, sg.name, rest, "engine", "", ""))
 
     scored.sort(key=lambda t: -t[0])  # 안정 정렬: 같은 점수는 AI 순서 → 되살린 엔진 신호
     out = [
@@ -388,8 +395,10 @@ def ai_name_signals(
             level="strong" if score >= STRONG_MIN else "medium",
             breakdown=breakdown,
             named_by=by,
+            meaning=meaning,
+            action=action,
         )
-        for n, (score, breakdown, name, ids, by) in enumerate(scored, 1)
+        for n, (score, breakdown, name, ids, by, meaning, action) in enumerate(scored, 1)
     ]
     return Enriched(out, used_ai=True, violations=violations)
 

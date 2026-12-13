@@ -130,13 +130,16 @@ def _is_ip_literal(host: str) -> bool:
         return False
 
 
-def _get_limited(client: httpx.Client, url: str, resolver: Resolver) -> tuple[httpx.Response, bytes, str]:
+def _get_limited(
+    client: httpx.Client, url: str, resolver: Resolver, types: frozenset[str] | set[str] | None = None,
+    accept: str = "text/html,text/plain",
+) -> tuple[httpx.Response, bytes, str]:
     """리다이렉트를 직접 따라가며 본문을 받는다. (응답, 본문, 최종 URL)"""
     current = url
     for _ in range(MAX_REDIRECTS + 1):
         check_url(current, resolver)
         with client.stream(
-            "GET", current, headers={"User-Agent": USER_AGENT, "Accept": "text/html,text/plain"},
+            "GET", current, headers={"User-Agent": USER_AGENT, "Accept": accept},
             follow_redirects=False, timeout=TIMEOUT_S,
         ) as resp:
             if resp.status_code in (301, 302, 303, 307, 308):
@@ -148,7 +151,7 @@ def _get_limited(client: httpx.Client, url: str, resolver: Resolver) -> tuple[ht
             if resp.status_code >= 400:
                 raise _Blocked(f"HTTP {resp.status_code}")
             ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
-            if ctype not in ALLOWED_TYPES:
+            if ctype not in (types or ALLOWED_TYPES):
                 raise _Blocked(f"허용되지 않는 콘텐츠 유형: {ctype or '(없음)'}")
             declared = resp.headers.get("content-length")
             if declared and declared.isdigit() and int(declared) > MAX_BYTES:
@@ -287,6 +290,32 @@ def _text_of_field(v: str) -> str:
     return "\n".join(ln.strip() for ln in v.splitlines() if ln.strip())
 
 
+def _find_company(o: Any, depth: int = 0) -> str | None:
+    """페이지 데이터에서 회사 이름: company_name 또는 company.name."""
+    if depth > 12:
+        return None
+    if isinstance(o, dict):
+        for k in ("company_name", "companyName"):
+            v = o.get(k)
+            if isinstance(v, str) and 1 <= len(v.strip()) <= 40:
+                return v.strip()
+        c = o.get("company")
+        if isinstance(c, dict):
+            v = c.get("name") or c.get("company_name")
+            if isinstance(v, str) and 1 <= len(v.strip()) <= 40:
+                return v.strip()
+        for v in o.values():
+            found = _find_company(v, depth + 1)
+            if found:
+                return found
+    elif isinstance(o, list):
+        for v in o[:200]:
+            found = _find_company(v, depth + 1)
+            if found:
+                return found
+    return None
+
+
 def _embedded_posting(soup: BeautifulSoup) -> tuple[str, str | None] | None:
     """페이지에 든 공고 데이터에서 (본문, 직무명). 없으면 None."""
     tag = soup.find("script", id="__NEXT_DATA__")
@@ -303,7 +332,11 @@ def _embedded_posting(soup: BeautifulSoup) -> tuple[str, str | None] | None:
                 if val:
                     parts.append(f"[{heading}]\n{_text_of_field(val)}")
             pos = jd.get("position") or jd.get("title")
-            return "\n".join(parts), (pos.strip() if isinstance(pos, str) and pos.strip() else None)
+            pos = pos.strip() if isinstance(pos, str) and pos.strip() else None
+            company = _find_company(data)
+            if company and pos and company not in pos:
+                pos = f"[{company}] {pos}"  # 동향 검색이 회사 이름을 찾을 수 있게
+            return "\n".join(parts), pos
     # JSON-LD JobPosting 의 description (여러 채용 사이트가 넣는다)
     for t in soup.find_all("script", type="application/ld+json"):
         try:
@@ -315,8 +348,103 @@ def _embedded_posting(soup: BeautifulSoup) -> tuple[str, str | None] | None:
                 body = _text_of_field(o["description"])
                 if len(body) >= 200:
                     title = o.get("title")
-                    return body, (title.strip() if isinstance(title, str) else None)
+                    title = title.strip() if isinstance(title, str) and title.strip() else None
+                    org = o.get("hiringOrganization")
+                    company = org.get("name") if isinstance(org, dict) else None
+                    if title and isinstance(company, str) and company.strip() and company.strip() not in title:
+                        title = f"[{company.strip()}] {title}"
+                    return body, title
     return None
+
+
+THIN_PAGE_CHARS = 400
+_MAX_HARVEST_LINES = 400
+_JSON_STR = re.compile(r'"((?:[^"\\]|\\.){12,4000})"')
+_CSS_TOKEN = re.compile(r"^[a-z0-9:\-/\[\].%#!]+$")
+_NOT_PROSE = re.compile(r"^(?:https?://|/|\.|#|[\w-]+\.(?:js|css|png|jpe?g|svg|webp|woff2?)$)|[{}<>]|\$\w|className|__")
+
+
+def _prose(t: str) -> bool:
+    """사람이 읽는 문장처럼 보이는 글인가 (클래스 이름·경로·코드 조각은 뺀다)."""
+    t = t.strip()
+    hangul = any("\uac00" <= ch <= "\ud7a3" for ch in t)
+    if len(t) < (6 if hangul else 12) or len(t) > 4000 or " " not in t or _NOT_PROSE.search(t):
+        return False
+    toks = t.split()
+    if all(_CSS_TOKEN.match(tok) for tok in toks) and any(("-" in tok or ":" in tok) for tok in toks):
+        return False  # "flex items-center gap-2" 같은 클래스 목록
+    letters = sum(ch.isalpha() for ch in t)
+    return letters / len(t) >= 0.5
+
+
+def _walk_strings(node: object, out: list[str]) -> None:
+    if isinstance(node, str):
+        out.append(node)
+    elif isinstance(node, dict):
+        for v in node.values():
+            _walk_strings(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            _walk_strings(v, out)
+
+
+def _thin_page_text(soup: BeautifulSoup) -> str:
+    """스크립트로 그리는 페이지에서 글을 모은다: 소개 문구, 페이지 데이터(JSON) 속 문장, noscript, 이미지 설명, 링크."""
+    found: list[str] = []
+    for key in ("description", "og:description", "twitter:description"):
+        tag = soup.find("meta", attrs={"name": key}) or soup.find("meta", attrs={"property": key})
+        if isinstance(tag, Tag) and tag.get("content"):
+            found.append(str(tag["content"]))
+    for sc in soup.find_all("script"):
+        body = sc.string or sc.get_text() or ""
+        if not body.strip():
+            continue
+        typ = str(sc.get("type", "")).lower()
+        strings: list[str] = []
+        if "json" in typ or sc.get("id") == "__NEXT_DATA__":
+            try:
+                _walk_strings(json.loads(body), strings)
+            except ValueError:
+                pass
+        else:
+            # Next.js 앱 라우터(self.__next_f), Nuxt 등: 스크립트 안 문자열 조각을 꺼낸다.
+            for m in _JSON_STR.finditer(body[:2_000_000]):
+                try:
+                    v = json.loads('"' + m.group(1) + '"')
+                except ValueError:
+                    continue
+                if not isinstance(v, str):
+                    continue
+                for part in v.split("\n"):
+                    part = re.sub(r"^[0-9a-zA-Z]{1,6}:", "", part.strip())  # RSC 줄 머리표 (예: "1a:")
+                    if part[:1] in "[{":
+                        try:
+                            _walk_strings(json.loads(part), strings)
+                            continue
+                        except ValueError:
+                            pass
+                    strings.append(part)
+        found.extend(strings)
+    for ns in soup.find_all("noscript"):
+        found.append(BeautifulSoup(ns.decode_contents(), "html.parser").get_text("\n"))
+    for img in soup.find_all("img", alt=True):
+        found.append(str(img["alt"]))
+    lines: list[str] = []
+    seen: set[str] = set()
+    for chunk in found:
+        for ln in str(chunk).split("\n"):
+            ln = re.sub(r"\s+", " ", ln).strip()
+            if _prose(ln) and ln not in seen:
+                seen.add(ln)
+                lines.append(ln)
+    links: list[str] = []
+    for a in soup.find_all("a", href=True):
+        href = str(a["href"])
+        label = a.get_text(" ", strip=True)
+        if href.startswith("http") and label and len(label) <= 80 and f"{label}: {href}" not in seen:
+            seen.add(f"{label}: {href}")
+            links.append(f"링크 {label}: {href}")
+    return "\n".join((lines + links[:30])[:_MAX_HARVEST_LINES])
 
 
 def html_to_text(html: str) -> tuple[str, str | None, date | None]:
@@ -361,6 +489,11 @@ def html_to_text(html: str) -> tuple[str, str | None, date | None]:
     raw = (soup.body or soup).get_text()
     lines = [re.sub(r"[ \t ]+", " ", ln).strip() for ln in raw.split("\n")]
     text = "\n".join(ln for ln in lines if ln)
+    if len(text) < THIN_PAGE_CHARS:
+        # 화면을 스크립트로 그리는 페이지(인터랙티브 웹 포트폴리오 등): 페이지에 함께 내려온 데이터에서 글을 모은다.
+        extra = _thin_page_text(BeautifulSoup(html, "html.parser"))
+        if len(extra) > len(text):
+            text = (text + "\n" + extra).strip() if text else extra
     return text, title, published
 
 
@@ -370,6 +503,95 @@ def _decode(resp: httpx.Response, body: bytes) -> str:
         return body.decode(enc)
     except (UnicodeDecodeError, LookupError):
         return body.decode("utf-8", errors="replace")
+
+
+# ---------------------------------------------------------------- 스크립트 번들 (A26)
+
+_SCRIPT_TYPES = frozenset({"application/javascript", "text/javascript", "application/x-javascript", "module"})
+_MAX_BUNDLE_LINES = 600
+_JS_STRINGS = (
+    re.compile(r'"((?:[^"\\\n]|\\.){4,3000})"'),
+    re.compile(r"'((?:[^'\\\n]|\\.){4,3000})'"),
+    re.compile(r"`((?:[^`\\]|\\.){4,3000})`"),
+)
+_JS_ESC = re.compile(r"\\(u\{[0-9a-fA-F]{1,6}\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)", re.S)
+_LINK_HOSTS = re.compile(r"^https://(?:www\.)?(?:github\.com|gitlab\.com|velog\.io|[\w-]+\.tistory\.com|medium\.com|"
+                         r"[\w-]+\.vercel\.app|[\w-]+\.netlify\.app|[\w-]+\.github\.io|youtu\.be|www\.youtube\.com)/\S{2,200}$")
+
+
+def _unescape_js(t: str) -> str:
+    def rep(m: re.Match[str]) -> str:
+        e = m.group(1)
+        if e.startswith("u{"):
+            return chr(int(e[2:-1], 16))
+        if e[0] == "u":
+            return chr(int(e[1:], 16))
+        if e[0] == "x":
+            return chr(int(e[1:], 16))
+        return {"n": "\n", "t": " ", "r": ""}.get(e, e)
+    try:
+        return _JS_ESC.sub(rep, t)
+    except (ValueError, OverflowError):
+        return t
+
+
+def _entry_script(html: str, page_url: str) -> str | None:
+    """같은 사이트의 진입 스크립트 하나 (module 우선)."""
+    soup = BeautifulSoup(html, "html.parser")
+    host = urlsplit(page_url).hostname
+    cands: list[tuple[int, str]] = []
+    for sc in soup.find_all("script", src=True):
+        u = urljoin(page_url, str(sc["src"]))
+        if urlsplit(u).scheme in ("http", "https") and urlsplit(u).hostname == host:
+            cands.append((0 if str(sc.get("type", "")).lower() == "module" else 1, u))
+    return sorted(cands, key=lambda c: c[0])[0][1] if cands else None
+
+
+def bundle_strings(js: str) -> str:
+    """JS 번들에서 사람이 읽는 한국어 문장과 프로젝트 링크를 꺼낸다. 코드는 실행하지 않는다."""
+    lines: list[str] = []
+    links: list[str] = []
+    seen: set[str] = set()
+    for rx in _JS_STRINGS:
+        for m in rx.finditer(js):
+            raw = m.group(1)
+            if rx.pattern.startswith("`"):
+                raw = re.sub(r"\$\{[^}]*\}", " ", raw)
+            v = _unescape_js(raw)
+            if _LINK_HOSTS.match(v.strip()):
+                if v.strip() not in seen:
+                    seen.add(v.strip())
+                    links.append("링크 " + v.strip())
+                continue
+            for part in v.split("\n"):
+                part = re.sub(r"\s+", " ", part).strip()
+                if part and part not in seen and _prose_ko(part):
+                    seen.add(part)
+                    lines.append(part)
+    return "\n".join(lines[:_MAX_BUNDLE_LINES] + links[:30])
+
+
+def _prose_ko(t: str) -> bool:
+    hangul = sum("\uac00" <= ch <= "\ud7a3" for ch in t)
+    if hangul < 2 or len(t) > 3000:
+        return False
+    return len(t) >= 6 and _prose(t) or (hangul >= 4 and " " not in t and len(t) <= 30)
+
+
+def _bundle_text(cl: httpx.Client, html: str, page_url: str, res: Resolver) -> str:
+    """화면을 스크립트로 그리는 페이지: 같은 사이트 진입 번들 하나를 받아 글을 꺼낸다 (2MB·시간 제한 동일)."""
+    src = _entry_script(html, page_url)
+    if not src:
+        return ""
+    try:
+        check_url(src, res)
+        if not _robots_allows(cl, src, res):
+            return ""
+        resp, body, _ = _get_limited(cl, src, res, types=_SCRIPT_TYPES, accept="application/javascript,text/javascript")
+    except Exception:  # 번들을 못 받으면 원래 글만 쓴다 (실패 표시는 호출한 쪽의 글자 수 기준이 맡는다)
+        return ""
+    return bundle_strings(_decode(resp, body))
+
 
 
 def fetch_url(
@@ -389,6 +611,10 @@ def fetch_url(
         ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
         if ctype == "text/html":
             text, title, pub = html_to_text(text_raw)
+            if len(text) < THIN_PAGE_CHARS:
+                extra = _bundle_text(cl, text_raw, final, res)
+                if extra:
+                    text = (text + "\n" + extra).strip()
         else:
             text, title, pub = text_raw.strip(), None, None
         return FetchResult(url=url, final_url=final, fetched_at=now, title=title, text=text, published_at=pub)

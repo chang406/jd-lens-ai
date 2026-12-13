@@ -31,7 +31,7 @@ from jdlens.config import Settings
 from jdlens.engine.materials import join_materials
 from jdlens.intake.fetch import FetchResult, fetch_url
 from jdlens.intake.posting import MAX_SENTENCE_CHARS, parse_posting
-from jdlens.models import AnalyzeOptions, Posting, Report
+from jdlens.models import AnalyzeOptions, MaterialSource, Posting, Report
 from jdlens.web.ratelimit import SlidingWindowLimiter, client_key
 
 VERSION = "1.0.0"
@@ -239,6 +239,18 @@ def _content_disposition(ascii_name: str, utf8_name: str) -> str:
     return f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(utf8_name, safe="")}'
 
 
+_URL_LINE = re.compile(r"^\s*<?(https?://[^\s<>]{4,2000})>?\s*$")
+MAX_MATERIAL_URLS = 3
+MIN_MATERIAL_URL_CHARS = 200
+MAX_MATERIAL_URL_CHARS = 20_000  # 링크 하나에서 쓰는 최대 글자 (자료 전체 한도와 AI 비용을 지키려고)  # 이보다 짧으면 로그인·자바스크립트 화면으로 보고 '읽지 못함'
+
+
+def _host(url: str) -> str:
+    from urllib.parse import urlsplit
+
+    return urlsplit(url).hostname or url[:60]
+
+
 def _clean(s: str | None) -> str | None:
     if s is None:
         return None
@@ -247,6 +259,27 @@ def _clean(s: str | None) -> str | None:
 
 
 # ---------------------------------------------------------------- 앱
+
+
+def _basic_ok(header: str, user: str, password: str) -> bool:
+    """HTTP Basic 헤더가 user/password와 맞는지 상수 시간으로 비교한다."""
+    import base64
+    import binascii
+    import secrets
+
+    scheme, _, token = header.partition(" ")
+    if scheme.lower() != "basic" or not token:
+        return False
+    try:
+        raw = base64.b64decode(token.strip(), validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError):
+        return False
+    u, sep, p = raw.partition(":")
+    if not sep:
+        return False
+    ok_u = secrets.compare_digest(u.encode(), user.encode())
+    ok_p = secrets.compare_digest(p.encode(), password.encode())
+    return ok_u and ok_p
 
 
 def create_app(
@@ -301,6 +334,20 @@ def create_app(
                     if path == "/api/analyze/upload":
                         msg = "올린 파일이 너무 큽니다(합계 약 1MB까지). 내용을 복사해 붙여넣어 주세요."
                     return JSONResponse({"error": msg}, status_code=413)
+        return await call_next(request)
+
+    # 접속 비밀번호 (선택). JDLENS_ACCESS_PASSWORD가 있으면 /healthz 빼고 모두 HTTP Basic 인증.
+    access_pw = os.environ.get("JDLENS_ACCESS_PASSWORD", "")
+    access_user = os.environ.get("JDLENS_ACCESS_USER", "").strip() or "jdlens"
+
+    @app.middleware("http")
+    async def access_gate(request: Request, call_next):  # type: ignore[no-untyped-def]
+        if access_pw and request.url.path != "/healthz":
+            if not _basic_ok(request.headers.get("authorization", ""), access_user, access_pw):
+                return Response(
+                    "접속 비밀번호가 필요합니다.", status_code=401, media_type="text/plain; charset=utf-8",
+                    headers={"WWW-Authenticate": 'Basic realm="JD-Lens", charset="UTF-8"'},
+                )
         return await call_next(request)
 
     @app.middleware("http")
@@ -405,9 +452,81 @@ def create_app(
         _check_sentences(posting)
         return posting
 
-    def _run_analyze(request: Request, posting: Posting, materials: str | None, req: AnalyzeRequest) -> dict:
+    def _read_material_urls(text: str) -> tuple[str, list[MaterialSource]]:
+        """자료 안의 '링크만 있는 줄'을 읽어 본문으로 바꾼다. 못 읽은 링크는 줄을 빼고 이유를 남긴다."""
+        out: list[str] = []
+        sources: list[MaterialSource] = []
+        for line in text.split("\n"):
+            m = _URL_LINE.match(line)
+            if not m:
+                out.append(line)
+                continue
+            url = m.group(1)
+            name = url[:300]
+            if len([x for x in sources]) >= MAX_MATERIAL_URLS:
+                sources.append(MaterialSource(kind="url", name=name, status="failed",
+                                              reason=f"링크는 {MAX_MATERIAL_URLS}개까지만 읽어요"))
+                continue
+            if not settings.allow_fetch:
+                sources.append(MaterialSource(kind="url", name=name, status="failed",
+                                              reason="이 서버는 링크 읽기가 꺼져 있어요"))
+                continue
+            fr = fetch(url)
+            body = (fr.text or "").strip()
+            if fr.error or not body:
+                log.info("material fetch failed: %s", _fetch_error_kind(fr.error))
+                sources.append(MaterialSource(kind="url", name=name, status="failed",
+                                              reason="페이지를 열지 못했어요"))
+                continue
+            if len(body) < MIN_MATERIAL_URL_CHARS:
+                sources.append(MaterialSource(kind="url", name=name, status="failed", chars=len(body),
+                                              reason="읽을 글이 거의 없어요 (로그인이 필요하거나 화면을 스크립트로 그리는 페이지일 수 있어요)"))
+                continue
+            title = (fr.title or "").strip()[:200] or None
+            clipped = len(body) > MAX_MATERIAL_URL_CHARS
+            body = body[:MAX_MATERIAL_URL_CHARS]
+            sources.append(MaterialSource(kind="url", name=name, status="read", chars=len(body), title=title,
+                                          reason=f"앞쪽 {MAX_MATERIAL_URL_CHARS:,}자까지만 읽었어요" if clipped else None))
+            out.append(f"[자료: {title or _host(url)}]")
+            out.append(body)
+        return "\n".join(out), sources
+
+    def _prepare_materials(items: list[tuple[str, str, str]]) -> tuple[str | None, list[MaterialSource], list[str]]:
+        """items: (종류, 이름, 본문). 링크를 읽고, 무엇을 얼마나 읽었는지 함께 돌려준다."""
+        sources: list[MaterialSource] = []
+        bodies: list[tuple[str, str]] = []
+        for kind, name, body in items:
+            expanded, url_sources = _read_material_urls(body)
+            rest = expanded.strip()
+            # 링크만 붙여넣었으면 '붙여넣은 글' 항목은 따로 세지 않는다.
+            only_urls = bool(url_sources) and not any(
+                ln.strip() and not _URL_LINE.match(ln) for ln in body.split("\n"))
+            if not only_urls:
+                plain = sum(len(ln) for ln in body.split("\n") if ln.strip() and not _URL_LINE.match(ln))
+                sources.append(MaterialSource(kind=kind, name=name[:300], status="read" if plain else "failed",  # type: ignore[arg-type]
+                                              chars=plain, reason=None if plain else "읽을 글이 없어요"))
+            sources.extend(url_sources)
+            if rest:
+                bodies.append((name, rest))
+        if not bodies:
+            text = None
+        elif len(bodies) == 1 and items[0][0] == "text" and len(items) == 1:
+            text = bodies[0][1]
+        else:
+            text = join_materials(bodies)
+        notices = [
+            f"포트폴리오 링크를 읽지 못했어요: {_host(s.name)} ({s.reason}). 내용을 복사해 붙여넣거나 PDF로 올려 주세요."
+            for s in sources if s.kind == "url" and s.status == "failed"
+        ]
+        return text, sources, notices
+
+    def _run_analyze(request: Request, posting: Posting, materials: str | None, req: AnalyzeRequest,
+                     items: list[tuple[str, str, str]] | None = None) -> dict:
         from jdlens import pipeline  # 지연 import: 파이프라인 모듈 교체·테스트가 쉽도록
 
+        if items is None:
+            items = [("text", "붙여넣은 글", materials)] if _clean(materials) else []
+        materials, sources, url_notices = _prepare_materials(items)
         _check_len(materials, "내 자료")
         options = AnalyzeOptions(
             want_proposals=req.want_proposals,
@@ -418,6 +537,8 @@ def create_app(
         web = provider if (provider is not None and req.want_trends and isinstance(provider, WebTools)) else None
         request.state.mode = "ai" if provider is not None else "basic"
         report = _guarded(lambda: pipeline.analyze(posting, _clean(materials), options, provider=provider, web=web))
+        report.material_sources = sources
+        report.notices = url_notices + report.notices
         return report.model_dump(mode="json")
 
     # ---------------- 경로
@@ -446,10 +567,10 @@ def create_app(
         files = [f for f in (files or []) if f.filename]
         if len(files) > MAX_FILES:
             raise ApiError(400, f"파일은 {MAX_FILES}개까지 올릴 수 있습니다.")
-        items: list[tuple[str, str]] = []
+        items: list[tuple[str, str, str]] = []
         pasted = _clean(materials)
         if pasted:
-            items.append(("붙여넣은 자료", pasted))
+            items.append(("text", "붙여넣은 글", pasted))
         t_files = time.monotonic()
         for f in files:
             name = _safe_name(f.filename)
@@ -469,18 +590,17 @@ def create_app(
             else:
                 raise ApiError(415, MSG["file_type"])
             if body.strip():
-                items.append((name, body))
-        if not files:
-            mats = pasted
-        else:
-            mats = join_materials(items) if items else None
+                items.append(("file", name, body))
+            else:
+                items.append(("file", name, ""))
+        mats = "\n".join(b for _, _, b in items) or None
         req = AnalyzeRequest(
             want_proposals=want_proposals, want_trends=want_trends, company=company
         )
         _check_len(mats, "내 자료")
         posting = _posting_from(url, text)
         # 파이프라인은 동기 함수: 이벤트 루프를 막지 않도록 스레드에서 돌린다.
-        result = await run_in_threadpool(_run_analyze, request, posting, mats, req)
+        result = await run_in_threadpool(_run_analyze, request, posting, mats, req, items)
         return JSONResponse(result)
 
     @app.post("/api/chat")

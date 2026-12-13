@@ -73,6 +73,7 @@ def test_basic_mode_all_fixtures(path, materials):
     ids = r.posting.ids()
     for s in r.signals:
         assert set(s.sent_ids) <= ids
+        assert s.meaning and s.action  # 기본 모드도 의미·할 일을 채운다 (A23)
     if materials is None:
         assert r.materials is None and r.diagnoses == [] and r.coverage is None
     else:
@@ -120,6 +121,7 @@ def test_analyze_accepts_posting():
     "title,company,expected",
     [
         ("[업스테이지] AI 인프라 엔지니어", None, "업스테이지"),
+        ("[가나(GANA)] Product Engineer", None, "가나(GANA)"),
         ("【한빛AI】 ML 엔지니어", None, "한빛AI"),
         ("ML 엔지니어", None, None),
         (None, None, None),
@@ -451,3 +453,25 @@ def test_posting_without_headings_but_with_job_content_is_a_posting():
     text = ("Kubernetes 클러스터를 운영할 MLOps 엔지니어를 찾습니다. Python과 Docker 경험이 필요합니다. "
             "CI/CD 파이프라인을 구축하고 모니터링 체계를 만듭니다.")
     assert analyze_text(text, today=TODAY).looks_like_posting is True
+
+
+def _p(*lines: tuple[str, str]) -> Posting:
+    from jdlens.models import Sentence
+    return Posting(title=None, sentences=[Sentence(sent_id=f"x-{i}", section=sec, text=tx) for i, (sec, tx) in enumerate(lines)])
+
+
+def test_company_from_text_subject() -> None:
+    p = _p(("intro", "가나모빌은 단순한 차량 공유 서비스를 넘어 이동 전반을 만듭니다."),
+           ("intro", "이런 시스템 위에서 가나모빌의 엔지니어는 고객 문제를 풉니다."),
+           ("duties", "서비스의 핵심 기능을 개발합니다."))
+    assert infer_company(p, AnalyzeOptions()) == "가나모빌"
+
+
+def test_company_from_text_label_and_corp() -> None:
+    assert infer_company(_p(("etc", "회사명: 다라랩스")), AnalyzeOptions()) == "다라랩스"
+    assert infer_company(_p(("intro", "(주)마바소프트에서 함께할 분을 찾습니다.")), AnalyzeOptions()) == "마바소프트"
+
+
+def test_company_from_text_none_when_unsure() -> None:
+    p = _p(("duties", "데이터 파이프라인을 개발합니다."), ("required", "Python 경험이 있는 분."))
+    assert infer_company(p, AnalyzeOptions()) is None

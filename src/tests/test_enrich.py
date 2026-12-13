@@ -532,3 +532,20 @@ def test_trends_listing_uses_page_age(engine_signals):
 
     line = _result_line("https://a/1", {"title": "t", "page_age": "2026-11-02"})
     assert line == "- https://a/1 | t | 2026-11-02 | "
+
+
+def test_name_signals_carries_meaning_and_action(posting, judgements, engine_signals):
+    data = copy.deepcopy(HAPPY["name_signals"])
+    data["signals"][0]["meaning"] = "장애를 구조로 막는 사람을 찾아요."
+    data["signals"][0]["action"] = "자동화로 재발을 줄인 사례를 숫자와 함께 적으세요."
+    r = ai_name_signals(replay(name_signals=data), posting, judgements, engine_signals, score_fn=fake_score)
+    assert r.value[0].meaning.startswith("장애를") and r.value[0].action.startswith("자동화로")
+    assert not r.violations
+
+
+def test_name_signals_meaning_drops_fake_quote(posting, judgements, engine_signals):
+    data = copy.deepcopy(HAPPY["name_signals"])
+    data["signals"][0]["meaning"] = "공고가 “공고에 전혀 없는 아주 긴 인용 문장”이라고 해요."
+    r = ai_name_signals(replay(name_signals=data), posting, judgements, engine_signals, score_fn=fake_score)
+    assert "전혀 없는" not in r.value[0].meaning
+    assert any(v.rule == "V1" for v in r.violations)

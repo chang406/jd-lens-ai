@@ -25,7 +25,7 @@
     V1: "공고 근거 없음", V2: "외부 근거 불일치", V3: "날짜 문제", V4: "공통 문장만으로 된 신호",
     V5: "내 자료 근거 없음", V6: "원문에 없는 내용", V7: "제안 연결·완료 기준 문제"
   };
-  var QUOTES_SHOWN = 2;
+  var QUOTES_SHOWN = 4;  // "근거 보기"를 펼친 뒤 한 번에 보이는 근거 수
 
   // 체험용 합성 공고·이력서 (실제 회사·인물과 관계없음)
   var SAMPLE_POSTING = [
@@ -506,6 +506,16 @@
     return (report.signals || []).filter(function (s) { return s.signal_id === sid; })[0] || null;
   }
 
+  /** 신호 카드 맨 위 두 줄: 무슨 뜻인지, 무엇을 하면 되는지 (DECISION A23). */
+  function guideLines(sig) {
+    if (!sig || !(sig.meaning || sig.action)) return null;
+    return el("dl", { className: "sig-guide" },
+      sig.meaning ? el("dt", null, "의미") : null,
+      sig.meaning ? el("dd", null, sig.meaning) : null,
+      sig.action ? el("dt", { className: "dt-action" }, "할 일") : null,
+      sig.action ? el("dd", { className: "dd-action" }, sig.action) : null);
+  }
+
   /** 신호 타일: 누르면 코드로 원문과 맞춰 본 근거 문장이 펼쳐진다. */
   function signalTile(report, pt) {
     var sig = signalById(report, pt.signal_id);
@@ -515,10 +525,12 @@
       var t = sentText(report, sid);
       if (t === null) return;
       quotes.appendChild(el("li", null,
-        el("span", { className: "verified" }, "✓ 원문 일치"), " ",
+        el("span", { className: "verified" }, "원문 일치"), " ",
         el("span", { className: "section-tag" }, sectionOf(sid)), " ", t));
     });
     var body = el("div", { className: "tile-body", hidden: true },
+      sig && sig.action ? el("p", { className: "tile-action" }, el("strong", null, "할 일 "), sig.action) : null,
+      pt.reason ? el("p", { className: "tile-reason muted" }, pt.reason) : null,
       quotes,
       sig ? el("button", { type: "button", className: "link-btn", onclick: function () {
         highlightSentences(sig.sent_ids, "신호: " + sig.name, { text: "← 한눈에 보기로 돌아가기", node: $("brief-card"), focus: head });
@@ -535,7 +547,7 @@
         el("i", null), el("i", null), el("i", null)),
       el("span", { className: "tile-name" }, pt.name),
       pt.verdict ? el("span", { className: "tag" }, "내 자료: " + (VERDICT[pt.verdict] || pt.verdict)) : null,
-      el("span", { className: "tile-why" }, pt.reason || ""));
+      el("span", { className: "tile-why" }, (sig && sig.meaning) || pt.reason || ""));
     return el("li", { className: "sig-tile tile-" + lv }, head, body);
   }
 
@@ -627,10 +639,12 @@
     (b.points || []).forEach(function (pt) {
       var sig = signalById(report, pt.signal_id);
       var q = sig ? sentText(report, sig.sent_ids[0]) : null;
+      if (q && q.length > 90) q = q.slice(0, 89) + "…";
       sigs.appendChild(el("div", { className: "op-sig" },
         el("strong", null, (pt.level === "strong" ? "■■■ " : "■■□ ") + pt.name),
-        el("p", null, pt.reason || ""),
-        q ? el("blockquote", null, "✓ " + q) : null));
+        sig && sig.meaning ? el("p", null, el("b", null, "의미 "), sig.meaning) : el("p", null, pt.reason || ""),
+        sig && sig.action ? el("p", { className: "op-do" }, el("b", null, "할 일 "), sig.action) : null,
+        q ? el("blockquote", null, "근거: " + q) : null));
     });
     var common = el("div", { className: "op-col op-common" }, el("h2", null, "같은 직무 공고에 흔한 것"),
       el("p", null, commonItems(report).slice(0, 12).join(" · ") || "거의 없음"));
@@ -701,15 +715,17 @@
       },
         el("div", { className: "signal-head" },
           el("span", { className: "badge level " + (s.level === "strong" ? "level-strong" : "level-medium") }, LEVEL[s.level] || "보통"),
-          el("h4", null, s.name),
-          s.named_by === "ai" ? el("span", { className: "badge badge-soft" }, "AI 이름") : null),
-        quotes,
-        more,
-        el("button", {
-          type: "button", className: "btn btn-small map-btn",
-          "aria-pressed": "false",
-          onclick: function (ev) { toggleHighlight(s, ev.currentTarget); }
-        }, "공고 원문에서 위치 보기"));
+          el("h4", null, s.name)),
+        guideLines(s),
+        el("details", { className: "evidence-fold" },
+          el("summary", null, "근거 보기 (" + quotes.childNodes.length + "문장)"),
+          quotes,
+          more,
+          el("button", {
+            type: "button", className: "btn btn-small map-btn",
+            "aria-pressed": "false",
+            onclick: function (ev) { toggleHighlight(s, ev.currentTarget); }
+          }, "공고 원문에서 위치 보기")));
       box.appendChild(card);
     });
   }
@@ -820,11 +836,31 @@
     });
   }
 
+  /** 내 자료를 어디서 얼마나 읽었는지: "읽음 · n자 · 제목" / "읽지 못함 · 이유" (DECISION A24). */
+  function renderMaterialSources(report) {
+    var ul = $("material-sources");
+    clear(ul);
+    var KIND = { text: "붙여넣은 글", file: "파일", url: "링크" };
+    (report.material_sources || []).forEach(function (s) {
+      var ok = s.status === "read";
+      var label = s.kind === "text" ? KIND.text : (KIND[s.kind] || "") + " " + s.name;
+      var parts = ok
+        ? ["읽음", Number(s.chars || 0).toLocaleString("ko-KR") + "자"].concat(s.title ? [s.title] : [])
+        : ["읽지 못함", s.reason || ""];
+      ul.appendChild(el("li", { className: ok ? "src-ok" : "src-fail" },
+        el("span", { className: "src-state" }, ok ? "✓" : "✕"), " ",
+        el("span", { className: "src-name" }, label), " ",
+        el("span", { className: "muted" }, parts.filter(Boolean).join(" · "))));
+    });
+    show(ul, (report.material_sources || []).length > 0);
+  }
+
   function renderMaterials(report) {
     var card = $("materials-card");
     show(card, !!report.materials);
     if (!report.materials) return;
     setCount("materials-count", (report.diagnoses || []).length ? coverageText(report.coverage) : "");
+    renderMaterialSources(report);
 
     // 신호별 근거
     var diags = report.diagnoses || [];

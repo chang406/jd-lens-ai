@@ -24,6 +24,7 @@ from jdlens.engine.classify import classify, looks_like_posting
 from jdlens.engine.diagnose import coverage as engine_coverage
 from jdlens.engine.diagnose import diagnose as engine_diagnose
 from jdlens.engine.gates import find_gates
+from jdlens.engine.guide import fill_guides
 from jdlens.engine.materials import load_materials
 from jdlens.engine.propose import propose as engine_propose
 from jdlens.engine.requirements import check_requirements
@@ -62,7 +63,9 @@ COMMON_ONLY_NOTICE = "이 공고는 기준선과 다른 고유 신호가 적어,
 NOT_POSTING_NOTICE = "채용공고가 아닌 것 같아요. 공고의 주요 업무·자격 요건이 들어 있는지 확인해 주세요."
 REVERIFY_NOTICE = "내려받기 전에 리포트를 다시 검사해 {n}건을 뺐습니다."
 
-_TITLE_COMPANY_RE = re.compile(r"^\s*[\[【(<「]\s*([^\]】)>」]{1,40}?)\s*[\]】)>」]")
+_TITLE_COMPANY_RE = re.compile(
+    r"^\s*(?:\[\s*([^\]]{1,40}?)\s*\]|【\s*([^】]{1,40}?)\s*】|「\s*([^」]{1,40}?)\s*」|<\s*([^>]{1,40}?)\s*>|\(\s*([^)]{1,40}?)\s*\))"
+)
 
 
 # ---------------------------------------------------------------- 보조
@@ -74,9 +77,51 @@ def infer_company(posting: Posting, options: AnalyzeOptions) -> str | None:
         return options.company.strip()
     if posting.title:
         m = _TITLE_COMPANY_RE.match(posting.title)
-        if m and m.group(1).strip():
+        name = next((g for g in (m.groups() if m else ()) if g and g.strip()), None)
+        if name:
+            return name.strip()
+    return _company_from_text(posting)
+
+
+_COMPANY_LABEL_RE = re.compile(r"^\s*(?:회사\s*명|회사\s*이름|기업\s*명|회사)\s*[:：]\s*(.{1,40}?)\s*$")
+_CORP_RE = re.compile(r"(?:\(주\)|㈜|주식회사)\s*([가-힣A-Za-z0-9&.]{2,20})|([가-힣A-Za-z0-9&.]{2,20})\s*(?:\(주\)|㈜|주식회사)")
+_SUBJECT_RE = re.compile(r"(?<![가-힣A-Za-z0-9])([가-힣]{2,10}|[A-Z][A-Za-z0-9&.]{1,19})(?:는|은|의|에서는|에서|가|이)(?=\s)")
+_NOT_COMPANY = {
+    "우리", "저희", "당사", "회사", "우리팀", "팀", "고객", "사용자", "지원자", "개발자", "엔지니어", "포지션", "이번", "이곳",
+    "여러분", "본인", "서비스", "제품", "플랫폼", "모든", "다양한", "이런", "그런", "해당", "업무", "직무", "합류", "이분",
+    "데이터", "시스템", "문제", "기술", "개발", "경험", "역량", "사람", "동료", "구성원", "조직", "채용", "전형", "과정",
+    "결과", "코드", "모델", "연구", "프로젝트", "인프라", "운영", "기획", "디자인", "비즈니스", "마케팅", "영업", "이들",
+    "The", "We", "Our", "This", "You",
+}
+
+
+def _company_from_text(posting: Posting) -> str | None:
+    """공고 본문에서 회사 이름을 찾는다: '회사명:' 줄 → (주)/주식회사 표기 → 소개 문단에서 주어로 2번 이상 나온 이름."""
+    sents = posting.sentences
+    for s in sents:
+        m = _COMPANY_LABEL_RE.match(s.text)
+        if m:
             return m.group(1).strip()
-    return None
+    for s in sents:
+        m = _CORP_RE.search(s.text)
+        if m:
+            name = re.sub(r"(?:에서는|에서|는|은|의|가|이|와|과|를|을)$", "", (m.group(1) or m.group(2)).strip())
+            if len(name) >= 2:
+                return name
+    counts: dict[str, int] = {}
+    first: dict[str, int] = {}
+    for i, s in enumerate(sents):
+        weight = 2 if s.section == "intro" else 1
+        for m in _SUBJECT_RE.finditer(s.text):
+            name = m.group(1)
+            if name in _NOT_COMPANY or len(name) < 2:
+                continue
+            counts[name] = counts.get(name, 0) + weight
+            first.setdefault(name, i)
+    if not counts:
+        return None
+    best = max(counts, key=lambda n: (counts[n], -first[n]))
+    return best if counts[best] >= 3 else None
 
 
 class _RecordingWeb:
@@ -181,6 +226,7 @@ def analyze(
             ),
             signals,
         )
+    signals = fill_guides(signals, posting)
 
     # F4 내 자료
     materials: Materials | None = None
@@ -339,7 +385,7 @@ def reverify(report: Report, *, baseline: Baseline | None = None) -> Report:
         if level is not None:
             sg.level = level  # type: ignore[assignment]
         kept.append(sg)
-    r.signals = kept
+    r.signals = fill_guides(kept, r.posting)
     ctx = VerifyContext(
         posting=r.posting,
         judgements=r.judgements,

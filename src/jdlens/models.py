@@ -81,6 +81,8 @@ class Signal(BaseModel):
     level: SignalLevel
     breakdown: dict[str, int] = Field(default_factory=dict, description="조건별 점수 (PRD §5.1)")
     named_by: Literal["engine", "ai"] = "engine"
+    meaning: str = Field(default="", max_length=200, description="이 신호가 뜻하는 것 (한 문장)")
+    action: str = Field(default="", max_length=200, description="지원자가 할 일 (한 문장)")
 
 
 # ---------------- F4 내 자료 ----------------
@@ -233,6 +235,16 @@ class Brief(BaseModel):
     next_target: str = Field(description="자세히 볼 카드 id (예: proposals-card)")
 
 
+class MaterialSource(BaseModel):
+    """내 자료를 어디서 얼마나 읽었는지 (DECISION A24). 링크를 못 읽으면 그대로 알린다."""
+    kind: Literal["text", "file", "url"]
+    name: str = Field(max_length=300)
+    status: Literal["read", "failed"]
+    chars: int = 0
+    title: str | None = Field(default=None, max_length=200)
+    reason: str | None = Field(default=None, max_length=200)
+
+
 class Report(BaseModel):
     mode: Mode
     generated_at: datetime
@@ -256,3 +268,4 @@ class Report(BaseModel):
     usage: Usage = Field(default_factory=Usage)
     options: AnalyzeOptions = Field(default_factory=AnalyzeOptions)
     brief: Brief | None = Field(default=None, description="첫 화면 요약. 검증을 마친 결과로만 만든다")
+    material_sources: list[MaterialSource] = Field(default_factory=list, description="내 자료 읽기 상태")

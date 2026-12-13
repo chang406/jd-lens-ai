@@ -69,3 +69,11 @@ def test_research_record_gate_and_or_alternatives():
     g = next(g for g in gates if g.label.startswith("논문·특허 실적"))
     assert g.sent_ids == ["required-1", "required-2"] and "둘 중 하나" in g.label
     assert all(not sid.startswith("preferred") for gt in gates for sid in gt.sent_ids)
+
+
+def test_company_from_embedded_data_goes_into_title():
+    data = json.loads(json.dumps(NEXT_DATA))
+    data["props"]["pageProps"]["initialData"]["company"] = {"name": "가상회사", "id": 1}
+    page = PAGE.replace(json.dumps(NEXT_DATA, ensure_ascii=False), json.dumps(data, ensure_ascii=False))
+    _, title, _ = html_to_text(page)
+    assert title == "[가상회사] 평가 연구 엔지니어"

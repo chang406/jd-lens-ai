@@ -602,7 +602,7 @@ def test_dashboard_template_and_onepager():
     css = (STATIC / "style.css").read_text(encoding="utf-8")
     for id_ in ("dash-badges", "dash-common", "brief-points", "dash-bar", "dash-trust", "pdf-btn", "onepager"):
         assert f'id="{id_}"' in html, id_
-    assert "✓ 원문 일치" in js and "window.print()" in js
+    assert "원문 일치" in js and "window.print()" in js and "op-do" in js
     assert "/api/" not in js.split("function buildOnepager")[1].split("function onPdf")[0]  # 한 장 요약은 서버·AI 호출 없음
     assert "@media print" in css and "body.print-onepager" in css
 
@@ -615,3 +615,73 @@ def test_evidence_groups_and_original_folded():
     assert html.index('id="evidence-groups"') < html.index('id="sentence-map"')
     assert re.search(r'<details[^>]*id="original-fold"[^>]*\bopen\b', html) is None
     assert "HEADING_LIKE.test(t)" in js  # 소제목 줄은 근거 묶음에 넣지 않는다
+
+
+def test_signal_cards_lead_with_meaning_and_fold_evidence() -> None:
+    js = (Path(web_app.__file__).parent / "static" / "app.js").read_text(encoding="utf-8")
+    assert "AI 이름" not in js
+    assert "guideLines(s)" in js and "evidence-fold" in js and "근거 보기 (" in js
+
+
+
+# ------------------------------------------------------------------ 내 자료 링크 읽기 (A24)
+
+PORTFOLIO_BODY = "\n".join([
+    "사내 배치 서버 장애가 반복되어 Python 스크립트로 재시작을 자동화했습니다.",
+    "Docker로 학습 환경을 묶어 팀원 5명이 같은 환경을 쓰도록 했습니다.",
+    "장애 대응 기록을 위키에 정리하고 신규 입사자 온보딩 문서로 이어 썼습니다.",
+    "모니터링 대시보드를 만들어 GPU 사용률 알림을 붙였습니다.",
+    "쿠버네티스 위에서 학습 작업 대기열을 운영하며 작업 실패 원인을 주간 회고로 공유했습니다.",
+    "사내 실험 플랫폼의 설치 스크립트를 폐쇄망에서도 돌도록 고쳐 설치 시간을 줄였습니다.",
+])
+
+
+def _fetch_portfolio(url: str) -> FetchResult:
+    now = datetime.now(timezone.utc)
+    if "portfolio" in url:
+        return FetchResult(url=url, final_url=url, fetched_at=now, title="내 포트폴리오", text=PORTFOLIO_BODY)
+    if "short" in url:
+        return FetchResult(url=url, final_url=url, fetched_at=now, title="Notion", text="Loading…")
+    if "down" in url:
+        return FetchResult(url=url, fetched_at=now, error="연결 실패")
+    return _fetch_ok(url)
+
+
+def test_material_url_is_read_and_reported() -> None:
+    c = _client(fetcher=_fetch_portfolio)
+    r = _analyze(c, text=TEXT_A, materials="https://me.example/portfolio").json()
+    rep = r.get("report", r)
+    src = rep["material_sources"]
+    assert [(s["kind"], s["status"]) for s in src] == [("url", "read")]
+    assert src[0]["title"] == "내 포트폴리오" and src[0]["chars"] == len(PORTFOLIO_BODY)
+    texts = [ln["text"] for ln in rep["materials"]["lines"]]
+    assert any("Docker로 학습 환경" in t for t in texts)
+    assert not any("me.example/portfolio" in t for t in texts)
+
+
+@pytest.mark.parametrize("url,why", [("https://me.example/short", "읽을 글이 거의 없어요"),
+                                     ("https://me.example/down", "페이지를 열지 못했어요")])
+def test_material_url_failure_is_not_silent(url: str, why: str) -> None:
+    c = _client(fetcher=_fetch_portfolio)
+    body = _analyze(c, text=TEXT_A, materials=url).json()
+    rep = body.get("report", body)
+    src = rep["material_sources"]
+    assert src[0]["status"] == "failed" and why in src[0]["reason"]
+    assert any("포트폴리오 링크를 읽지 못했어요" in n for n in rep["notices"])
+    assert rep["materials"] is None  # 링크 문자열을 자료로 착각해 진단하지 않는다
+
+
+def test_material_text_and_url_mixed() -> None:
+    c = _client(fetcher=_fetch_portfolio)
+    body = _analyze(c, text=TEXT_A, materials="저는 ML 엔지니어입니다.\nhttps://me.example/down").json()
+    rep = body.get("report", body)
+    kinds = [(s["kind"], s["status"]) for s in rep["material_sources"]]
+    assert kinds == [("text", "read"), ("url", "failed")]
+    assert rep["materials"] is not None
+
+
+def test_material_sources_ui_present() -> None:
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert 'id="material-sources"' in html and "한 줄에 하나씩" in html
+    assert "renderMaterialSources(report)" in js and "읽지 못함" in js

@@ -29,7 +29,7 @@ RULE_LABELS = {
 SECTION_INTROS = {
     "brief": "흔한 요건은 걸러 내고 이 공고만의 신호를 원문 근거와 함께 모았어요. 신호를 누르면 근거 문장이 펼쳐져요.",
     "gates": "지원 자격을 가르는 조건이니, 원문 문장이 내 상황과 맞는지만 확인하세요.",
-    "signals": "다른 공고에는 흔치 않은 이 공고만의 요구와 그 근거 문장이니, 어떤 경험을 앞세울지 고를 때 참고하세요.",
+    "signals": "이 공고가 특히 강조하는 요구예요. 카드마다 무슨 뜻인지와 할 일을 먼저 보고, 근거 문장은 필요할 때 펼쳐 보세요.",
     "materials": "내 자료에 신호마다 관련 문장이 보이는지 본 결과로, '없음'은 실력이 아니라 자료에 안 적혀 있다는 뜻이니 보강할 곳으로 읽으세요.",
     "requirements": "자격 요건의 흔한 항목이 내 자료에 언급되는지만 본 것이니, 안 보이는 항목은 자료에 한 줄 더할지 판단하세요.",
     "proposals": "신호를 직접 보여 줄 프로젝트 2개로, 최소 버전부터 만들고 시간이 되면 확장하세요.",
@@ -166,6 +166,14 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
         w("")
     for s in report.signals:
         w(f"### {_esc(s.signal_id)}. {_esc(s.name)} — {LEVEL_LABELS.get(s.level, s.level)}")
+        w("")
+        if s.meaning:
+            w(f"- **의미**: {_esc(s.meaning)}")
+        if s.action:
+            w(f"- **할 일**: {_esc(s.action)}")
+        if s.meaning or s.action:
+            w("")
+        w("근거 문장:")
         w("")
         for sid in s.sent_ids:
             q = _quote_sent(report, sid)
