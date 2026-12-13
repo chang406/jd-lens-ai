@@ -1,62 +1,31 @@
-from datetime import date, datetime
-from pathlib import Path
+"""테스트 하네스 안전장치 (PRD §8, docs/PIPELINE.md §4).
+
+1. API 키를 환경에서 지운다 → 실수로 실제 API를 부를 수 없다.
+2. 외부 네트워크 소켓 연결을 막는다 → 비용·수집 0. (127.0.0.1/::1 과 유닉스 소켓만 허용)
+`-m e2e` 테스트만 예외다. e2e는 사용자 승인 후에만 돈다.
+"""
+from __future__ import annotations
+
+import socket
 
 import pytest
 
-from jdlens.models import MaterialLine, PageContent, Posting, Signal, VerifyContext
-from jdlens.tools.baseline import compare_with_baseline, load_baseline
-from jdlens.tools.posting import build_posting
-
-FIXTURES = Path(__file__).parent / "fixtures"
-NOW = datetime(2026, 12, 13, 10, 0)
-TODAY = date(2026, 12, 13)
-NEWS_URL = "https://news.example.com/hanbit-series-b"
+_real_connect = socket.socket.connect
 
 
-def read_fixture(name: str) -> str:
-    return (FIXTURES / name).read_text(encoding="utf-8")
+def _guarded_connect(self, address):  # type: ignore[no-untyped-def]
+    host = address[0] if isinstance(address, tuple) else address
+    if isinstance(host, str) and (host in ("127.0.0.1", "::1", "localhost") or host.startswith("/")):
+        return _real_connect(self, address)
+    raise RuntimeError(f"테스트 중 외부 네트워크 연결 차단: {address!r}")
 
 
-@pytest.fixture
-def baseline():
-    return load_baseline()
-
-
-@pytest.fixture
-def posting() -> Posting:
-    return build_posting(read_fixture("posting_synthetic_a.txt"), None, NOW)
-
-
-@pytest.fixture
-def ctx(posting, baseline) -> VerifyContext:
-    matches = compare_with_baseline(posting.sentences, baseline)
-    page = PageContent(
-        url=NEWS_URL,
-        text="한빛AI는 시리즈 B 투자를 유치하고 추론 플랫폼 인력을 두 배로 늘린다고 밝혔다.",
-        published_at=date(2026, 10, 1),
-        fetched_at=NOW,
-    )
-    materials = [
-        MaterialLine(line_id=1, text="사내 GPU 서버 4대 운영, 배포 스크립트 작성"),
-        MaterialLine(line_id=2, text="장애 발생 시 수동으로 재시작하던 작업을 Python으로 자동화"),
-    ]
-    return VerifyContext(
-        posting_text=posting.text,
-        pages={NEWS_URL: page},
-        materials=materials,
-        common_sent_ids={m.sent_id for m in matches if m.common},
-        prep_weeks=2,
-        today=TODAY,
-    )
-
-
-@pytest.fixture
-def strong_signal() -> Signal:
-    return Signal(
-        signal_id="S1",
-        name="해결→자동화→표준화→제품 개선",
-        sent_ids=["duties-2", "preferred-1"],
-        quote="자동화 스크립트로 만들어 표준화한 뒤 제품 개선으로 연결",
-        score=9,
-        level="strong",
-    )
+@pytest.fixture(autouse=True)
+def _offline_guard(request, monkeypatch):
+    if request.node.get_closest_marker("e2e"):
+        yield
+        return
+    for key in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(socket.socket, "connect", _guarded_connect)
+    yield

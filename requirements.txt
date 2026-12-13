@@ -1,9 +1,8 @@
-anthropic>=2.20  # output_config·cache_control 인자 (D29)
+fastapi>=0.110
+uvicorn[standard]>=0.29
 pydantic>=2.6
-streamlit>=1.36
 httpx>=0.27
 beautifulsoup4>=4.12
 pyyaml>=6.0
-python-dotenv>=1.0
-pytest>=8.0
-pypdf>=4.0
+python-multipart>=0.0.9
+anthropic>=0.40   # AI 모드에서만 import (키 없으면 쓰지 않음)
