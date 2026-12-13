@@ -1,4 +1,4 @@
-# CLAUDE.md — AI 개발 지침 (JD-Lens v2)
+# CLAUDE.md — AI 개발 지침 (JD-Lens)
 
 이 저장소에서 일하는 AI 에이전트(Claude Code와 그 서브에이전트)와 사람이 지킬 규칙이다.
 요구사항은 `PRD.md`, 결정은 `DECISION.md`, 개발 파이프라인(역할·권한·비용)은 `docs/PIPELINE.md`가 기준이다.
@@ -46,7 +46,7 @@ src/jdlens/
 - 화면 JS는 `innerHTML`을 쓰지 않는다(테스트가 막는다). 링크는 `http(s)`만.
 
 ## 7. 화면 문구
-- 한국어, 쉬운 존댓말. "정보 / 공통 / 이 공고만의 신호 / 증명됨·일부·없음 / 가설".
+- 한국어, 쉬운 존댓말. "정보 / 공통 / 이 공고만의 신호 / 근거 있음·일부·없음 / 지원 전에 확인하세요(걸림 조건) / 가설".
 - "회사 공식 입장이 아니며, 기준일 기준의 공개 자료 분석입니다" 안내를 둔다.
 
 ## 8. 서브에이전트에게 일을 맡길 때
@@ -59,7 +59,8 @@ src/jdlens/
 pip install -r requirements-dev.txt
 make run                     # 로컬 서버 (127.0.0.1:8000)
 make test                    # pytest (키·네트워크 없이)
-make eval                    # 골든 평가 (v2·v1 비교)
+make eval                    # 골든 평가
+make eval-compare            # 초기 프로토타입(v1-archive)과 비교
 pytest -m e2e                # 실제 API — 사용자 승인 후
 docker build -t jd-lens . && docker run --rm -p 8000:8000 jd-lens
 ```

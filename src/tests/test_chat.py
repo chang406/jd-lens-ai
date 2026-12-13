@@ -40,7 +40,9 @@ def test_not_found(ctx):
     p, js = ctx
     a = answer("연봉이 얼마인가요?", p, js)
     assert not a.found and a.sent_ids == []
-    assert a.answer.startswith("공고에서 관련 내용을 찾지 못했어요")
+    assert a.answer.startswith("공고에서 연봉·급여 정보를 찾지 못했어요")
+    a = answer("Rust를 쓰나요?", p, js)
+    assert not a.found and a.answer.startswith("공고에서 관련 내용을 찾지 못했어요")
 
 
 def test_intent_sections(ctx):
@@ -70,3 +72,82 @@ def test_k_and_determinism(ctx):
     assert len(r1) <= 2 and r1 == retrieve("자동화 스크립트로 장애를 표준화하나요?", p, js, k=2)
     assert answer("우대 사항", p, js) == answer("우대 사항", p, js)
     assert retrieve("우대", p, None)  # judgements 없이도 동작
+
+
+# ---------------- 검토 반영: 결론부터, 근무 조건은 물은 속성으로, 관련 없는 문장은 내지 않는다 ----------------
+
+CHAT_POSTING = """\
+주요업무
+- 학습 클러스터 운영과 배포 자동화
+자격요건
+- Docker 등 컨테이너 사용 경험
+- Python 개발 경험
+우대사항
+- Kubernetes 운영 경험
+- Terraform 사용 경험
+기타
+- 계약직 인턴 6개월 (정규직 전환 검토)
+- 근무지: 서울 강남
+"""
+
+
+@pytest.fixture(scope="module")
+def ctx_c():
+    bl = load_baseline()
+    p = parse_posting(CHAT_POSTING)
+    return p, classify(p, bl)
+
+
+def _sec(p, sid):
+    return next(s.section for s in p.sentences if s.sent_id == sid)
+
+
+def test_preferred_only_conclusion_and_synonym(ctx_c):
+    p, js = ctx_c
+    a = answer("쿠버네티스 필수야?", p, js)  # 한글로 물어도 Kubernetes 문장을 찾는다
+    assert a.found and a.answer.startswith("우대 사항이에요. 필수 요건은 아니에요.")
+    assert _sec(p, a.sent_ids[0]) == "preferred"
+    assert "Kubernetes 운영 경험" not in a.answer  # 문장 본문은 붙이지 않는다
+
+
+def test_required_conclusion(ctx_c):
+    p, js = ctx_c
+    a = answer("도커 경험이 꼭 있어야 하나요?", p, js)
+    assert a.found and a.answer.startswith("필수 요건이에요.")
+    assert _sec(p, a.sent_ids[0]) == "required"
+
+
+def test_employment_attribute_period(ctx_c):
+    p, js = ctx_c
+    a = answer("인턴 기간은 얼마나 돼요?", p, js)
+    assert a.found and a.sent_ids and all(_sec(p, i) == "etc" for i in a.sent_ids)
+    assert "6개월" in p.text_of(a.sent_ids[0])
+    a = answer("정규직 전환 되나요?", p, js)
+    assert a.found and "전환" in p.text_of(a.sent_ids[0])
+    a = answer("근무지는 어디예요?", p, js)
+    assert a.found and "서울" in p.text_of(a.sent_ids[0])
+
+
+def test_employment_attribute_missing_is_not_found(ctx_c):
+    p, js = ctx_c
+    for q, label in (("원격 근무 가능해요?", "원격·재택 근무"), ("연봉은 얼마예요?", "연봉·급여")):
+        a = answer(q, p, js)
+        assert not a.found and a.sent_ids == []
+        assert a.answer.startswith(f"공고에서 {label} 정보를 찾지 못했어요")
+    assert retrieve("원격 근무 가능해요?", p, js) == []
+
+
+def test_unrelated_sentences_are_not_found(ctx_c):
+    p, js = ctx_c
+    a = answer("Rust로 개발하나요?", p, js)
+    assert not a.found and a.sent_ids == []
+    # 의도 낱말(자격)이 있어도 용어가 없는 문장을 근거로 내지 않는다
+    a = answer("Scala가 필수인가요?", p, js)
+    assert not a.found
+
+
+def test_employment_word_in_unrelated_sentence_is_not_period(ctx_c):
+    from jdlens.models import Posting, Sentence
+
+    p = Posting(sentences=[Sentence(sent_id="intro-1", section="intro", text="데이터를 제품 자산으로 전환합니다")])
+    assert not answer("정규직 전환 돼요?", p, None).found

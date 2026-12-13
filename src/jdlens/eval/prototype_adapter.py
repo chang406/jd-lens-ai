@@ -1,7 +1,7 @@
-"""v1(main) 구현용 classify_fn. 두 패키지 모두 이름이 jdlens라서 서브프로세스로 돌린다.
+"""초기 프로토타입(git 태그 v1-archive) 구현용 classify_fn. 두 패키지 모두 이름이 jdlens라서 서브프로세스로 돌린다.
 
-v1에는 'info' 클래스가 없다: 공통(common)이 아니면 전부 unique로 본다.
-variant="skip_etc": v1이 etc 섹션(근무조건·혜택 등)으로 나눈 문장은 skip으로 본다.
+초기 프로토타입에는 'info' 클래스가 없다: 공통(common)이 아니면 전부 unique로 본다.
+variant="skip_etc": 초기 프로토타입이 etc 섹션(근무조건·혜택 등)으로 나눈 문장은 skip으로 본다.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 from jdlens.eval.golden import ClassifyFn
 
-DEFAULT_MAIN_DIR = Path("/work/main")
+DEFAULT_MAIN_DIR = Path("/work/prototype")  # git worktree add /work/prototype v1-archive
 
 _SCRIPT = r"""
 import sys, json
@@ -27,10 +27,10 @@ print(json.dumps([[s.text, s.section, bool(matches.get(s.sent_id))] for s in sen
 """
 
 
-def main_classify_fn(main_dir: Path | str = DEFAULT_MAIN_DIR, variant: str = "plain") -> ClassifyFn:
+def prototype_classify_fn(main_dir: Path | str = DEFAULT_MAIN_DIR, variant: str = "plain") -> ClassifyFn:
     src = Path(main_dir) / "src"
     if not src.is_dir():
-        raise FileNotFoundError(f"v1 src not found: {src}")
+        raise FileNotFoundError(f"prototype src not found: {src}")
     if variant not in ("plain", "skip_etc"):
         raise ValueError("variant must be 'plain' or 'skip_etc'")
 
@@ -41,7 +41,7 @@ def main_classify_fn(main_dir: Path | str = DEFAULT_MAIN_DIR, variant: str = "pl
             input=raw, capture_output=True, text=True, encoding="utf-8", timeout=120,
         )
         if proc.returncode != 0:
-            raise RuntimeError(f"v1 subprocess failed: {proc.stderr[-500:]}")
+            raise RuntimeError(f"prototype subprocess failed: {proc.stderr[-500:]}")
         out = []
         for text, section, common in json.loads(proc.stdout):
             if variant == "skip_etc" and section == "etc":

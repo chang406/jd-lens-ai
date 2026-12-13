@@ -12,9 +12,11 @@ import logging
 import os
 import re
 import time
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
@@ -32,7 +34,7 @@ from jdlens.intake.posting import MAX_SENTENCE_CHARS, parse_posting
 from jdlens.models import AnalyzeOptions, Posting, Report
 from jdlens.web.ratelimit import SlidingWindowLimiter, client_key
 
-VERSION = "2.0.0"
+VERSION = "1.0.0"
 STATIC_DIR = Path(__file__).parent / "static"
 
 MAX_JSON_BYTES = 2 * 1024 * 1024
@@ -45,6 +47,9 @@ MAX_URL_CHARS = 2048
 # (실제 공고는 보통 100문장 이하). 50,000자 안에 짧은 줄 수천 개를 넣는 요청이 워커를 오래 잡지 못하게 한다.
 MAX_SENTENCES = 300
 TEXT_EXTS = {".txt", ".md"}
+# 대화는 분석보다 가볍고 여러 번 묻는 것이 보통이다: 분석과 따로 세고, 한도를 3배로 둔다.
+CHAT_RATE_MULTIPLIER = 3
+MD_SLUG_MAX = 40
 
 log = logging.getLogger("jdlens.web")
 
@@ -53,7 +58,7 @@ Fetcher = Callable[[str], FetchResult]
 
 MSG = {
     "server": "일시적인 오류로 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
-    "rate": "요청이 너무 많습니다. 1분쯤 뒤에 다시 시도해 주세요.",
+    "rate": "요청이 너무 많습니다. {secs}초 뒤에 다시 시도해 주세요.",
     "too_big": "요청이 너무 큽니다.",
     "one_of": "공고 URL과 공고 텍스트 중 하나만 넣어 주세요.",
     "empty": "공고 내용이 비어 있습니다.",
@@ -202,6 +207,39 @@ def _safe_name(name: str | None) -> str:
     return re.sub(r"[\x00-\x1f]", "", base)[:80]
 
 
+def _slug(value: str, *, ascii_only: bool) -> str:
+    """파일 이름용 조각. ascii_only면 영문·숫자만 남긴다 (한글 제목이면 빈 문자열이 될 수 있다)."""
+    v = unicodedata.normalize("NFKC", value).lower()
+    if ascii_only:
+        v = unicodedata.normalize("NFKD", v).encode("ascii", "ignore").decode("ascii")
+        v = re.sub(r"[^a-z0-9]+", "-", v)
+    else:
+        v = re.sub(r"[^\w]+", "-", v)
+    v = v.strip("-_")[:MD_SLUG_MAX].strip("-_")
+    return v if sum(ch.isalnum() for ch in v) >= 2 else ""
+
+
+def md_filenames(report: Report) -> tuple[str, str]:
+    """Markdown 내려받기 이름: (ASCII 이름, UTF-8 이름). jd-lens-<제목 조각>-<YYYYMMDD>.md.
+
+    제목이 없으면 공고 첫 문장을 쓴다. 영문·숫자가 없으면 ASCII 이름은 jd-lens-report-<날짜>.md.
+    """
+    source = (report.posting.title or "").strip()
+    if not source and report.posting.sentences:
+        source = report.posting.sentences[0].text
+    source = source[:200]
+    day = report.generated_at.strftime("%Y%m%d")
+    a = _slug(source, ascii_only=True)
+    u = _slug(source, ascii_only=False)
+    ascii_name = f"jd-lens-{a}-{day}.md" if a else f"jd-lens-report-{day}.md"
+    utf8_name = f"jd-lens-{u}-{day}.md" if u else ascii_name
+    return ascii_name, utf8_name
+
+
+def _content_disposition(ascii_name: str, utf8_name: str) -> str:
+    return f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(utf8_name, safe="")}'
+
+
 def _clean(s: str | None) -> str | None:
     if s is None:
         return None
@@ -225,10 +263,12 @@ def create_app(
     make: ProviderFactory = provider_factory
     trust_proxy = os.environ.get("JDLENS_TRUST_PROXY", "").strip().lower() in {"1", "true", "yes", "on"}
     limiter = SlidingWindowLimiter(settings.rate_limit_per_min, 60.0)
+    chat_limiter = SlidingWindowLimiter(settings.rate_limit_per_min * CHAT_RATE_MULTIPLIER, 60.0)
 
     app = FastAPI(title="JD-Lens", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.limiter = limiter
+    app.state.chat_limiter = chat_limiter
 
     # ---------------- 미들웨어 (마지막에 추가한 것이 가장 바깥)
 
@@ -236,15 +276,17 @@ def create_app(
     async def guard(request: Request, call_next):  # type: ignore[no-untyped-def]
         path = request.url.path
         if path.startswith("/api/"):
-            ok, retry = limiter.hit(client_key(
+            bucket = chat_limiter if path == "/api/chat" else limiter
+            ok, retry = bucket.hit(client_key(
                 request.client.host if request.client else None,
                 request.headers.get("x-forwarded-for"),
                 trust_proxy,
             ))
             if not ok:
+                secs = max(1, int(retry + 0.999))
                 return JSONResponse(
-                    {"error": MSG["rate"]}, status_code=429,
-                    headers={"Retry-After": str(max(1, int(retry + 0.999)))},
+                    {"error": MSG["rate"].format(secs=secs), "retry_after": secs}, status_code=429,
+                    headers={"Retry-After": str(secs)},
                 )
             if request.method == "POST":
                 cap = MAX_UPLOAD_BYTES if path == "/api/analyze/upload" else MAX_JSON_BYTES
@@ -471,10 +513,11 @@ def create_app(
 
         # 클라이언트가 보낸 리포트는 믿지 않는다: V1·V3~V7을 다시 검사한 뒤 그린다 (V2는 페이지가 없어 생략)
         md = _guarded(lambda: to_markdown(reverify(req.report)))
+        ascii_name, utf8_name = md_filenames(req.report)
         return Response(
             md.encode("utf-8"),
             media_type="text/markdown; charset=utf-8",
-            headers={"Content-Disposition": 'attachment; filename="jd-lens-report.md"'},
+            headers={"Content-Disposition": _content_disposition(ascii_name, utf8_name)},
         )
 
     @app.get("/", include_in_schema=False)

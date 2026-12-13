@@ -82,6 +82,14 @@ class CommonItem(BaseModel):
     patterns: list[str] = Field(default_factory=list, description="정규식 (소문자 문장에 적용)")
 
 
+class Concept(BaseModel):
+    """개념 동의어 묶음 (진단·대화). deliverable 이면 '만드는 결과물' 개념이다."""
+
+    name: str
+    terms: list[str] = Field(default_factory=list)
+    deliverable: bool = False
+
+
 class Baseline(BaseModel):
     name: str
     role: str = ""
@@ -100,12 +108,15 @@ class Baseline(BaseModel):
     common_items: list[CommonItem] = Field(default_factory=list)
     known_common_tech: list[str] = Field(default_factory=list)
     generic_english_words: list[str] = Field(default_factory=list)
+    concepts: list[Concept] = Field(default_factory=list)
+    soft_items: list[str] = Field(default_factory=list)
 
     _m: dict[str, Matcher] = PrivateAttr(default_factory=dict)
     _items: list[tuple[str, Matcher, list[re.Pattern[str]]]] = PrivateAttr(default_factory=list)
     _info: dict[str, Matcher] = PrivateAttr(default_factory=dict)
     _known_tokens: set[str] = PrivateAttr(default_factory=set)
     _known_prefixes: tuple[str, ...] = PrivateAttr(default_factory=tuple)
+    _concepts: list[tuple[Concept, Matcher]] = PrivateAttr(default_factory=list)
 
     def model_post_init(self, __context: object) -> None:
         for f in (
@@ -115,6 +126,7 @@ class Baseline(BaseModel):
         ):
             self._m[f] = Matcher(getattr(self, f))
         self._info = {cat: Matcher(ws) for cat, ws in self.info_markers.items()}
+        self._concepts = [(c, Matcher(c.terms)) for c in self.concepts]
         self._items = [
             (ci.item, Matcher(ci.keywords), [re.compile(p) for p in ci.patterns])
             for ci in self.common_items
@@ -151,6 +163,31 @@ class Baseline(BaseModel):
 
     def find(self, field: str, text: str) -> list[str]:
         return self._m[field].find(text)
+
+    def concepts_in(self, text: str) -> list[str]:
+        """text 에 나온 개념 이름 (YAML 순서)."""
+        return [c.name for c, m in self._concepts if m.any(text)]
+
+    def concept_terms(self, name: str) -> list[str]:
+        """개념의 말 목록 (소문자, '*' 제거)."""
+        for c, _ in self._concepts:
+            if c.name == name:
+                return [normalize(t).rstrip("*") for t in c.terms]
+        return []
+
+    def concept_matcher(self, name: str) -> Matcher | None:
+        for c, m in self._concepts:
+            if c.name == name:
+                return m
+        return None
+
+    def is_deliverable_concept(self, name: str) -> bool:
+        return any(c.name == name and c.deliverable for c, _ in self._concepts)
+
+    def concepts_of_term(self, term: str) -> list[str]:
+        """낱말 하나가 속한 개념 이름들 (낱말 전체가 개념의 말과 맞을 때)."""
+        t = normalize(term)
+        return [c.name for c, m in self._concepts if any(s == 0 and e == len(t) for s, e, _ in m.spans(t))]
 
     def info_categories(self, text: str) -> dict[str, list[str]]:
         """정보 표시어 범주별로 걸린 키워드."""

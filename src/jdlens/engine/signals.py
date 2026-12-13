@@ -496,6 +496,33 @@ def _english_name(t: str) -> str:
 _NAME_SECTION_RANK = {"duties": 3, "required": 2, "preferred": 2, "intro": 1}
 
 
+# "X 등 Y를 활용해 …": 도구를 **쓴** 일이다. 이름이 "Y 개발"이 되지 않게 "X·Y 활용"으로 짓는다.
+_USED_CLAUSE = re.compile(
+    r"^(?P<obj>.{2,80}?)\s*[을를]\s*(?:활용|사용|이용)(?:해|하여|해서|하고|하며)(?:\s|$)"
+)
+
+
+def _used_name(t: str, anchors: list[str]) -> str:
+    m = _USED_CLAUSE.match(t)
+    if not m:
+        return ""
+    obj = m.group("obj").strip(" ,")
+    obj = re.sub(r"\s*[,，]\s*", "·", obj)
+    obj = re.sub(r"\s+(?:등|등의|같은)(?=\s|$)", "", obj).strip()
+    name = f"{obj} 활용"
+    if len(name) <= NAME_MAX:
+        return name
+    words = obj.split()
+    tail = " ".join(words[-2:])
+    present = [a for a in anchors if a.lower() in obj.lower() and a.lower() not in tail.lower()]
+    for k in (2, 1, 0):
+        head = "·".join(present[:k])
+        cand = f"{head} {tail} 활용".strip()
+        if len(cand) <= NAME_MAX:
+            return cand
+    return _truncate(name, NAME_MAX)
+
+
 def name_signal(sentence: Sentence, judgement: SentenceJudgement) -> str:
     raw = strip_bullet(sentence.text).strip()
     raw = re.sub(r"[`'\"“”‘’]", "", raw)
@@ -527,6 +554,9 @@ def name_signal(sentence: Sentence, judgement: SentenceJudgement) -> str:
     parts = _CONTRAST_SPLIT.split(t)
     if len(parts) > 1 and len(parts[-1]) >= 6:
         t = parts[-1]
+    used = _used_name(t, anchors)
+    if used:
+        return used
     making = _making_pairs(judgement)
     core = _compress(_trim_tail(_pick_clause(t, anchors + [o for o, _ in making])))
     core = core or _compress(_trim_tail(t)) or raw

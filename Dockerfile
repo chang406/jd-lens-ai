@@ -1,4 +1,4 @@
-# JD-Lens v2 — 웹 서비스 이미지 (PRD F10, C7)
+# JD-Lens — 웹 서비스 이미지 (PRD F10, C7)
 # 빌드:  docker build -t jd-lens .
 # 실행:  docker run --rm -p 8000:8000 --env-file .env jd-lens   (키가 없으면 기본 모드)
 FROM python:3.12-slim

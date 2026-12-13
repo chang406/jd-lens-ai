@@ -1,4 +1,4 @@
-"""JD-Lens v2 데이터 계약.
+"""JD-Lens 데이터 계약.
 
 핵심 원칙 (PRD §2, DECISION A2): 공고·내 자료를 가리키는 모든 근거는 **ID 포인터**다.
 인용 글자는 `Posting.text_of()` / `Materials.text_of()`로 코드가 원문에서 꺼낸다.
@@ -29,7 +29,7 @@ SECTION_LABELS: dict[str, str] = {
     "etc": "기타",
 }
 
-# 준비 기간별 범위 (주당 약 15시간 가정). v1 D30을 이어받는다.
+# 준비 기간별 범위 (주당 약 15시간 가정). DECISION A1 (기획 단계 D30)을 이어받는다.
 HOURS_PER_WEEK = 15
 PREP_SCOPES: dict[int, str] = {
     1: "작게 끝내기: 핵심 신호 1개를 증명하는 작은 도구·스크립트 1개 + README",
@@ -117,6 +117,24 @@ class Coverage(BaseModel):
     strong_total: int
     strong_proven: int
     strong_partial: int
+
+
+class Gate(BaseModel):
+    """지원 걸림 조건: 경력 연차·학력 등 충족 못 하면 지원 자체가 어려운 필수 조건 (검토 반영, A14)."""
+
+    kind: Literal["experience", "education", "other"]
+    label: str = Field(description="짧은 한국어 설명. 예: '실무 경력 3년 이상'")
+    sent_ids: list[str] = Field(min_length=1)
+    years: int | None = None
+
+
+class RequirementCheck(BaseModel):
+    """공통 요건(자격 요건의 흔한 문장)을 내 자료가 언급하는지. 판정이 아니라 '자료에 보이는가'다."""
+
+    sent_id: str
+    item: str = Field(description="일치한 기준선 항목 이름")
+    status: Literal["found", "not_found"]
+    line_ids: list[int] = Field(default_factory=list)
 
 
 # ---------------- F5 포폴 제안 / F8 고쳐 쓰기 ----------------
@@ -213,6 +231,9 @@ class Report(BaseModel):
         default=None, description="응답에만 담아 사용자에게 돌려준다. 서버는 저장하지 않는다 (PRD §8)"
     )
     diagnoses: list[Diagnosis] = Field(default_factory=list)
+    gates: list[Gate] = Field(default_factory=list, description="지원 걸림 조건 (맨 위 경고)")
+    requirement_checks: list[RequirementCheck] = Field(default_factory=list, description="공통 요건이 내 자료에 보이는가")
+    looks_like_posting: bool = Field(default=True, description="입력이 채용공고처럼 보이는가")
     coverage: Coverage | None = None
     proposals: list[Proposal] = Field(default_factory=list)
     rewrites: list[Rewrite] = Field(default_factory=list)

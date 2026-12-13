@@ -154,3 +154,46 @@ def test_html_in_user_and_web_text_is_escaped(ai_report):
     assert "<script" not in md and "<img" not in md
     assert "&lt;img src=x onerror=alert(1)&gt;" in md
     assert md.count("<details>") == 1 and md.count("</details>") == 1  # 틀만 남는다
+
+
+# ---------------- 검토 반영: 걸림 조건은 맨 위, 요건 확인, "0개 중 0개" 없음 ----------------
+
+GATE_POSTING = """\
+주요업무
+- 멀티테넌트 추론 서빙 계층에서 테넌트 간 격리를 설계합니다
+자격요건
+- 관련 경력 5년 이상
+- Docker 등 컨테이너 사용 경험
+- Kubernetes 운영 경험
+"""
+
+
+def test_gates_render_before_signals_and_requirement_checks():
+    r = analyze_text(GATE_POSTING, materials_text="Docker로 서비스를 배포했습니다\n", today=TODAY)
+    md = to_markdown(r)
+    assert r.gates and "## 지원 전에 확인할 조건" in md
+    assert md.index("## 지원 전에 확인할 조건") < md.index("## 이 공고만의 신호")
+    assert "**경력 5년 이상**" in md and "> 관련 경력 5년 이상 `[required-1]`" in md
+    assert "## 공통 요건과 내 자료" in md
+    assert "[내 자료에 보임] 컨테이너: Docker 등 컨테이너 사용 경험" in md
+    assert "[내 자료에 안 보임] Kubernetes" in md
+
+
+def test_coverage_without_strong_signals_wording():
+    r = analyze_text(GATE_POSTING, materials_text="Docker로 서비스를 배포했습니다\n", today=TODAY)
+    assert r.coverage is not None and r.coverage.strong_total == 0
+    md = to_markdown(r)
+    assert "0개 중" not in md
+    medium = sum(1 for s in r.signals if s.level == "medium")
+    if medium:
+        assert f"강한 신호가 없어 보통 신호 기준으로 요약해요: 보통 신호 {medium}개 중" in md
+    r2 = analyze_text("자격요건\n- Python 개발 경험\n- Docker 사용 경험\n", materials_text="Python 개발\n", today=TODAY)
+    assert not r2.signals
+    md2 = to_markdown(r2)
+    assert "0개 중" not in md2 and "고유 신호가 없어" in md2
+
+
+def test_not_posting_warning_in_markdown():
+    r = analyze_text("김치찌개 끓이는 법\n돼지고기를 볶다가 김치를 넣는다\n물을 붓고 20분 끓인다", today=TODAY)
+    assert r.looks_like_posting is False
+    assert "채용공고처럼 보이지 않아요" in to_markdown(r)

@@ -3,12 +3,14 @@
 전략
 1. 신호 선택: 점수 높은 순(강함 우선). 서로 다른 원형(archetype)을 우선하고, 모자라면 같은 원형도 허용.
    개수는 min(3, max(2, 신호 수)). 신호가 1개여도 같은 신호의 다른 각도(도구 / 측정·리포트)로 2개.
-2. 원형 매핑: 신호 문장·이름의 낱말로 고른다 (위에서부터 처음 맞는 것).
+2. 원형 매핑: 신호 자신의 개념으로 고른다 (archetype_ranking: 이름에 걸린 낱말 × 3 + 근거 문장마다 1,
+   같으면 아래 순서). 곁가지 문장의 낱말 하나가 원형을 정하지 않는다.
    폐쇄망·고객사 → 오프라인 설치/사전점검 도구 / 멀티테넌트 → 격리 데모 / 스케줄링 → 스케줄러 시뮬레이터 /
    대시보드 → 대시보드 / 비용 → 비용 리포트 / 리포트·평가 → 리포트 자동 생성기 /
-   문서·가이드·런북 → 플레이북+자동화 / 도구·스크립트 → CLI 도구 / 그 밖 → 신호 증명 미니 프로젝트.
-3. 보강안: 진단(자료)이 있으면 정확히 1개를 kind="reinforce" 로. 대상은 partial/missing 중 가장 강한 신호,
-   모두 proven 이면 가장 강한 신호를 더 깊게. why 에는 자료 줄 번호만 적는다. 나머지는 "new".
+   문서·가이드·런북·문제 해결 → 플레이북+자동화 / 데이터 파이프라인·멀티모달 → 파이프라인 데모 / 도구·스크립트 → CLI 도구 / 그 밖 → 신호 증명 미니 프로젝트.
+3. 보강안: 보강할 자료 줄이 있을 때만 1개를 kind="reinforce" 로. 대상은 partial 중 가장 강한 신호,
+   없으면 proven 중 가장 강한 신호를 더 깊게. 모두 missing 이면 보강안 없이 전부 "new".
+   보강안 제목은 신호 이름으로 짓는다 (원형 제목의 낱말이 신호에 없을 수 있다). why 에는 자료 줄 번호만 적는다.
 4. 기간: weeks = prep_weeks. weekly_plan 길이 = weeks, 범위는 models.PREP_SCOPES 를 따른다.
    1주 = 핵심 도구 + README / 2주 = + 사용 문서 + 전후 비교 1건 / 3주 = + 확장 1개 + 회고 글.
 """
@@ -110,7 +112,8 @@ ARCHETYPES: tuple[Archetype, ...] = (
         ("명령 한 번으로 리포트가 생성되고 샘플 3건에서 모두 성공한다", "수작업 대비 소요 시간을 분 단위로 비교해 적는다"),
     ),
     Archetype(
-        "playbook", _re(r"문서|가이드|런북|runbook|postmortem|회고|매뉴얼|교육 자료|표준화|playbook|guide|document"),
+        "playbook", _re(r"문서|가이드|런북|runbook|postmortem|회고|매뉴얼|교육 자료|표준화|playbook|guide|documentation|"
+                        r"문제 해결|장애|재발|트러블슈팅|incident"),
         "장애 대응 플레이북 + 자동화",
         "반복되는 문제를 문서로 표준화하고, 그 절차 일부를 스크립트로 자동화한 묶음",
         "반복되는 문제 1가지를 골라 대응 절차 문서(런북)와 자동화 스크립트 1개 만들기",
@@ -118,6 +121,16 @@ ARCHETYPES: tuple[Archetype, ...] = (
         "문서에서 자동화로 연결되는 링크와 점검 테스트 추가",
         ("대응 절차 문서(런북)", "자동화 스크립트"),
         ("런북 단계 중 1개 이상이 스크립트로 자동 실행되어 결과가 기록된다", "처음 보는 사람이 문서만 보고 따라 했을 때 막힌 곳 수를 기록한다"),
+    ),
+    Archetype(
+        "pipeline", _re(r"데이터 파이프라인|파이프라인|pipeline|멀티모달|multimodal|수집|적재|ingest|etl|elt|라벨링|데이터 버전"),
+        "데이터 수집·가공 파이프라인 데모",
+        "여러 형태의 원천 데이터를 모아 정리하고, 버전과 품질을 확인할 수 있게 만드는 작은 파이프라인",
+        "샘플 데이터 2종 이상(예: 이미지·로그)을 수집·변환·적재하는 파이프라인과 데이터 버전 기록 만들기",
+        "처리 건수·실패 건수·소요 시간을 재실행마다 기록해 수작업 정리와 비교",
+        "데이터 품질 검사(스키마·누락) 자동 실행과 결과 리포트",
+        ("수집·변환·적재 파이프라인 코드", "데이터 버전·처리 기록 예시"),
+        ("명령 한 번으로 샘플 데이터 전체가 처리되고 같은 입력이면 같은 결과가 나온다", "처리 건수·실패 건수·소요 시간을 표로 남긴다"),
     ),
     Archetype(
         "cli", _re(r"도구|스크립트|자동화|cli|tool|script|automat"),
@@ -154,12 +167,30 @@ def _signal_text(signal: Signal, posting: Posting) -> str:
     return " ".join(parts).lower()
 
 
+def archetype_ranking(signal: Signal, posting: Posting) -> list[Archetype]:
+    """신호 자신의 개념으로 원형 순위를 매긴다 (점수 > 0 인 것만, 높은 순, 같으면 ARCHETYPES 순서).
+
+    점수 = 신호 이름에서 원형 패턴에 걸린 서로 다른 낱말 수 × 3 + 근거 문장마다 걸리면 1.
+    이름은 신호의 핵심을 요약한 것이라 크게 친다. 곁가지 문장의 낱말(예: 멀티테넌트 서빙 신호에 함께 묶인
+    '온프레미스')이 원형을 정하지 못하게 한다.
+    """
+    name = signal.name.lower()
+    texts = [t.lower() for t in (posting.text_of(sid) for sid in signal.sent_ids) if t]
+    scored: list[tuple[int, int, Archetype]] = []
+    for idx, a in enumerate(ARCHETYPES):
+        if a.pattern is None:
+            continue
+        sc = 3 * len({m.group(0) for m in a.pattern.finditer(name)})
+        sc += sum(1 for t in texts if a.pattern.search(t))
+        if sc > 0:
+            scored.append((-sc, idx, a))
+    scored.sort(key=lambda x: (x[0], x[1]))
+    return [a for _, _, a in scored]
+
+
 def archetype_for(signal: Signal, posting: Posting) -> Archetype:
-    text = _signal_text(signal, posting)
-    for a in ARCHETYPES:
-        if a.pattern is not None and a.pattern.search(text):
-            return a
-    return _ARCH["generic"]
+    ranked = archetype_ranking(signal, posting)
+    return ranked[0] if ranked else _ARCH["generic"]
 
 
 def _sections_text(signal: Signal, posting: Posting) -> str:
@@ -239,8 +270,12 @@ def _why_reinforce(
     return head + f"기존 자료를 {a.title} 형태로 키워 이 빈틈을 메우는 안이에요."
 
 
-# 같은 신호를 다른 각도(측정·리포트 / 도구)로 한 번 더 제안할 때의 대체 원형
-def _alt_archetype(a: Archetype) -> Archetype:
+# 같은 신호를 다른 각도로 한 번 더 제안할 때: 신호 개념으로 두 번째로 맞는 원형, 없으면 측정·리포트 / 도구
+def _alt_archetype(signal: Signal, posting: Posting) -> Archetype:
+    ranked = archetype_ranking(signal, posting)
+    if len(ranked) >= 2:
+        return ranked[1]
+    a = ranked[0] if ranked else _ARCH["generic"]
     return _ARCH["cli"] if a.key == "report" else _ARCH["report"]
 
 
@@ -266,19 +301,18 @@ def propose(
     dmap = {d.signal_id: d for d in diagnoses}
     target = min(MAX_PROPOSALS, max(MIN_PROPOSALS, len(ranked)))
 
-    # 보강 대상: 자료가 있으면 부분/없음 중 가장 강한 신호, 모두 증명됐으면 가장 강한 증명 신호
+    # 보강할 줄이 있어야 보강안이다: 일부(partial) 중 가장 강한 신호, 없으면 증명(proven) 중 가장 강한 신호.
+    # 모두 '없음'이면 보강할 자료가 없으므로 보강안을 만들지 않고 전부 새 프로젝트로 제안한다.
     gap: Signal | None = None
     if diagnoses:
-        for s in ranked:
-            d = dmap.get(s.signal_id)
-            if d and d.verdict in ("partial", "missing"):
-                gap = s
-                break
-        if gap is None:
+        for want in ("partial", "proven"):
             for s in ranked:
-                if dmap.get(s.signal_id):
+                d = dmap.get(s.signal_id)
+                if d and d.verdict == want and d.line_ids:
                     gap = s
                     break
+            if gap is not None:
+                break
     base: Signal | None = None
     if gap is not None:
         for o in ranked:
@@ -313,8 +347,8 @@ def propose(
     for s in ranked:  # 2) 원형이 겹쳐도 다른 신호
         if not any(c[0] is s for c in chosen):
             add(s, archetype_for(s, posting))
-    for s in ranked:  # 3) 같은 신호의 다른 각도 (측정·리포트)
-        add(s, _alt_archetype(archetype_for(s, posting)))
+    for s in ranked:  # 3) 같은 신호의 다른 각도 (신호 개념으로 두 번째 원형)
+        add(s, _alt_archetype(s, posting))
     for s in ranked:  # 4) 그래도 모자라면 원형 하나 더
         for alt in (_ARCH["cli"], _ARCH["generic"], _ARCH["playbook"]):
             add(s, alt)
@@ -328,7 +362,8 @@ def propose(
         if title_count[title] > 1:
             title = f"{title} ({s.signal_id})"
         if reinforce:
-            title = f"{title} — 내 자료 보강"
+            # 제목은 신호 자신의 이름으로: 원형 제목의 낱말(예: 폐쇄망)이 신호에 없을 수 있다
+            title = f"{s.name} — 내 자료 보강"
             bd = dmap.get(base.signal_id) if base is not None else None
             why = _why_reinforce(s, posting, a, dmap[s.signal_id], base, bd)
             one = f"내 자료의 빈틈을 메우도록 기존 작업을 넓히는 안: {a.one_liner}"

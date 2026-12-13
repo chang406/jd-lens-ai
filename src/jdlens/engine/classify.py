@@ -185,6 +185,13 @@ def _ends_with_person(text: str) -> bool:
 
 _INSTRUMENT = re.compile(r"(?:들)?(?:으로|로|를\s*(?:활용|사용|이용)|을\s*(?:활용|사용|이용))(?![가-힣])|(?:들)?(?:으로|로)\s")
 _INTO = re.compile(r"(?:들)?(?:으로|로)\s*(?:만들|만드|제작|작성|정리|남기|남겨)")
+# 산출물을 "쓰기만" 한 표현: "AI 도구를 활용해", "도구 사용 경험", "툴을 써 본". 만드는 일이 아니다
+# (뒤에 오는 "개발 생산성"의 '개발'은 도구를 만드는 동사가 아니다). 앞뒤 어느 동사로도 제작으로 세지 않는다.
+_USED = re.compile(
+    r"(?:들)?\s*(?:[을를]\s*)?(?:활용|사용|이용)(?:해|하여|하고|하며|한|하는|해서|해\s*본|할|하기|\s*경험)"
+    r"|(?:들)?[을를]\s*(?:활용|사용|이용|써|쓰|다뤄|다루)"
+    r"|(?:들)?(?:[을를]\s*)?써\s*(?:본|보|봤)"
+)
 
 
 def _making(text_n: str, baseline: Baseline) -> list[str]:
@@ -201,6 +208,8 @@ def _making(text_n: str, baseline: Baseline) -> list[str]:
         # "도구로 표준화", "툴을 활용해 구축": 산출물 단어가 수단일 뿐 만드는 대상이 아니다.
         # 단 "스크립트로 만들어", "문서로 남겨"처럼 결과물로 바꾸는 동사가 바로 오면 제작이다.
         tail = text_n[de : de + 12]
+        if _USED.match(tail):
+            continue
         instrument = bool(_INSTRUMENT.match(tail)) and not _INTO.match(tail)
         best: tuple[int, str] | None = None
         for vs, ve, vk in verbs:
@@ -453,3 +462,33 @@ def judge_sentence(sentence: Sentence, baseline: Baseline) -> SentenceJudgement:
 def classify(posting: Posting, baseline: Baseline) -> list[SentenceJudgement]:
     """공고의 모든 문장을 문장 순서대로 판정한다."""
     return [judge_sentence(s, baseline) for s in posting.sentences]
+
+
+# ---------------- 채용공고처럼 보이는가 ----------------
+
+LOOKS_MIN_CONTENT = 3
+
+
+def looks_like_posting(
+    posting: Posting, judgements: list[SentenceJudgement], baseline: Baseline | None = None
+) -> bool:
+    """입력이 채용공고처럼 보이는가 (레시피·인사말 같은 입력을 걸러 경고하려는 것).
+
+    - 알아본 섹션 제목이 있으면(문장이 소개(intro) 밖 섹션에 하나라도 있으면) 공고로 본다.
+    - 제목이 없으면 직무 내용 문장이 LOOKS_MIN_CONTENT(3)개 이상일 때만 공고로 본다.
+      직무 내용 = 공통·고유 판정 문장, 또는 (제목 없는 글은 모두 소개로 들어가 정보로 기울므로)
+      기준선 공통 항목 가운데 넓은·태도 항목이 아닌 것에 걸린 문장.
+    """
+    if not posting.sentences:
+        return False
+    if any(s.section != "intro" for s in posting.sentences):
+        return True
+    jmap = {j.sent_id: j.cls for j in judgements}
+    soft = set(baseline.soft_items) if baseline is not None else set()
+    content = 0
+    for s in posting.sentences:
+        if jmap.get(s.sent_id) in ("common", "unique"):
+            content += 1
+        elif baseline is not None and any(i not in soft for i in baseline.match_common(s.text)):
+            content += 1
+    return content >= LOOKS_MIN_CONTENT

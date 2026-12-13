@@ -99,3 +99,60 @@ def test_deterministic():
     a = diagnose(sigs, p, m, bl)
     b = diagnose(sigs, p, m, bl)
     assert [d.model_dump() for d in a] == [d.model_dump() for d in b]
+
+
+# ---------------- 검토 반영: 낱말 겹침이 아니라 개념·대상으로 판정 ----------------
+
+ROBUST_POSTING = """\
+주요업무
+- GPU 서버 운영 상태를 확인하는 모니터링 대시보드를 직접 개발합니다
+- 설치 절차서와 운영 가이드 문서를 작성하고 최신화합니다
+"""
+
+
+def _robust(mat: str):
+    bl = load_baseline()
+    p = parse_posting(ROBUST_POSTING)
+    sigs = build_signals(p, classify(p, bl), bl)
+    ds = {d.signal_id: d for d in diagnose(sigs, p, load_materials(mat), bl)}
+    mon = next(s for s in sigs if "모니터링" in s.name or "대시보드" in s.name)
+    doc = next(s for s in sigs if "문서" in s.name or "가이드" in s.name)
+    return ds[mon.signal_id], ds[doc.signal_id]
+
+
+def test_concept_synonym_alert_bot_proves_monitoring():
+    """회귀: nvidia-smi 알림 봇은 '모니터링'과 같은 개념이다 (예전: 낱말이 달라 '없음')."""
+    mon, _ = _robust("nvidia-smi 값을 주기적으로 읽어 사용률이 높으면 메신저로 알려 주는 알림 봇을 만들었습니다\n")
+    assert mon.verdict == "proven" and mon.line_ids == [1]
+    assert "모니터링" in mon.note
+    assert "nvidia-smi" not in mon.note  # 내 자료를 인용하지 않는다
+
+
+def test_incidental_word_is_not_the_object():
+    """회귀: '문서 요약 챗봇'의 '문서'는 만든 대상이 아니다 → 운영 문서 신호는 증명이 아니다 (최대 일부)."""
+    _, doc = _robust("LLM 기반 문서 요약 챗봇을 만들어 팀에 공유했습니다\n")
+    assert doc.verdict in ("partial", "missing")
+    _, doc2 = _robust("장애 대응 런북과 설치 가이드를 작성해 팀 위키에 올렸습니다\n")
+    assert doc2.verdict == "proven"
+
+
+def test_note_has_no_generic_terms():
+    bl = load_baseline()
+    p = parse_posting("주요업무\n- 단순히 데이터를 옮기는 업무가 아니라, 멀티모달 데이터 수집 파이프라인을 설계합니다\n")
+    sigs = build_signals(p, classify(p, bl), bl)
+    assert sigs
+    d = diagnose(sigs, p, load_materials("카페 아르바이트\n"), bl)[0]
+    assert d.verdict == "missing"
+    for generic in ("단순히", "경험", "업무", "데이터,", "개발"):
+        assert generic not in d.note
+
+
+def test_object_slots():
+    from jdlens.engine.diagnose import object_slots
+
+    objs, acts = object_slots("LLM 기반 문서 요약 챗봇을 만들어 팀에 공유했습니다")
+    assert "챗봇" in objs and "문서" not in objs
+    objs, _ = object_slots("Grafana로 GPU 모니터링 대시보드를 구축했습니다")
+    assert "대시보드" in objs and "모니터링" in objs and "grafana로" not in objs
+    objs, acts = object_slots("Built an internal alerting service for GPU nodes")
+    assert acts == ["built"] and "alerting" in objs

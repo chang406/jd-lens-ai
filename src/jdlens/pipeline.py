@@ -20,11 +20,13 @@ from typing import Any
 from jdlens.ai import enrich
 from jdlens.ai.provider import LLMProvider, NullProvider, WebTools
 from jdlens.engine.baseline import Baseline, load_baseline
-from jdlens.engine.classify import classify
+from jdlens.engine.classify import classify, looks_like_posting
 from jdlens.engine.diagnose import coverage as engine_coverage
 from jdlens.engine.diagnose import diagnose as engine_diagnose
+from jdlens.engine.gates import find_gates
 from jdlens.engine.materials import load_materials
 from jdlens.engine.propose import propose as engine_propose
+from jdlens.engine.requirements import check_requirements
 from jdlens.engine.signals import build_signals, score_group
 from jdlens.intake.posting import parse_posting
 from jdlens.models import (
@@ -37,6 +39,7 @@ from jdlens.models import (
     Posting,
     Proposal,
     Report,
+    RequirementCheck,
     Rewrite,
     SentenceJudgement,
     Signal,
@@ -54,6 +57,8 @@ NO_SIGNAL_NOTICE = (
     "포트폴리오 제안은 공고의 고유 신호에 연결해야 해서 이번에는 만들지 않았어요. "
     "문장 지도에서 '공통'으로 표시된 요건을 기본기로 준비하시고, 팀 소개·주요 업무가 더 자세한 공고 원문이 있다면 그것으로 다시 분석해 보세요."
 )
+COMMON_ONLY_NOTICE = "이 공고는 기준선과 다른 고유 신호가 적어, 공통 요건 기준으로 내 자료를 확인했어요."
+NOT_POSTING_NOTICE = "채용공고가 아닌 것 같아요. 공고의 주요 업무·자격 요건이 들어 있는지 확인해 주세요."
 REVERIFY_NOTICE = "내려받기 전에 리포트를 다시 검사해 {n}건을 뺐습니다."
 
 _TITLE_COMPANY_RE = re.compile(r"^\s*[\[【(<「]\s*([^\]】)>」]{1,40}?)\s*[\]】)>」]")
@@ -163,6 +168,8 @@ def analyze(
 
     # F2·F3 엔진
     judgements = classify(posting, baseline)
+    is_posting = looks_like_posting(posting, judgements, baseline)
+    gates = find_gates(posting, judgements)
     signals = build_signals(posting, judgements, baseline)
     if runner is not None and signals:
         signals = runner.run(
@@ -181,8 +188,10 @@ def analyze(
         if not materials.lines:
             materials = None
     diagnoses: list[Diagnosis] = []
+    requirement_checks: list[RequirementCheck] = []
     cov = None
     if materials is not None:
+        requirement_checks = check_requirements(posting, judgements, materials, baseline)
         diagnoses = engine_diagnose(signals, posting, materials, baseline)
         if runner is not None and signals:
             diagnoses = runner.run(
@@ -243,6 +252,9 @@ def analyze(
         signals=signals,
         materials=materials,
         diagnoses=diagnoses,
+        gates=gates,
+        requirement_checks=requirement_checks,
+        looks_like_posting=is_posting,
         coverage=cov,
         proposals=proposals,
         rewrites=rewrites,
@@ -267,8 +279,13 @@ def analyze(
     # 빈 결과에는 이유를 남긴다 (신호가 없으면 V7상 제안도 만들 수 없다: 제안은 신호 ID에 연결돼야 한다)
     if not posting.sentences:
         notices.insert(0, EMPTY_POSTING_NOTICE)
+    elif not is_posting:
+        notices.insert(0, NOT_POSTING_NOTICE)
     elif not report.signals:
-        notices.insert(0, NO_SIGNAL_NOTICE)
+        lead = [NO_SIGNAL_NOTICE]
+        if report.materials is not None:
+            lead.append(COMMON_ONLY_NOTICE)
+        notices[:0] = lead
     report.notices = _dedupe(notices)
 
     # F11 사용량

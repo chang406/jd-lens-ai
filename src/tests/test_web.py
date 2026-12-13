@@ -64,7 +64,7 @@ def _analyze(client: TestClient, **body):
 def test_healthz_basic(client):
     r = client.get("/healthz")
     assert r.status_code == 200
-    assert r.json() == {"status": "ok", "mode": "basic", "version": "2.0.0"}
+    assert r.json() == {"status": "ok", "mode": "basic", "version": "1.0.0"}
 
 
 def test_healthz_ai_when_key_set():
@@ -460,3 +460,83 @@ def test_ai_mode_with_replay_provider():
 def test_basic_mode_when_factory_returns_none():
     c = _client(provider_factory=lambda s: None)
     assert _analyze(c, text=TEXT_A).json()["mode"] == "basic"
+
+
+# ------------------------------------------------------------------ 검토 반영 (화면·한도·파일 이름)
+
+
+def test_chat_has_its_own_rate_bucket():
+    c = _client(Settings(rate_limit_per_min=1))
+    assert c.post("/api/analyze", json={}).status_code == 400
+    assert c.post("/api/analyze", json={}).status_code == 429
+    # 분석 한도가 찼어도 대화는 따로 센다 (분석의 3배)
+    codes = [c.post("/api/chat", json={"question": "x"}).status_code for _ in range(4)]
+    assert codes[:3] == [422, 422, 422]
+    assert codes[3] == 429
+
+
+def test_rate_limit_reply_has_wait_seconds():
+    c = _client(Settings(rate_limit_per_min=1))
+    c.post("/api/analyze", json={})
+    r = c.post("/api/analyze", json={})
+    secs = int(r.headers["retry-after"])
+    body = r.json()
+    assert body["retry_after"] == secs and f"{secs}초" in body["error"]
+
+
+def _report_with(title: str | None, first: str = "공고 첫 문장입니다."):
+    from jdlens.models import Posting, Report, Sentence
+
+    return Report(
+        mode="basic", generated_at=datetime(2026, 12, 13, 9, 0, tzinfo=timezone.utc),
+        posting=Posting(title=title, sentences=[Sentence(sent_id="intro-1", section="intro", text=first)]),
+        judgements=[], signals=[],
+    )
+
+
+def test_md_filenames_slug_and_fallback():
+    assert web_app.md_filenames(_report_with("Senior ML Engineer (Platform)"))[0] == \
+        "jd-lens-senior-ml-engineer-platform-20261213.md"
+    ascii_name, utf8_name = web_app.md_filenames(_report_with("데이터 플랫폼 엔지니어"))
+    assert ascii_name == "jd-lens-report-20261213.md"
+    assert utf8_name == "jd-lens-데이터-플랫폼-엔지니어-20261213.md"
+    # 제목이 없으면 첫 문장
+    assert web_app.md_filenames(_report_with(None, "AI Infra team / GPU"))[0] == "jd-lens-ai-infra-team-gpu-20261213.md"
+    long = web_app.md_filenames(_report_with("x" * 300))[0]
+    assert long.startswith("jd-lens-") and len(long) <= len("jd-lens--20261213.md") + 40
+
+
+def test_report_md_download_filename(client):
+    rep = _analyze(client, url="https://jobs.example.com/123").json()
+    r = client.post("/api/report.md", json={"report": rep})
+    cd = r.headers["content-disposition"]
+    day = rep["generated_at"][:10].replace("-", "")
+    assert f'filename="jd-lens-ai-ml-{day}.md"' in cd
+    assert "filename*=UTF-8''jd-lens-" in cd
+    assert cd.isascii()
+
+
+def test_index_defaults_to_text_tab_and_has_sample():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert html.index('id="tab-text"') < html.index('id="tab-url"')
+    assert re.search(r'id="tab-text"[^>]*aria-selected="true"', html)
+    assert re.search(r'id="panel-url"[^>]*hidden', html)
+    assert 'id="sample-btn"' in html and "샘플 공고로 체험" in html
+    assert 'id="url-error"' in html and "동적 페이지" in html
+    assert 'id="gates-card"' in html and "지원 전에 확인하세요" in html
+    assert 'id="section-nav"' in html and 'id="chat-fab"' in html
+
+
+def test_js_uses_evidence_wording_not_proven():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "증명됨" not in js and "근거 있음" in js
+    assert "0개 중" not in js
+    for key in ("requirement_checks", "gates", "looks_like_posting", "Retry-After", "← 신호로 돌아가기", "근거 더 보기"):
+        assert key in js
+
+
+def test_css_guards_mobile_overflow():
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    assert re.search(r"\.group \{[^}]*min-width: 0", css)
+    assert "max-width: 100%" in css
+    assert "--info: #4b5563" in css

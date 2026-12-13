@@ -402,3 +402,29 @@ def test_emphasized_value_joins_matching_duty_and_becomes_strong(bl):
     assert sig.breakdown.get("repeat") == 2 and sig.breakdown.get("emphasis") == 3
     # 이름은 강조 문장에서 딴다
     assert "표준화" in sig.name or "검증" in sig.name
+
+
+# ---------------- 검토 반영: '활용·사용'한 도구는 만든 것이 아니다 ----------------
+
+
+@pytest.mark.parametrize("text", [
+    "Copilot, Windsurf 같은 AI 코딩 도구를 활용해 리뷰 시간을 줄인 경험",
+    "사내 배포 툴을 사용해 릴리스를 진행한 경험",
+    "Grafana 같은 대시보드를 써 본 경험",
+])
+def test_used_deliverable_is_not_making(bl, text):
+    j = judge_sentence(Sentence(sent_id="preferred-1", section="preferred", text=text), bl)
+    assert not any(t.startswith("making:") for t in j.specifics)
+
+
+def test_made_deliverable_still_making(bl):
+    j = judge_sentence(Sentence(sent_id="duties-1", section="duties", text="반복 점검을 줄이는 사내 도구를 직접 개발합니다"), bl)
+    assert any(t.startswith("making:도구") for t in j.specifics)
+
+
+def test_used_tool_signal_name_says_use_not_build(bl):
+    s = Sentence(sent_id="preferred-1", section="preferred", text="Copilot, Windsurf 같은 AI 코딩 도구를 활용해 리뷰 시간을 줄인 경험")
+    j = judge_sentence(s, bl)
+    name = name_signal(s, j)
+    assert "개발" not in name and name.endswith("활용") and len(name) <= NAME_MAX
+    assert "Copilot" in name

@@ -88,13 +88,57 @@ def test_reinforce_from_real_diagnosis():
 
 def test_exactly_one_reinforce_when_materials_exist():
     bl, p, sigs = build("posting_synthetic_b.txt")
-    for v in ("missing", "proven"):
-        ds = [Diagnosis(signal_id=s.signal_id, verdict=v, line_ids=[4] if v == "proven" else []) for s in sigs]
+    for v in ("partial", "proven"):
+        ds = [Diagnosis(signal_id=s.signal_id, verdict=v, line_ids=[4]) for s in sigs]
         props = propose(sigs, p, ds, 2, bl)
         check_v7(props, sigs, 2)
         assert sum(x.kind == "reinforce" for x in props) == 1
         assert props[[x.kind for x in props].index("reinforce")].signal_ids == [sigs[0].signal_id]
     assert all(x.kind == "new" for x in propose(sigs, p, [], 2, bl))
+
+
+def test_no_reinforce_when_nothing_to_reinforce():
+    """회귀(검토): 모든 신호가 '없음'이면 보강할 자료 줄이 없다 → 보강안 없이 전부 새 프로젝트."""
+    bl, p, sigs = build("posting_synthetic_b.txt")
+    ds = [Diagnosis(signal_id=s.signal_id, verdict="missing") for s in sigs]
+    props = propose(sigs, p, ds, 2, bl)
+    check_v7(props, sigs, 2)
+    assert props and all(x.kind == "new" for x in props)
+
+
+def test_reinforce_title_uses_signal_name_only():
+    """보강안 제목은 신호 이름으로 짓는다 (원형 제목의 '폐쇄망' 같은 말이 신호에 없을 수 있다)."""
+    bl, p, sigs = build("posting_synthetic_b.txt")
+    ds = [Diagnosis(signal_id=sigs[0].signal_id, verdict="partial", line_ids=[1], note="x")]
+    props = propose(sigs, p, ds, 2, bl)
+    re_ = next(x for x in props if x.kind == "reinforce")
+    assert re_.title.startswith(sigs[0].name)
+    assert "폐쇄망" not in re_.title or "폐쇄망" in sigs[0].name
+
+
+def _sig(posting, name, ids, score=6, level="strong", sid="S1"):
+    return Signal(signal_id=sid, name=name, sent_ids=ids, score=score, level=level)
+
+
+def test_archetype_from_signal_own_concepts():
+    """회귀(검토): 멀티테넌트 서빙 신호에 곁가지로 '온프레미스' 문장이 묶여도 원형은 격리 데모다."""
+    from jdlens.engine.propose import archetype_for
+    from jdlens.models import Sentence
+
+    posting = Posting(sentences=[
+        Sentence(sent_id="duties-1", section="duties", text="멀티테넌트 추론 서빙 계층에서 테넌트 간 자원 격리를 보장합니다"),
+        Sentence(sent_id="duties-2", section="duties", text="온프레미스 제약 아래에서 인증과 비밀 관리를 설계합니다"),
+        Sentence(sent_id="preferred-1", section="preferred", text="멀티테넌트 또는 온프레미스 플랫폼 구축 경험"),
+        Sentence(sent_id="duties-3", section="duties", text="센서·영상 같은 멀티모달 데이터의 수집·적재 파이프라인을 설계합니다"),
+    ])
+    s1 = _sig(posting, "멀티테넌트 추론 서빙", ["duties-1", "duties-2", "preferred-1"])
+    assert archetype_for(s1, posting).key == "tenant"
+    s2 = _sig(posting, "멀티모달 데이터 파이프라인 설계", ["duties-3"], sid="S2")
+    assert archetype_for(s2, posting).key == "pipeline"
+    props = propose([s1, s2], posting, [], 2, load_baseline())
+    titles = [x.title for x in props]
+    assert not any("폐쇄망" in t for t in titles)
+    assert any("멀티테넌트" in t for t in titles) and any("파이프라인" in t for t in titles)
 
 
 def test_empty_and_single_signal_and_generic():

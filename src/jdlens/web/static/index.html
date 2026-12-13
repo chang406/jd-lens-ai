@@ -25,64 +25,80 @@
   </header>
 
   <main id="main" class="wrap">
-    <section class="card" aria-labelledby="form-title">
-      <h2 id="form-title">공고 넣기</h2>
-      <form id="analyze-form" novalidate>
-        <div class="tabs" role="tablist" aria-label="공고 입력 방식">
-          <button type="button" role="tab" id="tab-url" aria-controls="panel-url" aria-selected="true" class="tab">공고 URL</button>
-          <button type="button" role="tab" id="tab-text" aria-controls="panel-text" aria-selected="false" class="tab" tabindex="-1">공고 텍스트 붙여넣기</button>
-        </div>
-        <div role="tabpanel" id="panel-url" aria-labelledby="tab-url" class="tabpanel">
-          <label for="posting-url">채용공고 주소</label>
-          <input type="url" id="posting-url" name="url" placeholder="https://example.com/jobs/123" autocomplete="off" inputmode="url">
-          <p class="hint">페이지를 가져오지 못하면 텍스트 붙여넣기로 안내해 드립니다.</p>
-        </div>
-        <div role="tabpanel" id="panel-text" aria-labelledby="tab-text" class="tabpanel" hidden>
-          <label for="posting-text">채용공고 내용</label>
-          <textarea id="posting-text" name="text" rows="10" placeholder="공고 전체를 복사해 붙여넣어 주세요. [주요 업무], [자격 요건] 같은 제목이 있으면 더 정확합니다."></textarea>
-          <p class="hint"><span id="posting-count">0</span>자</p>
-        </div>
+    <section class="card input-card" id="input-card" aria-labelledby="form-title">
+      <div id="input-summary" class="input-summary" hidden>
+        <p class="input-summary-text"><span class="input-summary-label">입력</span> <span id="input-summary-text"></span></p>
+        <button type="button" id="reopen-btn" class="btn" aria-controls="form-wrap" aria-expanded="false">다시 입력</button>
+      </div>
 
-        <fieldset class="group">
-          <legend>내 자료 (선택)</legend>
-          <p class="hint">이력서·포트폴리오 내용을 넣으면 신호별로 증명 여부를 진단합니다. 연락처는 가려지고, 서버에 저장하지 않습니다.</p>
-          <label for="materials-text">붙여넣기</label>
-          <textarea id="materials-text" name="materials" rows="6" placeholder="이력서나 포트폴리오 내용을 붙여넣어 주세요."></textarea>
-          <label for="materials-files">파일로 올리기 (.txt, .md, .pdf · 합계 약 1MB까지)</label>
-          <input type="file" id="materials-files" name="files" accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf" multiple>
-        </fieldset>
-
-        <fieldset class="group">
-          <legend>옵션</legend>
-          <div class="check-row">
-            <input type="checkbox" id="opt-proposals" name="want_proposals" checked>
-            <label for="opt-proposals">포트폴리오 제안</label>
-          </div>
-          <div id="weeks-row" class="sub-row">
-            <label for="opt-weeks">준비 기간</label>
-            <select id="opt-weeks" name="prep_weeks">
-              <option value="1">1주</option>
-              <option value="2" selected>2주</option>
-              <option value="3">3주</option>
-            </select>
-          </div>
-          <div class="check-row">
-            <input type="checkbox" id="opt-trends" name="want_trends" disabled aria-describedby="trends-hint">
-            <label for="opt-trends">회사 최근 동향</label>
-          </div>
-          <p id="trends-hint" class="hint">회사 동향은 AI 모드에서만 쓸 수 있습니다.</p>
-          <div id="company-row" class="sub-row" hidden>
-            <label for="opt-company">회사 이름 (비우면 공고에서 추정)</label>
-            <input type="text" id="opt-company" name="company" maxlength="100" autocomplete="organization">
-          </div>
-        </fieldset>
-
-        <div class="actions">
-          <button type="submit" id="analyze-btn" class="btn btn-primary">분석하기</button>
-          <span id="form-status" class="status" role="status" aria-live="polite"></span>
+      <div id="form-wrap">
+        <div class="form-title-row">
+          <h2 id="form-title" tabindex="-1">공고 넣기</h2>
+          <button type="button" id="sample-btn" class="btn">샘플 공고로 체험</button>
         </div>
-        <div id="form-error" class="alert alert-error" role="alert" hidden></div>
-      </form>
+        <p id="sample-status" class="hint" aria-live="polite"></p>
+        <form id="analyze-form" novalidate>
+          <div class="tabs" role="tablist" aria-label="공고 입력 방식">
+            <button type="button" role="tab" id="tab-text" aria-controls="panel-text" aria-selected="true" class="tab">텍스트 붙여넣기</button>
+            <button type="button" role="tab" id="tab-url" aria-controls="panel-url" aria-selected="false" class="tab" tabindex="-1">공고 URL</button>
+          </div>
+          <div role="tabpanel" id="panel-text" aria-labelledby="tab-text" class="tabpanel">
+            <label for="posting-text">채용공고 내용</label>
+            <textarea id="posting-text" name="text" rows="10" aria-describedby="text-hint text-error" placeholder="공고 전체를 복사해 붙여넣어 주세요. [주요 업무], [자격 요건] 같은 제목이 있으면 더 정확합니다."></textarea>
+            <p id="text-hint" class="hint"><span id="posting-count">0</span>자</p>
+            <div id="text-error" class="field-error" role="alert" hidden></div>
+          </div>
+          <div role="tabpanel" id="panel-url" aria-labelledby="tab-url" class="tabpanel" hidden>
+            <label for="posting-url">채용공고 주소</label>
+            <input type="url" id="posting-url" name="url" placeholder="https://example.com/jobs/123" autocomplete="off" inputmode="url" aria-describedby="url-hint url-error">
+            <p id="url-hint" class="hint">일부 채용 사이트(화면을 나중에 그리는 동적 페이지)는 가져오지 못할 수 있어요. 그럴 때는 공고 내용을 복사해 텍스트로 붙여넣어 주세요.</p>
+            <div id="url-error" class="field-error" role="alert" hidden>
+              <p id="url-error-text"></p>
+              <button type="button" id="url-to-text" class="btn btn-small">텍스트 붙여넣기로 바꾸기</button>
+            </div>
+          </div>
+
+          <fieldset class="group">
+            <legend>내 자료 (선택)</legend>
+            <p class="hint">이력서·포트폴리오 내용을 넣으면 신호별로 자료에 근거가 보이는지 확인합니다. 연락처는 가려지고, 서버에 저장하지 않습니다.</p>
+            <label for="materials-text">붙여넣기</label>
+            <textarea id="materials-text" name="materials" rows="6" placeholder="이력서나 포트폴리오 내용을 붙여넣어 주세요."></textarea>
+            <label for="materials-files">파일로 올리기 (.txt, .md, .pdf · 합계 약 1MB까지)</label>
+            <input type="file" id="materials-files" name="files" accept=".txt,.md,.pdf,text/plain,text/markdown,application/pdf" multiple>
+          </fieldset>
+
+          <fieldset class="group">
+            <legend>옵션</legend>
+            <div class="check-row">
+              <input type="checkbox" id="opt-proposals" name="want_proposals" checked>
+              <label for="opt-proposals">포트폴리오 제안</label>
+            </div>
+            <div id="weeks-row" class="sub-row">
+              <label for="opt-weeks">준비 기간</label>
+              <select id="opt-weeks" name="prep_weeks">
+                <option value="1">1주</option>
+                <option value="2" selected>2주</option>
+                <option value="3">3주</option>
+              </select>
+            </div>
+            <div class="check-row">
+              <input type="checkbox" id="opt-trends" name="want_trends" disabled aria-describedby="trends-hint">
+              <label for="opt-trends">회사 최근 동향</label>
+            </div>
+            <p id="trends-hint" class="hint">회사 동향은 AI 모드에서만 쓸 수 있습니다.</p>
+            <div id="company-row" class="sub-row" hidden>
+              <label for="opt-company">회사 이름 (비우면 공고에서 추정)</label>
+              <input type="text" id="opt-company" name="company" maxlength="100" autocomplete="organization">
+            </div>
+          </fieldset>
+
+          <div class="actions">
+            <button type="submit" id="analyze-btn" class="btn btn-primary">분석하기</button>
+            <span id="form-status" class="status" role="status" aria-live="polite"></span>
+          </div>
+          <div id="form-error" class="alert alert-error" role="alert" hidden></div>
+        </form>
+      </div>
     </section>
 
     <section id="results" class="results" hidden aria-labelledby="results-title">
@@ -94,27 +110,61 @@
         </div>
       </div>
       <p id="report-meta" class="meta"></p>
+      <p id="dl-error" class="alert alert-error" role="alert" hidden></p>
+
+      <div id="posting-warning" class="card warn-card" role="note" aria-labelledby="posting-warning-title" hidden>
+        <h3 id="posting-warning-title">채용공고가 맞는지 확인해 주세요</h3>
+        <p id="posting-warning-text"></p>
+      </div>
+
+      <section id="gates-card" class="card warn-card jump-target" aria-labelledby="gates-title" hidden>
+        <h3 id="gates-title" tabindex="-1">지원 전에 확인하세요</h3>
+        <p class="warn-sub">충족하지 못하면 지원 자체가 어려울 수 있는 조건입니다. 공고 원문 문장을 함께 보여 드려요.</p>
+        <ul id="gates" class="gate-list"></ul>
+      </section>
+
+      <section id="summary-card" class="card summary-card" aria-labelledby="summary-title">
+        <h3 id="summary-title" class="visually-hidden">결과 요약</h3>
+        <p id="summary-heading" class="summary-heading"></p>
+        <ul id="summary" class="summary-list"></ul>
+      </section>
+
+      <nav id="section-nav" class="section-nav" aria-label="결과 바로가기">
+        <ul id="section-nav-list"></ul>
+      </nav>
+
       <ul id="notices" class="notices"></ul>
 
-      <section class="card" aria-labelledby="signals-title">
-        <h3 id="signals-title">이 공고만의 신호</h3>
+      <section class="card jump-target" id="signals-card" aria-labelledby="signals-title">
+        <h3 id="signals-title" tabindex="-1">이 공고만의 신호</h3>
         <p class="hint">신호를 누르면 아래 문장 지도에서 근거 문장을 표시합니다.</p>
         <div id="signals" class="signal-grid"></div>
       </section>
 
-      <section class="card" id="diagnosis-card" hidden aria-labelledby="diagnosis-title">
-        <h3 id="diagnosis-title">내 자료 진단</h3>
-        <p id="coverage" class="coverage"></p>
-        <div class="table-wrap">
-          <table id="diagnosis-table">
-            <thead><tr><th scope="col">신호</th><th scope="col">판정</th><th scope="col">근거 줄</th></tr></thead>
-            <tbody></tbody>
-          </table>
+      <section class="card jump-target" id="materials-card" hidden aria-labelledby="materials-title">
+        <h3 id="materials-title" tabindex="-1">내 자료</h3>
+        <div id="diagnosis-block">
+          <h4 class="sub-title">신호별 근거</h4>
+          <p id="coverage" class="coverage"></p>
+          <p id="verdict-help" class="hint">판정은 내 자료에 신호와 관련된 근거 문장이 보이는지만 본다는 뜻입니다. 실력이나 경험의 깊이를 평가하지 않습니다.</p>
+          <p id="diagnosis-empty" class="empty-state" hidden></p>
+          <div class="table-wrap" id="diagnosis-wrap">
+            <table id="diagnosis-table" class="diag-table">
+              <thead><tr><th scope="col">신호</th><th scope="col">판정</th><th scope="col">근거 줄</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <div id="checks-block">
+          <h4 class="sub-title">공통 요건 중 내 자료에 보이는 것 / 안 보이는 것</h4>
+          <p class="hint">자격 요건의 흔한 항목이 내 자료에 언급되는지만 봅니다. 충족 여부 판정이 아닙니다.</p>
+          <p id="checks-empty" class="empty-state" hidden></p>
+          <div id="checks" class="checks-grid"></div>
         </div>
       </section>
 
-      <section class="card" id="proposals-card" hidden aria-labelledby="proposals-title">
-        <h3 id="proposals-title">포트폴리오 제안</h3>
+      <section class="card jump-target" id="proposals-card" hidden aria-labelledby="proposals-title">
+        <h3 id="proposals-title" tabindex="-1">포트폴리오 제안</h3>
         <div id="proposals" class="proposal-list"></div>
       </section>
 
@@ -133,13 +183,14 @@
         </div>
       </section>
 
-      <section class="card" aria-labelledby="map-title">
-        <h3 id="map-title">공고 문장 지도</h3>
+      <section class="card jump-target" id="map-card" aria-labelledby="map-title">
+        <h3 id="map-title" tabindex="-1">공고 문장 지도</h3>
         <div class="legend" aria-label="범례">
           <span class="cls cls-unique">고유</span> 이 공고에서 두드러지는 문장
           <span class="cls cls-common">공통</span> 같은 직무 공고에 흔한 문장
           <span class="cls cls-info">정보</span> 근무 조건·절차 등
         </div>
+        <p class="hint">문장을 누르면(▸) 판정 이유가 펼쳐집니다.</p>
         <div id="sentence-map"></div>
       </section>
 
@@ -154,8 +205,8 @@
         <dl id="usage" class="usage"></dl>
       </section>
 
-      <section class="card chat" aria-labelledby="chat-title">
-        <h3 id="chat-title">공고와 대화하기</h3>
+      <section class="card chat jump-target" id="chat-card" aria-labelledby="chat-title">
+        <h3 id="chat-title" tabindex="-1">공고와 대화하기</h3>
         <p class="hint">공고에 대해 물어보세요. 답에는 근거 문장이 붙습니다. 공고에 없는 내용은 없다고 답합니다.</p>
         <div id="chat-log" class="chat-log" aria-live="polite"></div>
         <form id="chat-form" class="chat-form">
@@ -167,8 +218,10 @@
     </section>
   </main>
 
+  <a id="chat-fab" class="chat-fab" href="#chat-card" hidden>공고에 질문하기</a>
+
   <footer class="site-footer wrap">
-    <p>JD-Lens v2 · 입력한 공고와 내 자료는 서버에 저장하지 않습니다. 점수나 합격 가능성은 보여 드리지 않습니다.</p>
+    <p>JD-Lens · 입력한 공고와 내 자료는 서버에 저장하지 않습니다. 점수나 합격 가능성은 보여 드리지 않습니다.</p>
   </footer>
 </body>
 </html>

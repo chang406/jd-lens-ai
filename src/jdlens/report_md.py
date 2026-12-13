@@ -11,6 +11,9 @@ DISCLAIMER = "회사 공식 입장이 아니며, 기준일 기준의 공개 자�
 LEVEL_LABELS = {"strong": "강함", "medium": "보통"}
 VERDICT_LABELS = {"proven": "증명됨", "partial": "일부", "missing": "없음"}
 KIND_LABELS = {"new": "새 프로젝트", "reinforce": "기존 자료 보강"}
+GATE_KIND_LABELS = {"experience": "경력", "education": "학력", "other": "그 밖의 조건"}
+REQ_STATUS_LABELS = {"found": "내 자료에 보임", "not_found": "내 자료에 안 보임"}
+NOT_POSTING_WARNING = "입력한 글이 채용공고처럼 보이지 않아요. 아래 결과는 참고만 해 주세요."
 MODE_LABELS = {"basic": "기본 모드 (LLM 없이 규칙으로 분석)", "ai": "AI 모드 (규칙 분석 + AI 보강)"}
 RULE_LABELS = {
     "V1": "공고 근거",
@@ -59,6 +62,23 @@ def _quote_line(report: Report, line_id: int) -> str | None:
     return f"> {_esc(text)} `[줄 {line_id}]`"
 
 
+def coverage_line(report: Report) -> str:
+    """커버리지 한 줄. 강한 신호가 없으면 "0개 중 0개" 대신 보통 신호 기준으로 말한다."""
+    c = report.coverage
+    if c is None:
+        return ""
+    if c.strong_total:
+        return f"강한 신호 {c.strong_total}개 중 증명됨 {c.strong_proven}개, 일부 {c.strong_partial}개입니다."
+    verdict = {d.signal_id: d.verdict for d in report.diagnoses}
+    medium = [s.signal_id for s in report.signals if s.level == "medium"]
+    if not medium:
+        return "이 공고에는 고유 신호가 없어 신호 기준 요약은 없어요. 아래 공통 요건 확인을 참고해 주세요."
+    proven = sum(1 for sid in medium if verdict.get(sid) == "proven")
+    partial = sum(1 for sid in medium if verdict.get(sid) == "partial")
+    return (f"강한 신호가 없어 보통 신호 기준으로 요약해요: 보통 신호 {len(medium)}개 중 "
+            f"증명됨 {proven}개, 일부 {partial}개입니다.")
+
+
 def to_markdown(report: Report) -> str:
     out: list[str] = []
     w = out.append
@@ -71,6 +91,24 @@ def to_markdown(report: Report) -> str:
         w(f"- 공고 출처: {_esc(report.posting.source_url)}")
     w(f"- {DISCLAIMER}")
     w("")
+
+    if not report.looks_like_posting:
+        w(f"> **주의**: {NOT_POSTING_WARNING}")
+        w("")
+
+    # ---- 지원 걸림 조건 (맨 위)
+    if report.gates:
+        w("## 지원 전에 확인할 조건")
+        w("")
+        w("못 채우면 지원 자체가 어려울 수 있는 조건이에요. 근거 문장을 직접 확인해 주세요.")
+        w("")
+        for g in report.gates:
+            w(f"- **{_esc(g.label)}** ({GATE_KIND_LABELS.get(g.kind, g.kind)})")
+            for sid in g.sent_ids:
+                q = _quote_sent(report, sid)
+                if q:
+                    w(f"  {q}")
+        w("")
 
     sig_name = {s.signal_id: s.name for s in report.signals}
 
@@ -97,12 +135,9 @@ def to_markdown(report: Report) -> str:
     if report.coverage is not None or report.diagnoses:
         w("## 내 자료 진단")
         w("")
-        c = report.coverage
-        if c is not None:
-            if c.strong_total:
-                w(f"강한 신호 {c.strong_total}개 중 증명됨 {c.strong_proven}개, 일부 {c.strong_partial}개입니다.")
-            else:
-                w("강한 신호가 없어 커버리지 요약은 생략합니다.")
+        line = coverage_line(report)
+        if line:
+            w(line)
             w("")
         for d in report.diagnoses:
             name = sig_name.get(d.signal_id, d.signal_id)
@@ -116,6 +151,22 @@ def to_markdown(report: Report) -> str:
                 if q:
                     w(q)
                     w("")
+
+    # ---- 공통 요건 확인
+    if report.requirement_checks:
+        found = [c for c in report.requirement_checks if c.status == "found"]
+        w("## 공통 요건과 내 자료")
+        w("")
+        w(f"자격 요건·주요 업무의 공통 요건 {len(report.requirement_checks)}개 중 {len(found)}개가 내 자료에 보여요. "
+          "(판정이 아니라 관련 말이 보이는지만 확인했어요.)")
+        w("")
+        for c in report.requirement_checks:
+            text = report.posting.text_of(c.sent_id)
+            if text is None:
+                continue
+            lines = f" — 내 자료 줄 {', '.join(map(str, c.line_ids))}" if c.line_ids else ""
+            w(f"- [{REQ_STATUS_LABELS.get(c.status, c.status)}] {_esc(c.item)}: {_esc(text)} `[{c.sent_id}]`{lines}")
+        w("")
 
     # ---- 제안
     if report.proposals:
@@ -225,4 +276,4 @@ def to_markdown(report: Report) -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
-__all__ = ["to_markdown"]
+__all__ = ["coverage_line", "to_markdown"]

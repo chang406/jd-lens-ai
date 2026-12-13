@@ -419,3 +419,35 @@ def test_reverify_catches_tampered_client_report():
     if r.diagnoses:
         assert ("V5", f"진단:{r.diagnoses[0].signal_id}") in rules
     assert any("다시 검사" in n for n in out.notices)
+
+
+# ---------------- 검토 반영: 채용공고처럼 보이지 않는 입력 ----------------
+
+
+@pytest.mark.parametrize("text", [
+    "된장찌개 레시피\n멸치 육수를 낸다\n된장을 풀고 두부와 애호박을 넣는다\n10분 더 끓이면 완성",
+    "안녕 하세요",
+])
+def test_not_a_posting_gets_notice(text):
+    from jdlens.pipeline import NOT_POSTING_NOTICE
+
+    r = analyze_text(text, today=TODAY)
+    assert r.looks_like_posting is False
+    assert r.notices[0] == NOT_POSTING_NOTICE
+
+
+@pytest.mark.parametrize("name", [
+    "posting_synthetic_a.txt", "posting_synthetic_b.txt", "posting_synthetic_c.txt", "posting_wanted_style.txt",
+])
+def test_fixture_postings_look_like_postings(name):
+    from jdlens.pipeline import NOT_POSTING_NOTICE
+
+    text = (Path(__file__).parent / "fixtures" / name).read_text(encoding="utf-8")
+    r = analyze_text(text, today=TODAY)
+    assert r.looks_like_posting is True and NOT_POSTING_NOTICE not in r.notices
+
+
+def test_posting_without_headings_but_with_job_content_is_a_posting():
+    text = ("Kubernetes 클러스터를 운영할 MLOps 엔지니어를 찾습니다. Python과 Docker 경험이 필요합니다. "
+            "CI/CD 파이프라인을 구축하고 모니터링 체계를 만듭니다.")
+    assert analyze_text(text, today=TODAY).looks_like_posting is True

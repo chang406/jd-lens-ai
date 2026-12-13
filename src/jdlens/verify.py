@@ -34,6 +34,8 @@ P_PROPOSAL = "제안:"
 P_REWRITE = "고쳐쓰기:"
 P_FACT = "동향:"
 P_HYP = "가설:"
+P_GATE = "걸림조건:"
+P_REQ = "요건확인:"
 CHAT_ITEM = "대화"
 
 
@@ -219,6 +221,28 @@ def _v1_hypotheses(report: Report, ctx: VerifyContext) -> list[Violation]:
     return out
 
 
+def _v1_v5_gates_requirements(report: Report, ctx: VerifyContext) -> list[Violation]:
+    """걸림 조건의 문장 ID(V1), 공통 요건 확인의 문장 ID(V1)·줄 번호(V5)가 실제로 있는가."""
+    out: list[Violation] = []
+    known = ctx.posting.ids()
+    for k, g in enumerate(report.gates):
+        unknown = [s for s in g.sent_ids if s not in known]
+        if unknown:
+            out.append(Violation(rule="V1", item_id=f"{P_GATE}{k}", reason=f"공고에 없는 문장 ID: {', '.join(unknown)}"))
+    line_ids = {ln.line_id for ln in ctx.materials.lines} if ctx.materials else set()
+    for c in report.requirement_checks:
+        item = P_REQ + c.sent_id
+        if c.sent_id not in known:
+            out.append(Violation(rule="V1", item_id=item, reason=f"공고에 없는 문장 ID: {c.sent_id}"))
+            continue
+        bad = [i for i in c.line_ids if i not in line_ids]
+        if bad:
+            out.append(Violation(rule="V5", item_id=item, reason=f"없는 줄 번호: {', '.join(map(str, bad))}"))
+        elif c.status == "found" and not c.line_ids:
+            out.append(Violation(rule="V5", item_id=item, reason="자료에 보인다고 했는데 근거 줄 없음"))
+    return out
+
+
 def _v3_facts_only(report: Report, ctx: VerifyContext) -> list[Violation]:
     """V2(페이지 대조)를 할 수 없을 때(연 페이지 본문이 없을 때)의 날짜 검사만."""
     pages = {f.url: normalize_ws(f.quote) for f in report.facts}
@@ -241,6 +265,7 @@ def verify(report: Report, ctx: VerifyContext, *, check_external: bool = True) -
         *_v6_rewrites(report, ctx),
         *facts,
         *_v1_hypotheses(report, ctx),
+        *_v1_v5_gates_requirements(report, ctx),
     ]
 
 
@@ -324,6 +349,13 @@ def apply(report: Report, violations: list[Violation]) -> Report:
         h.based_on = based
         hyps.append(h)
     r.hypotheses = hyps
+
+    bad_gate = _ids(violations, P_GATE)
+    if bad_gate:
+        r.gates = [g for k, g in enumerate(r.gates) if str(k) not in bad_gate]
+    bad_req = _ids(violations, P_REQ)
+    if bad_req:
+        r.requirement_checks = [c for c in r.requirement_checks if c.sent_id not in bad_req]
 
     if r.coverage is not None:
         r.coverage = _coverage(r)

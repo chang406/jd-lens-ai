@@ -1,4 +1,4 @@
-/* JD-Lens v2 화면. 빌드 단계 없음.
+/* JD-Lens 화면. 빌드 단계 없음.
  * 보안: 데이터는 모두 textContent / DOM API로만 그린다 (HTML 문자열 삽입 금지).
  * 인용 글자는 report.posting / report.materials 에서 ID로 꺼낸다 (DECISION A2).
  * 신호 점수 숫자는 화면에 보이지 않는다 (이유만 말로).
@@ -8,7 +8,9 @@
 
   var LEVEL = { strong: "강함", medium: "보통" };
   var CLS = { unique: "고유", common: "공통", info: "정보" };
-  var VERDICT = { proven: "증명됨", partial: "일부", missing: "없음" };
+  // 판정은 "자료에 근거 문장이 보이는가"만 본다: 실력 평가처럼 읽히지 않게 '근거 있음'으로 쓴다
+  var VERDICT = { proven: "근거 있음", partial: "일부", missing: "없음" };
+  var GATE_KIND = { experience: "경력", education: "학력", other: "조건" };
   var SECTION = { intro: "회사·팀 소개", duties: "주요 업무", required: "자격 요건", preferred: "우대 사항", etc: "기타" };
   var SECTION_ORDER = ["intro", "duties", "required", "preferred", "etc"];
   var BREAKDOWN = {
@@ -23,8 +25,39 @@
     V1: "공고 근거 없음", V2: "외부 근거 불일치", V3: "날짜 문제", V4: "공통 문장만으로 된 신호",
     V5: "내 자료 근거 없음", V6: "원문에 없는 내용", V7: "제안 연결·기간 문제"
   };
+  var QUOTES_SHOWN = 2;
 
-  var state = { mode: "basic", report: null, inputTab: "url", busy: false };
+  // 체험용 합성 공고·이력서 (실제 회사·인물과 관계없음)
+  var SAMPLE_POSTING = [
+    "# title: [가상] 리프트랩 AI 인프라 엔지니어",
+    "리프트랩 플랫폼팀은 연구자가 모델 실험에만 집중하도록 GPU 학습 인프라를 만드는 팀입니다.",
+    "[주요 업무]",
+    "- 사내 GPU 클러스터의 학습 작업 스케줄링과 자원 할당을 설계하고 운영합니다.",
+    "- 연구자가 직접 실험 환경을 띄울 수 있는 셀프서비스 도구를 개발합니다.",
+    "- 학습 작업 실패 원인을 추적하는 모니터링·알림 체계를 만듭니다.",
+    "- 폐쇄망 고객사에 학습 플랫폼을 설치하고 업그레이드 과정을 자동화합니다.",
+    "[자격 요건]",
+    "- 인프라 또는 백엔드 개발 실무 경력 3년 이상",
+    "- Linux와 Docker 컨테이너 환경에 대한 이해",
+    "- Python 또는 Go로 운영 도구를 만들어 본 경험",
+    "[우대 사항]",
+    "- Kubernetes 기반 서비스 운영 경험",
+    "- Slurm, Kueue 같은 배치 스케줄러 사용 경험",
+    "- 장애 회고 문서를 작성하고 팀에 공유해 본 경험",
+    "우리 팀은 무엇보다 반복되는 문제를 도구로 없애는 태도를 가장 중요하게 생각합니다."
+  ].join("\n");
+  var SAMPLE_MATERIALS = [
+    "김예시 | sample@example.com",
+    "예시대학교 컴퓨터공학과 졸업",
+    "예시스타트업 백엔드 인턴 (6개월)",
+    "- FastAPI로 사내 데이터 조회 API를 만들고 Docker로 배포했습니다.",
+    "- 반복되던 배치 실패를 Python 스크립트로 감지해 메신저 알림을 보내도록 자동화했습니다.",
+    "- 장애 대응 과정을 위키 문서로 정리해 팀에 공유했습니다.",
+    "개인 프로젝트: 집 GPU 서버의 학습 작업 대기열을 관리하는 간단한 CLI 도구",
+    "기술: Python, Linux, Docker, Git"
+  ].join("\n");
+
+  var state = { mode: "basic", report: null, inputTab: "text", busy: false, chatVisible: false };
 
   // ---------------------------------------------------------------- DOM 도우미
 
@@ -58,6 +91,16 @@
 
   function show(node, on) { node.hidden = !on; }
 
+  function reducedMotion() {
+    return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  function scrollAndFocus(target, focusNode, block) {
+    if (!target) return;
+    target.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: block || "start" });
+    if (focusNode) focusNode.focus({ preventScroll: true });
+  }
+
   function sentText(report, sid) {
     var list = (report.posting && report.posting.sentences) || [];
     for (var i = 0; i < list.length; i++) if (list[i].sent_id === sid) return list[i].text;
@@ -78,6 +121,27 @@
 
   function sentDomId(sid) { return "sent-" + String(sid).replace(/[^A-Za-z0-9_-]/g, "_"); }
 
+  function sectionOf(sid) { return SECTION[String(sid).split("-")[0]] || ""; }
+
+  /** 공고 원문 인용 한 줄: “문장” ✓ 원문 확인됨 · 섹션 */
+  function postingQuote(report, sid) {
+    var t = sentText(report, sid);
+    if (t === null) return null;
+    return [el("q", null, t), " ",
+      el("span", { className: "verified", title: "공고 원문에서 그대로 가져온 문장입니다" }, "원문 확인됨"),
+      " ", el("span", { className: "section-tag" }, sectionOf(sid))];
+  }
+
+  function materialLines(report, lineIds) {
+    var ul = el("ul", { className: "evidence-lines" });
+    (lineIds || []).forEach(function (lid) {
+      var t = lineText(report, lid);
+      if (t === null) return;
+      ul.appendChild(el("li", null, el("span", { className: "line-no" }, lid + "번 줄"), " ", el("q", null, t)));
+    });
+    return ul.childNodes.length ? ul : null;
+  }
+
   // ---------------------------------------------------------------- API
 
   function readError(res) {
@@ -85,8 +149,19 @@
       var err = new Error((body && body.error) || "요청을 처리하지 못했습니다. (" + res.status + ")");
       err.status = res.status;
       err.body = body || {};
+      var ra = parseInt(res.headers.get("Retry-After") || "", 10);
+      if (!isNaN(ra) && ra > 0) err.retryAfter = ra;
       throw err;
     });
+  }
+
+  function errorText(err, fallback) {
+    if (err && err.status === 429) {
+      return err.retryAfter
+        ? "요청이 너무 많습니다. " + err.retryAfter + "초 뒤에 다시 시도해 주세요."
+        : "요청이 너무 많습니다. 잠시 뒤에 다시 시도해 주세요.";
+    }
+    return (err && err.message) || fallback;
   }
 
   function postJSON(url, payload) {
@@ -122,9 +197,11 @@
 
   // ---------------------------------------------------------------- 입력 폼
 
+  var TABS = [["text", "tab-text", "panel-text"], ["url", "tab-url", "panel-url"]];
+
   function selectTab(name, focus) {
     state.inputTab = name;
-    [["url", "tab-url", "panel-url"], ["text", "tab-text", "panel-text"]].forEach(function (t) {
+    TABS.forEach(function (t) {
       var on = t[0] === name;
       var tab = $(t[1]);
       tab.setAttribute("aria-selected", on ? "true" : "false");
@@ -154,6 +231,22 @@
     box.hidden = !msg;
   }
 
+  /** 입력 칸 바로 아래 오류. which: "text" | "url" */
+  function setFieldError(which, msg) {
+    var input = which === "url" ? $("posting-url") : $("posting-text");
+    var box = $(which + "-error");
+    if (which === "url") $("url-error-text").textContent = msg || "";
+    else box.textContent = msg || "";
+    box.hidden = !msg;
+    if (msg) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
+  }
+
+  function clearErrors() {
+    showFormError("");
+    setFieldError("text", "");
+    setFieldError("url", "");
+  }
+
   function collectOptions() {
     return {
       prep_weeks: parseInt($("opt-weeks").value, 10) || 2,
@@ -163,15 +256,57 @@
     };
   }
 
+  function updateCount() {
+    $("posting-count").textContent = $("posting-text").value.length.toLocaleString("ko-KR");
+  }
+
+  function fillSample() {
+    selectTab("text", false);
+    clearErrors();
+    $("posting-text").value = SAMPLE_POSTING;
+    $("materials-text").value = SAMPLE_MATERIALS;
+    updateCount();
+    $("sample-status").textContent = "샘플 공고와 샘플 이력서를 채웠습니다. 가상의 회사·인물입니다. [분석하기]를 눌러 보세요.";
+    $("analyze-btn").focus();
+  }
+
+  function inputSummaryText(useUrl, url, text, report) {
+    var parts = [];
+    if (useUrl) {
+      var host = url;
+      try { host = new URL(url).host; } catch (e) { /* 그대로 */ }
+      parts.push("공고 URL " + host);
+    } else {
+      parts.push("공고 텍스트 " + text.length.toLocaleString("ko-KR") + "자");
+    }
+    var n = report.materials && report.materials.lines ? report.materials.lines.length : 0;
+    parts.push(n ? "내 자료 " + n + "줄" : "내 자료 없음");
+    return parts.join(" · ");
+  }
+
+  function collapseForm(summary) {
+    $("input-summary-text").textContent = summary;
+    show($("input-summary"), true);
+    show($("form-wrap"), false);
+    $("reopen-btn").setAttribute("aria-expanded", "false");
+  }
+
+  function expandForm() {
+    show($("form-wrap"), true);
+    show($("input-summary"), false);
+    $("reopen-btn").setAttribute("aria-expanded", "true");
+    scrollAndFocus($("input-card"), $("form-title"));
+  }
+
   function onSubmit(ev) {
     ev.preventDefault();
     if (state.busy) return;
-    showFormError("");
+    clearErrors();
     var url = $("posting-url").value.trim();
     var text = $("posting-text").value.trim();
     var useUrl = state.inputTab === "url";
-    if (useUrl && !url) { showFormError("공고 주소를 넣어 주세요."); $("posting-url").focus(); return; }
-    if (!useUrl && !text) { showFormError("공고 내용을 붙여넣어 주세요."); $("posting-text").focus(); return; }
+    if (useUrl && !url) { setFieldError("url", "공고 주소를 넣어 주세요."); $("posting-url").focus(); return; }
+    if (!useUrl && !text) { setFieldError("text", "공고 내용을 붙여넣어 주세요."); $("posting-text").focus(); return; }
 
     var opts = collectOptions();
     var materials = $("materials-text").value.trim();
@@ -198,16 +333,16 @@
     req.then(function (res) { return res.json(); })
       .then(function (report) {
         setBusy(false, "분석이 끝났습니다.");
+        collapseForm(inputSummaryText(useUrl, url, text, report));
         renderReport(report);
       })
       .catch(function (err) {
         setBusy(false, "");
-        var msg = err && err.message ? err.message : "요청을 처리하지 못했습니다.";
-        if (err && err.body && err.body.need_text) {
-          selectTab("text", false);
-          msg += " 텍스트 붙여넣기 칸으로 바꿔 두었습니다.";
-          showFormError(msg);
-          $("posting-text").focus();
+        var msg = errorText(err, "요청을 처리하지 못했습니다.");
+        if (useUrl && err && err.body && err.body.need_text) {
+          // 오류는 URL 칸 바로 아래에, 텍스트 탭으로 바꾸는 버튼과 함께
+          setFieldError("url", msg);
+          $("posting-url").focus();
           return;
         }
         showFormError(msg);
@@ -219,10 +354,14 @@
   function renderReport(report) {
     state.report = report;
     if (report.mode) setMode(report.mode === "ai" ? "ai" : state.mode);
+    show($("dl-error"), false);
     renderMeta(report);
-    renderNotices(report);
+    var restNotices = renderPostingWarning(report);
+    renderGates(report);
+    renderSummary(report);
+    renderNotices(restNotices);
     renderSignals(report);
-    renderDiagnosis(report);
+    renderMaterials(report);
     renderProposals(report);
     renderRewrites(report);
     renderTrends(report);
@@ -231,7 +370,9 @@
     renderUsage(report);
     clear($("chat-log"));
     show($("results"), true);
-    $("results-title").focus();
+    renderNav();
+    updateFab();
+    scrollAndFocus($("results"), $("results-title"));
   }
 
   function fmtDate(iso) {
@@ -243,10 +384,7 @@
 
   function renderMeta(report) {
     var p = report.posting || {};
-    var parts = [];
-    if (p.title) parts.push(p.title);
-    parts.push("기준일 " + fmtDate(report.generated_at));
-    parts.push(report.mode === "ai" ? "AI 모드" : "기본 모드");
+    var parts = ["기준일 " + fmtDate(report.generated_at), report.mode === "ai" ? "AI 모드" : "기본 모드"];
     var meta = $("report-meta");
     clear(meta);
     append(meta, parts.join(" · "));
@@ -255,10 +393,97 @@
     }
   }
 
-  function renderNotices(report) {
+  /** 공고처럼 보이지 않으면 맨 위 경고. 경고에 쓴 안내는 아래 안내 목록에서 뺀다. 남은 안내를 돌려준다. */
+  function renderPostingWarning(report) {
+    var notices = (report.notices || []).slice();
+    var bad = report.looks_like_posting === false;
+    show($("posting-warning"), bad);
+    if (!bad) return notices;
+    var idx = -1;
+    for (var i = 0; i < notices.length; i++) {
+      if (/공고/.test(notices[i]) && /(않|아닌|아니|보이지|어려)/.test(notices[i])) { idx = i; break; }
+    }
+    var text = idx >= 0 ? notices.splice(idx, 1)[0]
+      : "입력한 내용이 채용공고처럼 보이지 않습니다. 아래 결과는 정확하지 않을 수 있어요. 공고 본문을 다시 붙여넣어 주세요.";
+    $("posting-warning-text").textContent = text;
+    return notices;
+  }
+
+  function renderGates(report) {
+    var gates = report.gates || [];
+    var ul = $("gates");
+    clear(ul);
+    show($("gates-card"), gates.length > 0);
+    gates.forEach(function (g) {
+      var quotes = el("ul", { className: "evidence" });
+      (g.sent_ids || []).forEach(function (sid) {
+        var q = postingQuote(report, sid);
+        if (q) quotes.appendChild(el("li", null, q));
+      });
+      ul.appendChild(el("li", { className: "gate" },
+        el("div", { className: "gate-head" },
+          el("span", { className: "badge badge-gate" }, GATE_KIND[g.kind] || "조건"),
+          el("strong", null, g.label)),
+        quotes.childNodes.length ? quotes : null));
+    });
+  }
+
+  function strongCount(report) {
+    return (report.signals || []).filter(function (s) { return s.level === "strong"; }).length;
+  }
+
+  function coverageText(cov) {
+    if (!cov) return "";
+    if (!cov.strong_total) return "이 공고에는 강한 신호가 없어요. 보통 신호에 대한 판정을 아래에서 확인해 주세요.";
+    return "강한 신호 " + cov.strong_total + "개 중 근거 있음 " + cov.strong_proven + "개" +
+      (cov.strong_partial ? ", 일부 " + cov.strong_partial + "개" : "");
+  }
+
+  function summaryLink(href, label, value) {
+    return el("li", null, el("a", { href: href, className: "summary-item", onclick: onJumpLink },
+      el("span", { className: "summary-label" }, label), el("span", { className: "summary-value" }, value)));
+  }
+
+  function renderSummary(report) {
+    var p = report.posting || {};
+    var company = report.options && report.options.company;
+    var head = [company, p.title].filter(function (x) { return x; }).join(" · ");
+    var h = $("summary-heading");
+    h.textContent = head;
+    show(h, !!head);
+
+    var ul = $("summary");
+    clear(ul);
+    var sigs = report.signals || [];
+    ul.appendChild(summaryLink("#signals-card", "이 공고만의 신호",
+      sigs.length ? sigs.length + "개 (강함 " + strongCount(report) + "개)" : "찾지 못함"));
+    var gates = report.gates || [];
+    if (gates.length) ul.appendChild(summaryLink("#gates-card", "걸림 조건", gates.length + "건 · 지원 전 확인"));
+    else ul.appendChild(el("li", null, el("span", { className: "summary-item" },
+      el("span", { className: "summary-label" }, "걸림 조건"), el("span", { className: "summary-value" }, "찾지 못함"))));
+    if (report.materials) {
+      var bits = [];
+      if ((report.diagnoses || []).length && report.coverage) {
+        var cov = report.coverage;
+        bits.push(cov.strong_total ? "강한 신호 " + cov.strong_total + "개 중 근거 있음 " + cov.strong_proven + "개" : "강한 신호 없음");
+      }
+      var checks = report.requirement_checks || [];
+      if (checks.length) {
+        var found = checks.filter(function (c) { return c.status === "found"; }).length;
+        bits.push("공통 요건 " + checks.length + "개 중 " + found + "개 보임");
+      }
+      ul.appendChild(summaryLink("#materials-card", "내 자료", bits.length ? bits.join(" · ") : "확인 결과 보기"));
+    } else {
+      ul.appendChild(el("li", null, el("span", { className: "summary-item" },
+        el("span", { className: "summary-label" }, "내 자료"),
+        el("span", { className: "summary-value" }, "넣지 않음 · 넣으면 신호별 근거를 확인해 드려요"))));
+    }
+  }
+
+  function renderNotices(notices) {
     var ul = $("notices");
     clear(ul);
-    (report.notices || []).forEach(function (n) { ul.appendChild(el("li", { className: "alert alert-info" }, n)); });
+    notices.forEach(function (n) { ul.appendChild(el("li", { className: "alert alert-info" }, n)); });
   }
 
   function judgementMap(report) {
@@ -272,25 +497,40 @@
     clear(box);
     var sigs = report.signals || [];
     if (!sigs.length) {
-      box.appendChild(el("p", { className: "empty" }, "이 공고에서 두드러지는 신호를 찾지 못했습니다. 공고 문장 지도에서 문장별 판정을 확인해 주세요."));
+      box.appendChild(el("p", { className: "empty-state" }, "이 공고에서 두드러지는 신호를 찾지 못했습니다. 공고 문장 지도에서 문장별 판정을 확인해 주세요."));
       return;
     }
     sigs.forEach(function (s) {
       var quotes = el("ul", { className: "evidence" });
+      var extra = [];
       (s.sent_ids || []).forEach(function (sid) {
-        var t = sentText(report, sid);
-        if (t === null) return;
-        quotes.appendChild(el("li", null,
-          el("q", null, t), " ",
-          el("span", { className: "verified", title: "공고 원문에서 그대로 가져온 문장입니다" }, "원문 확인됨"),
-          " ", el("span", { className: "section-tag" }, SECTION[sid.split("-")[0]] || "")));
+        var q = postingQuote(report, sid);
+        if (!q) return;
+        var li = el("li", null, q);
+        if (quotes.childNodes.length >= QUOTES_SHOWN) { li.hidden = true; extra.push(li); }
+        quotes.appendChild(li);
       });
+      var more = null;
+      if (extra.length) {
+        var moreLabel = "근거 더 보기 (" + extra.length + "개)";
+        more = el("button", {
+          type: "button", className: "link-btn", "aria-expanded": "false",
+          onclick: function (ev) {
+            var b = ev.currentTarget;
+            var open = b.getAttribute("aria-expanded") !== "true";
+            extra.forEach(function (li) { li.hidden = !open; });
+            b.setAttribute("aria-expanded", open ? "true" : "false");
+            b.textContent = open ? "근거 접기" : moreLabel;
+          }
+        }, moreLabel);
+      }
       var reasons = el("ul", { className: "reasons" });
       Object.keys(s.breakdown || {}).forEach(function (k) {
         if (BREAKDOWN[k]) reasons.appendChild(el("li", null, BREAKDOWN[k]));
       });
       var card = el("article", {
         className: "signal level-" + (s.level === "strong" ? "strong" : "medium"),
+        id: "signal-" + String(s.signal_id).replace(/[^A-Za-z0-9_-]/g, "_"),
         dataset: { signal: s.signal_id }
       },
         el("div", { className: "signal-head" },
@@ -298,9 +538,10 @@
           el("h4", null, s.name),
           s.named_by === "ai" ? el("span", { className: "badge badge-soft" }, "AI 이름") : null),
         quotes,
+        more,
         reasons.childNodes.length ? el("div", { className: "why" }, el("span", { className: "why-label" }, "이렇게 본 이유"), reasons) : null,
         el("button", {
-          type: "button", className: "btn btn-small",
+          type: "button", className: "btn btn-small map-btn",
           "aria-pressed": "false",
           onclick: function (ev) { toggleHighlight(s, ev.currentTarget); }
         }, "문장 지도에서 보기"));
@@ -308,28 +549,44 @@
     });
   }
 
-  function toggleHighlight(signal, btn) {
-    var already = btn.getAttribute("aria-pressed") === "true";
+  function clearHighlights() {
     document.querySelectorAll(".sentence.hl").forEach(function (n) { n.classList.remove("hl"); });
-    document.querySelectorAll("#signals button[aria-pressed]").forEach(function (b) { b.setAttribute("aria-pressed", "false"); });
-    if (already) return;
-    btn.setAttribute("aria-pressed", "true");
-    var first = null;
-    (signal.sent_ids || []).forEach(function (sid) {
-      var n = $(sentDomId(sid));
-      if (n) { n.classList.add("hl"); if (!first) first = n; }
-    });
-    if (first) { first.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    document.querySelectorAll(".hl-label").forEach(function (n) { n.parentNode.removeChild(n); });
   }
 
-  function scrollToSentence(sid) {
-    var n = $(sentDomId(sid));
-    if (!n) return;
-    document.querySelectorAll(".sentence.hl").forEach(function (x) { x.classList.remove("hl"); });
-    n.classList.add("hl");
-    n.scrollIntoView({ behavior: "smooth", block: "center" });
-    var summary = n.querySelector("summary");
-    if (summary) summary.focus();
+  /** 문장들을 강조하고 이름표를 붙인 뒤, 첫 문장으로 옮겨 포커스한다. back: {text, node, focus} */
+  function highlightSentences(sids, label, back) {
+    clearHighlights();
+    var first = null;
+    (sids || []).forEach(function (sid) {
+      var n = $(sentDomId(sid));
+      if (!n) return;
+      n.classList.add("hl");
+      var tag = el("div", { className: "hl-label" }, el("span", { className: "hl-name" }, label));
+      if (!first) {
+        first = n;
+        tag.appendChild(el("button", {
+          type: "button", className: "link-btn back-btn",
+          onclick: function () { clearHighlights(); scrollAndFocus(back.node, back.focus, "center"); }
+        }, back.text));
+      }
+      n.insertBefore(tag, n.firstChild);
+    });
+    if (first) scrollAndFocus(first, first, "center");
+  }
+
+  function toggleHighlight(signal, btn) {
+    var already = btn.getAttribute("aria-pressed") === "true";
+    document.querySelectorAll("#signals button[aria-pressed]").forEach(function (b) { b.setAttribute("aria-pressed", "false"); });
+    if (already) { clearHighlights(); return; }
+    btn.setAttribute("aria-pressed", "true");
+    var card = btn.closest(".signal");
+    highlightSentences(signal.sent_ids, "신호: " + signal.name, { text: "← 신호로 돌아가기", node: card, focus: btn });
+  }
+
+  function scrollToSentence(sid, chip) {
+    document.querySelectorAll("#signals button[aria-pressed]").forEach(function (b) { b.setAttribute("aria-pressed", "false"); });
+    highlightSentences([sid], "대화 근거", { text: "← 대화로 돌아가기", node: $("chat-card"), focus: chip });
   }
 
   function renderMap(report) {
@@ -350,9 +607,9 @@
         var detail = el("div", { className: "sent-detail" },
           el("p", null, el("strong", null, "판정 이유: "), j.reason || ""),
           (j.matched_items && j.matched_items.length) ? el("p", null, el("strong", null, "일치한 기준선 항목: "), j.matched_items.join(", ")) : null);
-        ol.appendChild(el("li", { id: sentDomId(s.sent_id), className: "sentence cls-bg-" + cls, dataset: { sid: s.sent_id } },
+        ol.appendChild(el("li", { id: sentDomId(s.sent_id), className: "sentence cls-bg-" + cls, tabindex: "-1", dataset: { sid: s.sent_id } },
           el("details", null,
-            el("summary", { title: j.reason || "" },
+            el("summary", null,
               el("span", { className: "cls cls-" + cls }, CLS[cls]), " ",
               el("span", { className: "sent-text" }, s.text)),
             detail)));
@@ -361,32 +618,57 @@
     });
   }
 
-  function renderDiagnosis(report) {
-    var card = $("diagnosis-card");
+  function renderMaterials(report) {
+    var card = $("materials-card");
+    show(card, !!report.materials);
+    if (!report.materials) return;
+
+    // 신호별 근거
     var diags = report.diagnoses || [];
-    if (!report.materials || !diags.length) { show(card, false); return; }
-    show(card, true);
-    var cov = report.coverage;
-    $("coverage").textContent = cov
-      ? "강한 신호 " + cov.strong_total + "개 중 " + cov.strong_proven + "개 증명" + (cov.strong_partial ? ", " + cov.strong_partial + "개 일부" : "")
-      : "";
+    var hasDiag = diags.length > 0;
+    show($("coverage"), hasDiag);
+    show($("verdict-help"), hasDiag);
+    show($("diagnosis-wrap"), hasDiag);
+    show($("diagnosis-empty"), !hasDiag);
+    $("diagnosis-empty").textContent = (report.signals || []).length
+      ? "신호별 근거를 확인하지 못했습니다. 아래 공통 요건과 위 안내를 참고해 주세요."
+      : "이 공고에서 두드러지는 신호를 찾지 못해 신호별 근거 확인은 건너뛰었습니다. 아래 공통 요건 확인과 위 안내를 참고해 주세요.";
+    $("coverage").textContent = hasDiag ? coverageText(report.coverage) : "";
     var tbody = $("diagnosis-table").querySelector("tbody");
     clear(tbody);
     diags.forEach(function (d) {
-      var lines = el("ul", { className: "evidence-lines" });
-      (d.line_ids || []).forEach(function (lid) {
-        var t = lineText(report, lid);
-        if (t === null) return;
-        lines.appendChild(el("li", null, el("span", { className: "line-no" }, lid + "번 줄"), " ", el("q", null, t)));
-      });
-      var cell = el("td", null, lines.childNodes.length ? lines : el("span", { className: "muted" }, "근거 줄 없음"),
-        d.note ? el("p", { className: "note" }, d.note) : null);
+      var lines = materialLines(report, d.line_ids);
       var v = VERDICT[d.verdict] ? d.verdict : "missing";
       tbody.appendChild(el("tr", null,
         el("th", { scope: "row" }, signalName(report, d.signal_id)),
-        el("td", null, el("span", { className: "chip verdict-" + v }, VERDICT[v])),
-        cell));
+        el("td", { "data-label": "판정" }, el("span", { className: "chip verdict-" + v }, VERDICT[v])),
+        el("td", { "data-label": "근거 줄" }, lines || el("span", { className: "muted" }, "근거 줄 없음"),
+          d.note ? el("p", { className: "note" }, d.note) : null)));
     });
+
+    // 공통 요건
+    var checks = report.requirement_checks || [];
+    var box = $("checks");
+    clear(box);
+    show($("checks-empty"), !checks.length);
+    $("checks-empty").textContent = "자격 요건에서 확인할 공통 요건을 찾지 못했습니다.";
+    if (!checks.length) return;
+    var found = checks.filter(function (c) { return c.status === "found"; });
+    var missing = checks.filter(function (c) { return c.status !== "found"; });
+    function group(title, cls, list, withLines) {
+      var ul = el("ul", { className: "check-list" });
+      list.forEach(function (c) {
+        var src = sentText(report, c.sent_id);
+        ul.appendChild(el("li", { className: "check " + cls },
+          el("strong", null, c.item),
+          src !== null ? el("p", { className: "check-src" }, el("span", { className: "section-tag" }, "공고: "), el("q", null, src)) : null,
+          withLines ? materialLines(report, c.line_ids) : null));
+      });
+      if (!list.length) ul.appendChild(el("li", { className: "muted" }, "없음"));
+      return el("div", { className: "check-group" }, el("h5", null, title + " (" + list.length + "개)"), ul);
+    }
+    box.appendChild(group("내 자료에 보이는 것", "check-found", found, true));
+    box.appendChild(group("내 자료에 안 보이는 것", "check-missing", missing, false));
   }
 
   function renderProposals(report) {
@@ -488,6 +770,46 @@
     rows.forEach(function (r) { dl.appendChild(el("div", null, el("dt", null, r[0]), el("dd", null, r[1]))); });
   }
 
+  // ---------------------------------------------------------------- 바로가기·대화 버튼
+
+  var NAV = [
+    ["signals-card", "신호"], ["gates-card", "걸림 조건"], ["materials-card", "내 자료"],
+    ["proposals-card", "포폴 제안"], ["map-card", "문장 지도"], ["chat-card", "대화"]
+  ];
+
+  function onJumpLink(ev) {
+    var href = ev.currentTarget.getAttribute("href") || "";
+    var target = $(href.slice(1));
+    if (!target) return;
+    ev.preventDefault();
+    var heading = target.querySelector("h3[tabindex]");
+    if (target.id === "chat-card") heading = $("chat-input");
+    scrollAndFocus(target, heading);
+  }
+
+  function renderNav() {
+    var ul = $("section-nav-list");
+    clear(ul);
+    NAV.forEach(function (n) {
+      var target = $(n[0]);
+      if (!target || target.hidden) return;
+      ul.appendChild(el("li", null, el("a", { href: "#" + n[0], onclick: onJumpLink }, n[1])));
+    });
+  }
+
+  function updateFab() {
+    show($("chat-fab"), !!state.report && !$("results").hidden && !state.chatVisible);
+  }
+
+  function watchChat() {
+    if (!("IntersectionObserver" in window)) return;
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { state.chatVisible = e.isIntersecting; });
+      updateFab();
+    }, { threshold: 0.15 });
+    io.observe($("chat-card"));
+  }
+
   // ---------------------------------------------------------------- 대화
 
   function onChat(ev) {
@@ -511,19 +833,19 @@
           if (t === null) return;
           chips.appendChild(el("button", {
             type: "button", className: "chip chip-sent", title: "문장 지도에서 보기",
-            onclick: function () { scrollToSentence(sid); }
+            onclick: function (e) { scrollToSentence(sid, e.currentTarget); }
           }, t));
         });
         var node = el("div", { className: "msg msg-a" + (ans.found ? "" : " not-found") },
           el("span", { className: "who" }, ans.answered_by === "ai" ? "답 (AI)" : "답"),
           el("p", null, ans.answer),
           (ans.notices || []).length ? el("div", { className: "muted" }, (ans.notices || []).map(function (n) { return el("p", { className: "muted" }, n); })) : null,
-          chips.childNodes.length ? el("div", null, el("span", { className: "muted" }, "근거 문장"), chips) : null);
+          chips.childNodes.length ? el("div", null, el("span", { className: "muted" }, "근거 문장 (누르면 문장 지도로 이동)"), chips) : null);
         log.replaceChild(node, pending);
         input.value = "";
       })
       .catch(function (err) {
-        log.replaceChild(el("div", { className: "msg msg-a alert-error" }, err.message || "답을 받지 못했습니다."), pending);
+        log.replaceChild(el("div", { className: "msg msg-a msg-error" }, errorText(err, "답을 받지 못했습니다.")), pending);
       })
       .then(function () { btn.disabled = false; input.focus(); });
   }
@@ -539,19 +861,51 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
 
+  /** 서버(app.md_filenames)와 같은 규칙의 ASCII 파일 이름 바탕 */
+  function fileBase(report) {
+    var p = report.posting || {};
+    var src = (p.title || "").trim();
+    if (!src && p.sentences && p.sentences.length) src = p.sentences[0].text;
+    var slug = String(src).slice(0, 200).normalize("NFKD").toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
+    if ((slug.match(/[a-z0-9]/g) || []).length < 2) slug = "report";
+    var d = new Date(report.generated_at || Date.now());
+    if (isNaN(d.getTime())) d = new Date();
+    var day = d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0");
+    return "jd-lens-" + slug + "-" + day;
+  }
+
+  function nameFromDisposition(h) {
+    if (!h) return null;
+    var m = /filename\*=UTF-8''([^;]+)/i.exec(h);
+    if (m) { try { return decodeURIComponent(m[1]); } catch (e) { /* 아래로 */ } }
+    m = /filename="([^"]+)"/i.exec(h);
+    return m ? m[1] : null;
+  }
+
+  function showDlError(msg) {
+    var box = $("dl-error");
+    box.textContent = msg;
+    show(box, true);
+  }
+
   function onDownloadJson() {
     if (!state.report) return;
-    saveBlob(new Blob([JSON.stringify(state.report, null, 2)], { type: "application/json" }), "jd-lens-report.json");
+    saveBlob(new Blob([JSON.stringify(state.report, null, 2)], { type: "application/json" }), fileBase(state.report) + ".json");
   }
 
   function onDownloadMd() {
     if (!state.report) return;
     var btn = $("dl-md");
     btn.disabled = true;
+    show($("dl-error"), false);
+    var fallback = fileBase(state.report) + ".md";
     postJSON("/api/report.md", { report: state.report })
-      .then(function (r) { return r.blob(); })
-      .then(function (b) { saveBlob(b, "jd-lens-report.md"); })
-      .catch(function (err) { showFormError(err.message || "Markdown을 만들지 못했습니다."); })
+      .then(function (r) {
+        var name = nameFromDisposition(r.headers.get("Content-Disposition")) || fallback;
+        return r.blob().then(function (b) { saveBlob(b, name); });
+      })
+      .catch(function (err) { showDlError(errorText(err, "Markdown을 만들지 못했습니다.")); })
       .then(function () { btn.disabled = false; });
   }
 
@@ -563,20 +917,31 @@
     document.querySelector(".tabs").addEventListener("keydown", function (ev) {
       if (ev.key === "ArrowRight" || ev.key === "ArrowLeft" || ev.key === "Home" || ev.key === "End") {
         ev.preventDefault();
-        selectTab(state.inputTab === "url" ? "text" : "url", true);
+        var next = state.inputTab === "url" ? "text" : "url";
+        if (ev.key === "Home") next = "text";
+        if (ev.key === "End") next = "url";
+        selectTab(next, true);
       }
     });
-    $("posting-text").addEventListener("input", function () {
-      $("posting-count").textContent = $("posting-text").value.length.toLocaleString("ko-KR");
+    $("url-to-text").addEventListener("click", function () {
+      setFieldError("url", "");
+      selectTab("text", false);
+      $("posting-text").focus();
     });
+    $("sample-btn").addEventListener("click", fillSample);
+    $("reopen-btn").addEventListener("click", expandForm);
+    $("posting-text").addEventListener("input", updateCount);
     $("opt-proposals").addEventListener("change", syncOptionRows);
     $("opt-trends").addEventListener("change", syncOptionRows);
     $("analyze-form").addEventListener("submit", onSubmit);
     $("chat-form").addEventListener("submit", onChat);
     $("dl-md").addEventListener("click", onDownloadMd);
     $("dl-json").addEventListener("click", onDownloadJson);
-    selectTab("url", false);
+    $("chat-fab").addEventListener("click", onJumpLink);
+    selectTab("text", false);
     syncOptionRows();
+    updateCount();
+    watchChat();
     loadMode();
   }
 

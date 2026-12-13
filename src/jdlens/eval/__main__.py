@@ -1,4 +1,4 @@
-"""python -m jdlens.eval [--split dev|test|all] [--system ours|main|both] ..."""
+"""python -m jdlens.eval [--split dev|test|all] [--system ours|prototype|both] ..."""
 from __future__ import annotations
 
 import argparse
@@ -47,9 +47,9 @@ def render(label: str, res: EvalResult, verbose: bool, show_errors: bool) -> str
 def run(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m jdlens.eval")
     ap.add_argument("--split", choices=["dev", "test", "all"], default="dev")
-    ap.add_argument("--system", choices=["ours", "main", "both"], default="ours")
+    ap.add_argument("--system", choices=["ours", "prototype", "both"], default="ours")
     ap.add_argument("--golden-dir", default=None)
-    ap.add_argument("--main-dir", default="/work/main")
+    ap.add_argument("--prototype-dir", default="/work/prototype", help="초기 프로토타입 체크아웃 (git worktree add <dir> v1-archive)")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--verbose", action="store_true", help="오분류 문장 목록 (dev만)")
     ap.add_argument("--show-test-errors", action="store_true", help="test 셋 오분류 목록도 출력")
@@ -65,10 +65,10 @@ def run(argv: list[str] | None = None) -> int:
         from jdlens.eval.golden import ours_fns
         c, s = ours_fns()
         runs.append(("ours", c, s))
-    if args.system in ("main", "both"):
-        from jdlens.eval.main_adapter import main_classify_fn
-        runs.append(("main(v1: 비공통=고유)", main_classify_fn(args.main_dir, "plain"), None))
-        runs.append(("main(v1: etc=skip)", main_classify_fn(args.main_dir, "skip_etc"), None))
+    if args.system in ("prototype", "both"):
+        from jdlens.eval.prototype_adapter import prototype_classify_fn
+        runs.append(("초기 프로토타입(비공통=고유)", prototype_classify_fn(args.prototype_dir, "plain"), None))
+        runs.append(("초기 프로토타입(etc=skip)", prototype_classify_fn(args.prototype_dir, "skip_etc"), None))
 
     splits = ["dev", "test"] if args.split == "all" else [args.split]
     payload, blocks = {}, []
