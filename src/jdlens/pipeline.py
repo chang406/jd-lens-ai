@@ -3,9 +3,9 @@
 
 순서
   classify → build_signals → (AI) 신호 이름 → 내 자료 → diagnose → (AI) 진단 → coverage
-  → propose → (AI) 제안 → (AI) 회사 동향 → (AI) 고쳐 쓰기 → verify + apply → Report
+  → (AI) 회사 동향 → propose → (AI) 제안 → (AI) 고쳐 쓰기 → verify + apply → Report
 
-- AI 단계는 값이 큰 것부터 돈다 (신호 → 진단 → 제안 → 동향 → 고쳐 쓰기). 비용 상한에 닿으면
+- AI 단계는 값이 큰 것부터 돈다 (신호 → 진단 → 동향 → 제안 → 고쳐 쓰기). 비용 상한에 닿으면
   남은 AI 단계는 건너뛰고 안내 1개를 남긴다.
 - AI 문제(공급자 오류, 형식 오류, 예산 초과, 예외)로 analyze가 예외를 던지는 일은 없다.
   엔진 결과로 마감한다.
@@ -48,6 +48,13 @@ AI_ONLY_NOTICE = "회사 동향은 AI 모드에서만 제공됩니다."
 NO_COMPANY_NOTICE = "회사 동향: 회사 이름을 알 수 없어 건너뛰었습니다 (회사 이름을 직접 넣어 주세요)."
 SKIPPED_NOTICE = "비용 상한에 닿아 남은 AI 단계({steps})를 건너뛰고 기본 결과를 썼습니다."
 CRASH_NOTICE = "{step}: AI 단계에서 예기치 않은 오류가 나 기본 결과를 썼습니다."
+EMPTY_POSTING_NOTICE = "공고에서 분석할 문장을 찾지 못했어요. 공고 본문을 텍스트로 붙여 넣었는지 확인해 주세요."
+NO_SIGNAL_NOTICE = (
+    "이 공고에서는 기준선과 다른 고유 신호를 찾지 못했어요. 문장 대부분이 직무 공통 요건이거나 회사 안내(복리후생·채용 절차)입니다. "
+    "포트폴리오 제안은 공고의 고유 신호에 연결해야 해서 이번에는 만들지 않았어요. "
+    "문장 지도에서 '공통'으로 표시된 요건을 기본기로 준비하시고, 팀 소개·주요 업무가 더 자세한 공고 원문이 있다면 그것으로 다시 분석해 보세요."
+)
+REVERIFY_NOTICE = "내려받기 전에 리포트를 다시 검사해 {n}건을 뺐습니다."
 
 _TITLE_COMPANY_RE = re.compile(r"^\s*[\[【(<「]\s*([^\]】)>」]{1,40}?)\s*[\]】)>」]")
 
@@ -69,19 +76,25 @@ def infer_company(posting: Posting, options: AnalyzeOptions) -> str | None:
 class _RecordingWeb:
     """WebTools를 감싸 이번 실행에서 실제로 연 페이지 본문을 모은다 (V2의 기준)."""
 
-    def __init__(self, inner: WebTools) -> None:
+    def __init__(self, inner: WebTools, usage: Any = None) -> None:
         self.inner = inner
+        self.usage = usage
         self.pages: dict[str, str] = {}
         self.searches = 0
 
     def web_search(self, query: str) -> list[dict]:
+        res = self.inner.web_search(query)
         self.searches += 1
-        return self.inner.web_search(query)
+        if self.usage is not None:
+            self.usage.web_searches += 1
+        return res
 
     def fetch_page(self, url: str) -> dict:
         page = self.inner.fetch_page(url)
         if isinstance(page, dict) and page.get("text"):
             self.pages[url] = str(page["text"])
+            if self.usage is not None:
+                self.usage.pages_fetched += 1
         return page
 
 
@@ -179,23 +192,10 @@ def analyze(
             )
         cov = engine_coverage(signals, diagnoses)
 
-    # F5 제안
+    # F7 회사 동향 (AI 전용) — 제안보다 먼저 돌려 사실을 제안에 넘긴다
     proposals: list[Proposal] = []
     facts: list[Fact] = []
     hypotheses: list[Hypothesis] = []
-    if options.want_proposals and signals:
-        proposals = engine_propose(signals, posting, diagnoses, options.prep_weeks, baseline)
-        if runner is not None:
-            proposals = runner.run(
-                "propose",
-                lambda: enrich.ai_propose(
-                    provider, signals, diagnoses, options.prep_weeks, facts, proposals,  # type: ignore[arg-type]
-                    has_materials=materials is not None,
-                ),
-                proposals,
-            )
-
-    # F7 회사 동향 (AI 전용)
     recorder: _RecordingWeb | None = None
     if options.want_trends:
         if runner is None:
@@ -205,13 +205,26 @@ def analyze(
             if company is None:
                 notices.append(NO_COMPANY_NOTICE)
             else:
-                recorder = _RecordingWeb(web) if web is not None else None
+                recorder = _RecordingWeb(web, getattr(provider, "usage", None)) if web is not None else None
                 trends = runner.run(
                     "trends",
                     lambda: enrich.ai_trends(provider, recorder, company, signals, today),  # type: ignore[arg-type]
                     enrich.Trends(),
                 )
                 facts, hypotheses = list(trends.facts), list(trends.hypotheses)
+
+    # F5 제안 (동향 사실을 알면 함께 넘긴다)
+    if options.want_proposals and signals:
+        proposals = engine_propose(signals, posting, diagnoses, options.prep_weeks, baseline)
+        if runner is not None:
+            proposals = runner.run(
+                "propose",
+                lambda: enrich.ai_propose(
+                    provider, signals, diagnoses, options.prep_weeks, facts, proposals,  # type: ignore[arg-type]
+                    has_materials=materials is not None, posting=posting, materials=materials,
+                ),
+                proposals,
+            )
 
     # F8 고쳐 쓰기 (AI 전용)
     rewrites: list[Rewrite] = []
@@ -251,6 +264,11 @@ def analyze(
         fetched_pages=dict(recorder.pages) if recorder else {},
     )
     report = apply(report, verify(report, ctx))
+    # 빈 결과에는 이유를 남긴다 (신호가 없으면 V7상 제안도 만들 수 없다: 제안은 신호 ID에 연결돼야 한다)
+    if not posting.sentences:
+        notices.insert(0, EMPTY_POSTING_NOTICE)
+    elif not report.signals:
+        notices.insert(0, NO_SIGNAL_NOTICE)
     report.notices = _dedupe(notices)
 
     # F11 사용량
@@ -258,9 +276,6 @@ def analyze(
         usage = getattr(provider, "usage", None)
         if usage is not None:
             report.usage = usage.model_copy()
-            if recorder is not None:
-                report.usage.pages_fetched = max(report.usage.pages_fetched, len(recorder.pages))
-                report.usage.web_searches = max(report.usage.web_searches, recorder.searches)
     return report
 
 
@@ -276,6 +291,56 @@ def analyze_text(
 ) -> Report:
     posting = parse_posting(text, source_url=source_url, title=title)
     return analyze(posting, materials_text, options or AnalyzeOptions(), provider, web, today)
+
+
+# ---------------------------------------------------------------- 다시 검사 (클라이언트가 보낸 리포트)
+
+
+def reverify(report: Report, *, baseline: Baseline | None = None) -> Report:
+    """클라이언트가 돌려보낸 리포트(예: /api/report.md 입력)를 렌더링 전에 다시 검사한다.
+
+    report_md는 순수 렌더러라 받은 리포트를 그대로 그린다. 웹 층은 그리기 전에 이 함수를 불러야 한다.
+    - 판정(judgements)은 믿지 않고 리포트의 공고로 **다시 분류**해 바꾼다 (같은 입력 → 같은 판정).
+    - 신호 점수·강도는 PRD §5.1 규칙으로 다시 계산한다 (고유 문장만). 2점 이하가 되면 V4로 뺀다.
+    - V1·V3·V4·V5·V6·V7을 리포트 자신(공고·내 자료·준비 기간, 기준일 = generated_at 날짜)으로 검사한다.
+    - **V2는 건너뛴다**: 이번 실행에서 연 페이지 본문이 없어 동향 인용을 다시 증명할 수 없다.
+      (동향 사실은 분석 때 V2를 통과한 것이며, 클라이언트가 바꿨는지는 여기서 알 수 없다.)
+    """
+    baseline = baseline or load_baseline()
+    r = report.model_copy(deep=True)
+    r.judgements = classify(r.posting, baseline)
+    extra: list[Violation] = []
+    kept: list[Signal] = []
+    for sg in r.signals:
+        score, bd = score_group(r.posting, r.judgements, list(sg.sent_ids), baseline)
+        level = "strong" if score >= enrich.STRONG_MIN else "medium" if score >= enrich.MEDIUM_MIN else None
+        if level is None:
+            extra.append(Violation(rule="V4", item_id=f"신호:{sg.signal_id}",
+                                   reason=f"고유 근거로 다시 계산한 강도 점수 {score}점 (2점 이하 제외)"))
+        sg.score, sg.breakdown = score, bd
+        if level is not None:
+            sg.level = level  # type: ignore[assignment]
+        kept.append(sg)
+    r.signals = kept
+    ctx = VerifyContext(
+        posting=r.posting,
+        judgements=r.judgements,
+        materials=r.materials,
+        prep_weeks=r.options.prep_weeks,
+        today=r.generated_at.date(),
+        fetched_pages={},
+    )
+    found = verify(r, ctx, check_external=False)
+    flagged = {v.item_id for v in found}
+    violations = found + [v for v in extra if v.item_id not in flagged]
+    before = len(r.excluded)
+    r = apply(r, violations)
+    if r.coverage is not None:
+        r.coverage = engine_coverage(r.signals, r.diagnoses)
+    added = len(r.excluded) - before
+    if added:
+        r.notices = _dedupe([*r.notices, REVERIFY_NOTICE.format(n=added)])
+    return r
 
 
 # ---------------------------------------------------------------- 대화 (F6)
@@ -314,8 +379,12 @@ def chat(
         return base
     ans = res.value
     if verify_chat(ans, posting):
-        return base
+        return base.model_copy(update={"notices": list(res.notices)}) if res.notices else base
+    if res.notices and ans is not base:
+        ans = ans.model_copy(update={"notices": _dedupe(list(ans.notices) + list(res.notices))})
+    elif res.notices:
+        ans = ans.model_copy(update={"notices": list(res.notices)})
     return ans
 
 
-__all__ = ["analyze", "analyze_text", "chat", "infer_company"]
+__all__ = ["analyze", "analyze_text", "chat", "infer_company", "reverify"]

@@ -32,9 +32,15 @@ BREAKDOWN_WORDS = {
 }
 
 
+def _html(text: str) -> str:
+    """사용자·웹에서 온 글자의 `<`, `>`를 엔티티로 바꾼다. Markdown 뷰어가 HTML 태그(<script>,
+    <img onerror=…>, </details> 등)로 해석하지 못하게 한다. 일부러 넣는 <details> 틀은 이 함수를 거치지 않는다."""
+    return str(text).replace("<", "&lt;").replace(">", "&gt;")
+
+
 def _esc(text: str) -> str:
-    """한 줄 인용 안에서 Markdown 구조를 깨지 않도록 줄바꿈만 정리한다 (글자는 그대로)."""
-    return " ".join(text.splitlines())
+    """한 줄 안에 넣을 값: 줄바꿈을 정리하고(Markdown 구조 보호) `<`, `>`를 이스케이프한다."""
+    return _html(" ".join(str(text).splitlines()))
 
 
 def _quote_sent(report: Report, sent_id: str) -> str | None:
@@ -57,12 +63,12 @@ def to_markdown(report: Report) -> str:
     out: list[str] = []
     w = out.append
     title = report.posting.title or "채용공고"
-    w(f"# JD-Lens 분석: {title}")
+    w(f"# JD-Lens 분석: {_esc(title)}")
     w("")
     w(f"- 모드: {MODE_LABELS.get(report.mode, report.mode)}")
     w(f"- 기준일: {report.generated_at.date().isoformat()}")
     if report.posting.source_url:
-        w(f"- 공고 출처: {report.posting.source_url}")
+        w(f"- 공고 출처: {_esc(report.posting.source_url)}")
     w(f"- {DISCLAIMER}")
     w("")
 
@@ -75,11 +81,11 @@ def to_markdown(report: Report) -> str:
         w("이 공고에서 다른 공고와 뚜렷이 다른 신호를 찾지 못했습니다.")
         w("")
     for s in report.signals:
-        w(f"### {s.signal_id}. {s.name} — {LEVEL_LABELS.get(s.level, s.level)}")
+        w(f"### {_esc(s.signal_id)}. {_esc(s.name)} — {LEVEL_LABELS.get(s.level, s.level)}")
         w("")
         reasons = [BREAKDOWN_WORDS.get(k, k) for k in s.breakdown]
         if reasons:
-            w(f"이유: {', '.join(reasons)}")
+            w(f"이유: {_esc(', '.join(reasons))}")
             w("")
         for sid in s.sent_ids:
             q = _quote_sent(report, sid)
@@ -100,10 +106,10 @@ def to_markdown(report: Report) -> str:
             w("")
         for d in report.diagnoses:
             name = sig_name.get(d.signal_id, d.signal_id)
-            w(f"### {d.signal_id}. {name} — {VERDICT_LABELS.get(d.verdict, d.verdict)}")
+            w(f"### {_esc(d.signal_id)}. {_esc(name)} — {VERDICT_LABELS.get(d.verdict, d.verdict)}")
             w("")
             if d.note:
-                w(d.note)
+                w(_html(d.note))
                 w("")
             for lid in d.line_ids:
                 q = _quote_line(report, lid)
@@ -116,22 +122,22 @@ def to_markdown(report: Report) -> str:
         w("## 포트폴리오 제안")
         w("")
         for p in report.proposals:
-            w(f"### {p.proposal_id}. {p.title} ({KIND_LABELS.get(p.kind, p.kind)}, {p.weeks}주)")
+            w(f"### {_esc(p.proposal_id)}. {_esc(p.title)} ({KIND_LABELS.get(p.kind, p.kind)}, {p.weeks}주)")
             w("")
-            w(p.one_liner)
+            w(_html(p.one_liner))
             w("")
             links = ", ".join(f"{sid} {sig_name.get(sid, '')}".strip() for sid in p.signal_ids)
-            w(f"- 연결된 신호: {links}")
+            w(f"- 연결된 신호: {_esc(links)}")
             if p.fact_ids:
-                w(f"- 참고한 동향: {', '.join(p.fact_ids)}")
-            w(f"- 왜 이 공고에: {p.why}")
-            w("- 결과물: " + ", ".join(p.deliverables))
+                w(f"- 참고한 동향: {_esc(', '.join(p.fact_ids))}")
+            w(f"- 왜 이 공고에: {_esc(p.why)}")
+            w("- 결과물: " + _esc(", ".join(p.deliverables)))
             w("- 주차 계획:")
             for i, step in enumerate(p.weekly_plan, 1):
-                w(f"  {i}. {step}")
+                w(f"  {i}. {_esc(step)}")
             w("- 완료 기준:")
             for crit in p.done_criteria:
-                w(f"  - [ ] {crit}")
+                w(f"  - [ ] {_esc(crit)}")
             w("")
 
     # ---- 고쳐 쓰기
@@ -154,15 +160,15 @@ def to_markdown(report: Report) -> str:
         w("")
         for f in report.facts:
             tag = " (지난 소식)" if f.stale else ""
-            w(f"- **{f.fact_id}** {f.published_at.isoformat()}{tag}: {f.summary}")
+            w(f"- **{_esc(f.fact_id)}** {f.published_at.isoformat()}{tag}: {_esc(f.summary)}")
             w(f"  > {_esc(f.quote)}")
-            w(f"  출처: {f.url}")
+            w(f"  출처: {_esc(f.url)}")
         w("")
     if report.hypotheses:
         w("## 가설 (확인되지 않은 추측)")
         w("")
         for h in report.hypotheses:
-            w(f"- 가설 {h.hypothesis_id}: {h.text} (근거: {', '.join(h.based_on)})")
+            w(f"- 가설 {_esc(h.hypothesis_id)}: {_esc(h.text)} (근거: {_esc(', '.join(h.based_on))})")
         w("")
 
     # ---- 공통 요구
@@ -190,7 +196,7 @@ def to_markdown(report: Report) -> str:
         w("검증을 통과하지 못해 결과에서 뺀 항목입니다.")
         w("")
         for v in report.excluded:
-            w(f"- [{v.rule} {RULE_LABELS.get(v.rule, '')}] {v.item_id}: {v.reason}")
+            w(f"- [{_esc(v.rule)} {RULE_LABELS.get(v.rule, '')}] {_esc(v.item_id)}: {_esc(v.reason)}")
         w("")
 
     # ---- 안내
@@ -198,7 +204,7 @@ def to_markdown(report: Report) -> str:
         w("## 안내")
         w("")
         for n in report.notices:
-            w(f"- {n}")
+            w(f"- {_esc(n)}")
         w("")
 
     # ---- 사용량 (AI 모드만)

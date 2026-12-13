@@ -205,7 +205,6 @@ context_words:
   - 수만
   - 슈퍼컴퓨터
   - supercomputer
-  - hpc
   - cost per
 
 # 특정 산업·도메인 표시어 (고유 근거, 'domain:' 태그)
@@ -483,7 +482,6 @@ requirement_cues:
   - 우대
   - 담당
   - 수행
-  - 업무를
   - 하게 됩니다
   - 맡게
   - 맡아
@@ -573,27 +571,29 @@ common_items:
   - item: 클라우드
     keywords: [aws, gcp, azure, 클라우드, cloud, public cloud, 퍼블릭 클라우드]
   - item: CI/CD
-    keywords: [ci/cd, cicd, ci, cd, jenkins, github actions, gitlab ci, argocd, argo cd, 배포 자동화, 지속적 통합, 지속적 배포, continuous integration, continuous delivery, continuous deployment, 배포 파이프라인]
+    keywords: [ci/cd, cicd, ci, cd, jenkins, github actions, gitlab ci, argocd, argo cd, gitops, flux, 선언적 배포, 롤백, rollback*, 카나리, canary, 블루그린, blue-green, 배포 자동화, 지속적 통합, 지속적 배포, continuous integration, continuous delivery, continuous deployment, 배포 파이프라인]
   - item: Git
     keywords: [git, github, gitlab, 버전 관리, version control, 형상 관리]
   - item: IaC
     keywords: [terraform, ansible, iac, infrastructure as code, pulumi, 코드형 인프라]
   - item: 모니터링
-    keywords: [모니터링, monitoring, prometheus, grafana, observability, 관측, 로깅, logging, 로그 수집, 로그 분석, 로그를, alerting, 알림, elk, datadog, opentelemetry, loki, 메트릭, metric*]
+    keywords: [드리프트, drift, 모니터링, monitoring, prometheus, grafana, observability, 관측, 로깅, logging, 로그 수집, 로그 분석, 로그를, alerting, 알림, elk, datadog, opentelemetry, loki, 메트릭, metric*]
   - item: ML 파이프라인
-    keywords: [파이프라인, pipeline*, kubeflow, airflow, mlflow, 워크플로우, workflow*, 실험 관리, experiment tracking, feature store, 피처 스토어]
+    keywords: [파이프라인, pipeline*, kubeflow, airflow, mlflow, 워크플로, workflow*, 실험 관리, experiment tracking, feature store, 피처 스토어]
   - item: 모델 서빙
     keywords: [서빙, serving, serve, 추론, inference, 모델 배포, model deploy*, triton, vllm, tensorrt, torchserve, bentoml, kserve, 엔드포인트, endpoint*]
   - item: ML 프레임워크
     keywords: [pytorch, tensorflow, jax, 딥러닝 프레임워크, hugging face, huggingface, transformers, onnx, scikit-learn]
   - item: GPU
-    keywords: [gpu, cuda, nvidia, 가속기, accelerator*, a100, h100]
+    keywords: [gpu, cuda, nvidia, 가속기, accelerator*, a100, h100, hpc, 고성능 컴퓨팅, high performance computing]
   - item: 분산 학습
     keywords: [분산 학습, distributed training, ddp, deepspeed, fsdp, megatron, 병렬 학습, multi-node, 멀티 노드]
   - item: LLM·생성형 AI
     keywords: [llm, llms, 대규모 언어 모델, 언어 모델, 생성형 ai, genai, generative ai, rag, foundation model*, 파운데이션 모델]
   - item: ML/MLOps 일반
     keywords: [mlops, ml 시스템, ml 플랫폼, ml platform, 머신러닝, 머신 러닝, machine learning, ml, 딥러닝, deep learning, 모델 학습, 학습 환경, training, model*, 모델, ai 서비스, ai 모델, ai 시스템, ai 인프라, ai infrastructure, 연구자, researcher*, 학습, 실험, experiment*]
+  - item: 모델 수명주기·거버넌스
+    keywords: [거버넌스, governance, 계보, lineage, 재현성, 재현 가능, reproducib*, 생애주기, 수명주기, lifecycle, 모델 레지스트리, model registry, 모델 버전, 데이터 버전, versioning, 모범 사례, best practice*]
   - item: 인프라 운영
     keywords: [인프라, infrastructure, infra, 운영, operat*, 클러스터, cluster*, 서버, server*, 장애, incident*, 트러블슈팅, troubleshoot*, 안정성, 안정적, reliability, sre, 가용성, availability, 플랫폼, platform*, 시스템 운영, devops, 데브옵스]
   - item: 성능·확장성
@@ -601,7 +601,7 @@ common_items:
   - item: 시스템 설계
     keywords: [시스템 설계, 아키텍처, architecture, 설계, design*, 분산 시스템, distributed system*, 마이크로서비스, microservice*]
   - item: 데이터·스토리지
-    keywords: [데이터, data, sql, database*, 데이터베이스, db, spark, kafka, etl, 스토리지, storage, s3, nosql, redis, postgresql, mysql, 데이터셋, dataset*]
+    keywords: [데이터, data, sql, database*, 데이터베이스, db, spark, kafka, etl, elt, 스키마, schema*, 데이터 모델링, 스토리지, storage, s3, nosql, redis, postgresql, mysql, 데이터셋, dataset*]
   - item: 백엔드·API
     keywords: [api, apis, rest, restful, grpc, fastapi, flask, django, 백엔드, backend, back-end, 웹 서비스]
   - item: 네트워크
@@ -628,6 +628,8 @@ common_items:
     keywords: [커뮤니케이션, 소통, 의사소통, communicat*, 협업, collaborat*, 협력, 팀워크, teamwork, cross-functional, 유관 부서, 다른 팀, 동료, 함께 일, 함께 성장, work with, 공유]
   - item: 학습 태도
     keywords: [배우, 배움, 성장, 새로운 기술, 호기심, curiosity, curious, learn*, 습득, 자기 주도, 자기주도, 주도적, 능동적, 적극적, proactive, ownership, 오너십, 책임감, 열정, passion*, self-motivated, growth]
+  - item: 관심·문화 적합
+    keywords: [관심, 흥미, 개발문화, 개발 문화, 조직 문화, 문화에, 가치관, 공감, interested in, interest in, culture fit, our culture]
   - item: 문제 해결
     keywords: [문제 해결, 문제를 해결, 문제해결, problem solving, problem-solving, solve problems, 분석력, 논리적, 원인 분석, root cause]
   - item: 영어
@@ -755,6 +757,24 @@ known_common_tech:
   - gpt
   - bert
   - llama
+  - agent
+  - agents
+  - agentic
+  - embedding
+  - embeddings
+  - vector
+  - fine-tuning
+  - finetuning
+  - lora
+  - quantization
+  - batch
+  - streaming
+  - real-time
+  - realtime
+  - latency
+  - throughput
+  - autoscaling
+  - hpa
   - nccl
   - cudnn
   - mig
@@ -826,6 +846,29 @@ generic_english_words:
   - scientist
   - scientists
   - manager
+  - managers
+  # 직함·직급 단어 (기술 이름이 아니다: "Solution Architect", "ML Intern")
+  - architect
+  - architects
+  - intern
+  - interns
+  - internship
+  - specialist
+  - specialists
+  - consultant
+  - consultants
+  - analyst
+  - analysts
+  - director
+  - head
+  - associate
+  - trainee
+  - leader
+  - leads
+  - mid
+  - mid-level
+  - entry
+  - entry-level
   - research
   - product
   - products

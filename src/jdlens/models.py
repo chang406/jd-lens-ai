@@ -168,6 +168,7 @@ class ChatAnswer(BaseModel):
     sent_ids: list[str] = Field(default_factory=list, description="근거 문장 ID")
     found: bool = Field(description="공고에 관련 내용이 있었는가")
     answered_by: Literal["engine", "ai"] = "engine"
+    notices: list[str] = Field(default_factory=list, description="예산·오류 등 안내")
 
 
 # ---------------- F9 검증 ----------------

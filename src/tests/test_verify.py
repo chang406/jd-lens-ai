@@ -287,3 +287,30 @@ def test_engine_reports_have_zero_violations(path, weeks, with_materials):
     ctx = VerifyContext(posting=r.posting, judgements=r.judgements, materials=r.materials,
                         prep_weeks=weeks, today=TODAY)
     assert verify(r, ctx) == []
+
+
+def test_v4_info_only_signal_fails(report, ctx):
+    """회귀: 정보(info) 문장만으로 된 신호도 V4 (예전엔 '전부 공통'만 잡았다)."""
+    report.signals.append(Signal(signal_id="S3", name="점심과 연차", sent_ids=["intro-1"], score=4, level="medium"))
+    out = [v for v in verify(report, ctx) if v.rule == "V4"]
+    assert [(v.item_id, v.reason) for v in out] == [("신호:S3", "고유 근거 문장 없음 (정보·공통 문장만)")]
+    report.signals[-1].sent_ids = ["intro-1", "required-1"]  # 정보 + 공통도 실패
+    assert any(v.item_id == "신호:S3" for v in verify(report, ctx) if v.rule == "V4")
+    report.signals[-1].sent_ids = ["intro-1", "preferred-1"]  # 고유 1개면 통과
+    assert not [v for v in verify(report, ctx) if v.rule == "V4"]
+
+
+def test_verify_without_external_skips_v2_keeps_v3(report, ctx):
+    ctx.fetched_pages = {}
+    assert any(v.rule == "V2" for v in verify(report, ctx))
+    assert not [v for v in verify(report, ctx, check_external=False) if v.rule == "V2"]
+    report.facts[0].published_at = date(2025, 1, 1)  # 12개월 초과 → V3는 여전히 잡는다
+    assert [v.rule for v in verify(report, ctx, check_external=False) if v.item_id.startswith("동향:")] == ["V3"]
+
+
+def test_shared_helpers_live_in_verify():
+    from jdlens.ai import enrich
+    from jdlens import verify as vmod
+
+    assert enrich.months_before is vmod.months_before and enrich.invented_tokens is vmod.invented_tokens
+    assert vmod.months_before(date(2026, 3, 31), 1) == date(2026, 2, 28)

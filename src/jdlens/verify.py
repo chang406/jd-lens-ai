@@ -9,10 +9,10 @@
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date
 
-from jdlens.ai.enrich import invented_tokens, normalize_ws
 from jdlens.models import (
     ChatAnswer,
     Coverage,
@@ -48,6 +48,7 @@ class VerifyContext:
 
 
 def months_before(today: date, months: int) -> date:
+    """today에서 months개월 전 (말일은 그 달의 마지막 날로 맞춘다). enrich도 이 함수를 쓴다."""
     y, m = divmod(today.month - 1 - months, 12)
     year, month, day = today.year + y, m + 1, today.day
     while True:
@@ -55,6 +56,33 @@ def months_before(today: date, months: int) -> date:
             return date(year, month, day)
         except ValueError:
             day -= 1
+
+
+def normalize_ws(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+# ---- V6 지어내기 검사 (enrich.ai_rewrite와 verify가 같은 함수를 쓴다) ----
+BLANK_RE = re.compile(r"\[채워 넣기:[^\]]*\]")
+LATIN_RE = re.compile(r"[A-Za-z][A-Za-z0-9+#./\-]*")
+NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*")
+
+
+def invented_tokens(after: str, original: str) -> list[str]:
+    """빈칸 밖에서 원래 줄에 없는 영문 기술명(2자 이상)·숫자를 돌려준다 (V6)."""
+    body = BLANK_RE.sub(" ", after)
+    orig_low = original.lower()
+    orig_numbers = set(NUMBER_RE.findall(LATIN_RE.sub(" ", original)))
+    bad: list[str] = []
+    for tok in LATIN_RE.findall(body):
+        tok = tok.rstrip(".-/")
+        if len(tok) >= 2 and tok.lower() not in orig_low:
+            bad.append(tok)
+    # 영문 토큰 안의 숫자(k8s, Python3)는 토큰 검사로 이미 다뤘으므로 숫자 검사에서 뺀다
+    for num in NUMBER_RE.findall(LATIN_RE.sub(" ", body)):
+        if num not in orig_numbers:
+            bad.append(num)
+    return list(dict.fromkeys(bad))
 
 
 # ---------------------------------------------------------------- 규칙
@@ -81,8 +109,10 @@ def _v1_v4_signals(report: Report, ctx: VerifyContext) -> list[Violation]:
         if unknown:
             out.append(Violation(rule="V1", item_id=item, reason=f"공고에 없는 문장 ID: {', '.join(unknown)}"))
             continue
-        if not sg.sent_ids or all(cls.get(s) == "common" for s in sg.sent_ids):
-            out.append(Violation(rule="V4", item_id=item, reason="근거 문장이 모두 공통 판정"))
+        # V4 (공통 위장): 신호는 고유(unique) 판정 문장을 1개 이상 가져야 한다.
+        # 정보(info)·공통(common) 문장만으로 된 신호는 "이 공고만의 신호"가 아니다.
+        if not any(cls.get(s) == "unique" for s in sg.sent_ids):
+            out.append(Violation(rule="V4", item_id=item, reason="고유 근거 문장 없음 (정보·공통 문장만)"))
     return out
 
 
@@ -189,14 +219,27 @@ def _v1_hypotheses(report: Report, ctx: VerifyContext) -> list[Violation]:
     return out
 
 
-def verify(report: Report, ctx: VerifyContext) -> list[Violation]:
-    """리포트 전체를 V1~V7로 검사한다. 리포트를 바꾸지 않는다."""
+def _v3_facts_only(report: Report, ctx: VerifyContext) -> list[Violation]:
+    """V2(페이지 대조)를 할 수 없을 때(연 페이지 본문이 없을 때)의 날짜 검사만."""
+    pages = {f.url: normalize_ws(f.quote) for f in report.facts}
+    ctx2 = VerifyContext(posting=ctx.posting, judgements=ctx.judgements, materials=ctx.materials,
+                         prep_weeks=ctx.prep_weeks, today=ctx.today, fetched_pages=pages)
+    return [v for v in _v2_v3_facts(report, ctx2) if v.rule == "V3"]
+
+
+def verify(report: Report, ctx: VerifyContext, *, check_external: bool = True) -> list[Violation]:
+    """리포트 전체를 V1~V7로 검사한다. 리포트를 바꾸지 않는다.
+
+    check_external=False: 이번 실행에서 연 페이지 본문이 없어 V2를 다시 증명할 수 없는 경우
+    (예: 클라이언트가 보낸 리포트를 다시 검사할 때). V2는 건너뛰고 V3 날짜 검사만 한다.
+    """
+    facts = _v2_v3_facts(report, ctx) if check_external else _v3_facts_only(report, ctx)
     return [
         *_v1_v4_signals(report, ctx),
         *_v5_diagnoses(report, ctx),
         *_v7_proposals(report, ctx),
         *_v6_rewrites(report, ctx),
-        *_v2_v3_facts(report, ctx),
+        *facts,
         *_v1_hypotheses(report, ctx),
     ]
 
@@ -288,4 +331,4 @@ def apply(report: Report, violations: list[Violation]) -> Report:
     return r
 
 
-__all__ = ["VerifyContext", "verify", "verify_chat", "apply", "months_before"]
+__all__ = ["VerifyContext", "verify", "verify_chat", "apply", "months_before", "normalize_ws", "invented_tokens"]

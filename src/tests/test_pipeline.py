@@ -35,7 +35,7 @@ MATERIALS_A = (
     "장애 대응 기록을 위키에 정리했습니다.\n"
 )
 POSTINGS = sorted(FIX.glob("posting_*.txt")) + sorted((FIX / "golden_mini").glob("*.txt"))
-AI_TASKS = ["name_signals", "diagnose", "propose", "trends_queries", "trends_pick", "trends", "rewrite"]
+AI_TASKS = ["name_signals", "diagnose", "trends_queries", "trends_pick", "trends", "propose", "rewrite"]
 
 
 def _provider(data: dict | None = None, **kw) -> ReplayProvider:
@@ -332,10 +332,90 @@ def test_chat_ai_bad_ids_fall_back_to_engine():
 def test_chat_ai_error_falls_back():
     r = analyze_text(TEXT_A, today=TODAY)
     a = chat("어떤 일을 가장 중요하게 보나요?", r, provider=_provider({"chat": {"__error__": "x"}}))
-    assert a.answered_by == "engine"
+    assert a.answered_by == "engine" and a.notices
 
 
 def test_chat_not_in_posting():
     r = analyze_text(TEXT_A, today=TODAY)
     a = chat("연봉은 얼마인가요?", r)
     assert a.found is False and a.sent_ids == []
+
+
+# ------------------------------------------------------------------ 빈 결과 안내 · AI 부풀리기 · reverify
+
+def test_empty_posting_and_no_signal_notices():
+    from jdlens.pipeline import EMPTY_POSTING_NOTICE, NO_SIGNAL_NOTICE
+
+    for text in ("", "   \n\n "):
+        r = analyze_text(text, today=TODAY)
+        assert r.notices[0] == EMPTY_POSTING_NOTICE and not r.signals and not r.proposals
+    for text in ("복리후생\n- 점심 제공\n- 연차 15일", "자격요건\n- Python 능숙한 분\n- Docker 경험"):
+        r = analyze_text(text, materials_text="- Python으로 API 서버 개발", today=TODAY)
+        assert not r.signals and not r.proposals and r.notices[0] == NO_SIGNAL_NOTICE
+        assert "고유 신호를 찾지 못했어요" in r.notices[0] and "제안" in r.notices[0]
+        assert not verify(r, _ctx(r))  # 제안을 만들지 않으므로 V7도 깨끗하다
+
+
+INFLATE_TEXT = """회사소개
+저희는 즐거운 회사입니다.
+주요 업무
+- 폐쇄망 환경에서 Kueue 기반 스케줄러를 직접 만드는 일을 가장 중요하게 생각합니다.
+- Kubernetes 클러스터 운영
+복리후생
+- 점심 제공
+- 연차 15일"""
+
+
+def test_ai_cannot_make_signal_from_info_sentences():
+    """회귀: AI가 정보 문장(점심·연차)만 묶은 신호는 점수를 받지 못하고 V4로 빠진다."""
+    prov = ReplayProvider({"name_signals": {"signals": [
+        {"name": "x", "sent_ids": ["duties-1"]},
+        {"name": "점심과 연차", "sent_ids": ["intro-1", "etc-1", "etc-2"]},
+        {"name": "k8s", "sent_ids": ["duties-2", "etc-1"]},
+    ]}})
+    r = analyze_text(INFLATE_TEXT, options=AnalyzeOptions(want_proposals=False), provider=prov, today=TODAY)
+    assert [(s.name, s.sent_ids) for s in r.signals] == [("x", ["duties-1"])]
+    assert {v.item_id for v in r.excluded if v.rule == "V4"} == {"AI신호2:점심과 연차", "AI신호3:k8s"}
+
+
+def test_pipeline_passes_posting_to_ai_propose_for_quote_check():
+    data = copy.deepcopy(HAPPY)
+    data["propose"]["proposals"][0]["why"] = "공고에 “주 3회 온콜 대응이 필수입니다”라고 적혀 있습니다."
+    r = _run_ai(_provider(data), _web())
+    assert all("온콜" not in p.why for p in r.proposals)
+    assert any(v.rule == "V1" and "인용" in v.reason for v in r.excluded)
+
+
+def test_reverify_roundtrip_keeps_valid_report():
+    from jdlens.pipeline import reverify
+
+    for r in (analyze_text(TEXT_A, title=TITLE_A, materials_text=MATERIALS_A, today=TODAY),
+              _run_ai(_provider(), _web())):
+        again = reverify(r.model_validate(r.model_dump(mode="json")))
+        assert [s.model_dump() for s in again.signals] == [s.model_dump() for s in r.signals]
+        assert [p.proposal_id for p in again.proposals] == [p.proposal_id for p in r.proposals]
+        assert again.facts == r.facts  # V2는 다시 증명할 수 없어 건너뛴다 (사실은 그대로)
+        assert again.excluded == r.excluded and again.coverage == r.coverage
+
+
+def test_reverify_catches_tampered_client_report():
+    from jdlens.pipeline import reverify
+
+    r = analyze_text(TEXT_A, title=TITLE_A, materials_text=MATERIALS_A, today=TODAY)
+    d = r.model_dump(mode="json")
+    info_ids = [j["sent_id"] for j in d["judgements"] if j["cls"] == "info"]
+    d["judgements"] = [{**j, "cls": "unique"} for j in d["judgements"]]  # 판정 위조
+    d["signals"][0]["score"], d["signals"][0]["level"] = 99, "strong"  # 점수 위조
+    d["signals"].append({"signal_id": "S99", "name": "가짜", "sent_ids": info_ids[:2], "score": 9, "level": "strong"})
+    d["proposals"].append({**d["proposals"][0], "proposal_id": "P9", "signal_ids": ["S77"]})
+    if d["diagnoses"]:
+        d["diagnoses"][0].update(verdict="proven", line_ids=[999])
+    out = reverify(type(r).model_validate(d))
+    assert out.judgements == r.judgements  # 다시 분류
+    assert out.signals[0].score == r.signals[0].score  # 다시 계산
+    assert "S99" not in {s.signal_id for s in out.signals} and "P9" not in {p.proposal_id for p in out.proposals}
+    rules = {(v.rule, v.item_id) for v in out.excluded}
+    assert ("V4", "신호:S99") in rules and ("V7", "제안:P9") in rules
+    if r.diagnoses:
+        assert ("V5", f"진단:{r.diagnoses[0].signal_id}") in rules
+    assert any("다시 검사" in n for n in out.notices)

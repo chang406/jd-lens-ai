@@ -2,13 +2,13 @@
 
 전략
 1. 신호 선택: 점수 높은 순(강함 우선). 서로 다른 원형(archetype)을 우선하고, 모자라면 같은 원형도 허용.
-   개수는 min(3, 신호 수). 신호가 2개 이상이면 2개 이상.
+   개수는 min(3, max(2, 신호 수)). 신호가 1개여도 같은 신호의 다른 각도(도구 / 측정·리포트)로 2개.
 2. 원형 매핑: 신호 문장·이름의 낱말로 고른다 (위에서부터 처음 맞는 것).
    폐쇄망·고객사 → 오프라인 설치/사전점검 도구 / 멀티테넌트 → 격리 데모 / 스케줄링 → 스케줄러 시뮬레이터 /
    대시보드 → 대시보드 / 비용 → 비용 리포트 / 리포트·평가 → 리포트 자동 생성기 /
    문서·가이드·런북 → 플레이북+자동화 / 도구·스크립트 → CLI 도구 / 그 밖 → 신호 증명 미니 프로젝트.
-3. 보강안: 진단이 있고, 약한(partial/missing) 강한 신호가 있으며 다른 신호가 proven/partial 이면
-   그 약한 신호 1개를 kind="reinforce" 로 (기존 자료를 그 빈틈 쪽으로 키우는 안). 나머지는 "new".
+3. 보강안: 진단(자료)이 있으면 정확히 1개를 kind="reinforce" 로. 대상은 partial/missing 중 가장 강한 신호,
+   모두 proven 이면 가장 강한 신호를 더 깊게. why 에는 자료 줄 번호만 적는다. 나머지는 "new".
 4. 기간: weeks = prep_weeks. weekly_plan 길이 = weeks, 범위는 models.PREP_SCOPES 를 따른다.
    1주 = 핵심 도구 + README / 2주 = + 사용 문서 + 전후 비교 1건 / 3주 = + 확장 1개 + 회고 글.
 """
@@ -28,6 +28,7 @@ from jdlens.models import (
 )
 
 MAX_PROPOSALS = 3
+MIN_PROPOSALS = 2
 
 
 @dataclass(frozen=True)
@@ -212,19 +213,41 @@ def _why_new(signal: Signal, posting: Posting, a: Archetype) -> str:
     )
 
 
+def _line_ref(ids: list[int]) -> str:
+    return f" (내 자료 줄 {','.join(str(i) for i in ids)})" if ids else ""
+
+
 def _why_reinforce(
-    signal: Signal, posting: Posting, a: Archetype, diag: Diagnosis, base: Signal, base_diag: Diagnosis
+    signal: Signal, posting: Posting, a: Archetype, diag: Diagnosis,
+    base: Signal | None, base_diag: Diagnosis | None,
 ) -> str:
     secs = _sections_text(signal, posting)
+    if diag.verdict == "proven":
+        return (
+            f"신호 '{signal.name}'은 공고의 {secs}에 나온 내용이고 내 자료에서 이미 증명되어 있어요{_line_ref(diag.line_ids)}. "
+            f"그 작업을 {a.title} 형태로 한 단계 더 깊게 키우면 같은 신호를 더 믿을 만하게 보일 수 있어요."
+        )
     verdict_ko = {"partial": "일부만 보여요", "missing": "아직 보이지 않아요"}[diag.verdict]
-    base_ko = {"proven": "이미 증명되어 있고", "partial": "일부 보이고"}[base_diag.verdict]
-    ids = ",".join(str(i) for i in base_diag.line_ids)
-    ref = f" (내 자료 줄 {ids})" if ids else ""
-    return (
-        f"신호 '{signal.name}'은 공고의 {secs}에 나온 내용인데 내 자료에서는 {verdict_ko}. "
-        f"반면 '{base.name}' 쪽은 {base_ko}{ref}, 그 작업을 이 빈틈 쪽으로 넓혀 "
-        f"{a.title} 형태로 보강하면 가장 적은 노력으로 간격을 메울 수 있어요."
-    )
+    own = _line_ref(diag.line_ids)
+    head = f"신호 '{signal.name}'은 공고의 {secs}에 나온 내용인데 내 자료에서는 {verdict_ko}{own}. "
+    if base is not None and base_diag is not None:
+        base_ko = {"proven": "이미 증명되어 있고", "partial": "일부 보이고"}[base_diag.verdict]
+        return (
+            head + f"반면 '{base.name}' 쪽은 {base_ko}{_line_ref(base_diag.line_ids)}, 그 작업을 이 빈틈 쪽으로 넓혀 "
+            f"{a.title} 형태로 보강하면 가장 적은 노력으로 간격을 메울 수 있어요."
+        )
+    return head + f"기존 자료를 {a.title} 형태로 키워 이 빈틈을 메우는 안이에요."
+
+
+# 같은 신호를 다른 각도(측정·리포트 / 도구)로 한 번 더 제안할 때의 대체 원형
+def _alt_archetype(a: Archetype) -> Archetype:
+    return _ARCH["cli"] if a.key == "report" else _ARCH["report"]
+
+
+def _signal_num(signal_id: str) -> tuple[int, str]:
+    """S2 < S10 이 되도록 숫자로 비교한다 (문자열 비교면 "S10" < "S2")."""
+    digits = "".join(ch for ch in signal_id if ch.isdigit())
+    return (int(digits) if digits else 10**9, signal_id)
 
 
 def propose(
@@ -238,68 +261,80 @@ def propose(
         return []
     weeks = max(1, min(3, prep_weeks))
     ranked = sorted(
-        signals, key=lambda s: (s.level != "strong", -s.score, s.signal_id)
+        signals, key=lambda s: (s.level != "strong", -s.score, _signal_num(s.signal_id))
     )
     dmap = {d.signal_id: d for d in diagnoses}
-    target = min(MAX_PROPOSALS, len(ranked))
+    target = min(MAX_PROPOSALS, max(MIN_PROPOSALS, len(ranked)))
 
-    # 보강 대상: 약한 강한 신호 + 기반이 되는 다른 신호
+    # 보강 대상: 자료가 있으면 부분/없음 중 가장 강한 신호, 모두 증명됐으면 가장 강한 증명 신호
     gap: Signal | None = None
-    base: Signal | None = None
     if diagnoses:
         for s in ranked:
             d = dmap.get(s.signal_id)
-            if s.level == "strong" and d and d.verdict in ("partial", "missing"):
-                others = [
-                    o for o in ranked
-                    if o.signal_id != s.signal_id and dmap.get(o.signal_id)
-                    and dmap[o.signal_id].verdict in ("proven", "partial")
-                ]
-                if others:
-                    gap, base = s, others[0]
+            if d and d.verdict in ("partial", "missing"):
+                gap = s
+                break
+        if gap is None:
+            for s in ranked:
+                if dmap.get(s.signal_id):
+                    gap = s
                     break
-
-    picks: list[Signal] = []
-    used: set[str] = set()
+    base: Signal | None = None
     if gap is not None:
-        picks.append(gap)
-        used.add(archetype_for(gap, posting).key)
-    for s in ranked:
-        if len(picks) >= target:
-            break
-        if s in picks:
+        for o in ranked:
+            od = dmap.get(o.signal_id)
+            if o.signal_id != gap.signal_id and od and od.verdict in ("proven", "partial"):
+                base = o
+                break
+
+    # (신호, 원형) 후보를 만들되 같은 쌍은 한 번만
+    chosen: list[tuple[Signal, Archetype, bool]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(sig: Signal, arch: Archetype, reinforce: bool = False) -> bool:
+        key = (sig.signal_id, arch.key)
+        if key in seen or len(chosen) >= target:
+            return False
+        seen.add(key)
+        chosen.append((sig, arch, reinforce))
+        return True
+
+    if gap is not None:
+        add(gap, archetype_for(gap, posting), True)
+    used = {a.key for _, a, _ in chosen}
+    for s in ranked:  # 1) 서로 다른 신호·원형
+        if s is gap or any(c[0] is s for c in chosen):
             continue
-        key = archetype_for(s, posting).key
-        if key in used and key != "generic":
+        a = archetype_for(s, posting)
+        if a.key in used and a.key != "generic":
             continue
-        picks.append(s)
-        used.add(key)
-    for s in ranked:  # 원형이 겹쳐도 개수 채우기
-        if len(picks) >= target:
-            break
-        if s not in picks:
-            picks.append(s)
-    # 신호 순서(강한 것 먼저)로 정렬
-    picks.sort(key=lambda s: ranked.index(s))
+        if add(s, a):
+            used.add(a.key)
+    for s in ranked:  # 2) 원형이 겹쳐도 다른 신호
+        if not any(c[0] is s for c in chosen):
+            add(s, archetype_for(s, posting))
+    for s in ranked:  # 3) 같은 신호의 다른 각도 (측정·리포트)
+        add(s, _alt_archetype(archetype_for(s, posting)))
+    for s in ranked:  # 4) 그래도 모자라면 원형 하나 더
+        for alt in (_ARCH["cli"], _ARCH["generic"], _ARCH["playbook"]):
+            add(s, alt)
+    chosen.sort(key=lambda c: (ranked.index(c[0]), c[2] is False))
 
     out: list[Proposal] = []
     title_count: dict[str, int] = {}
-    for n, s in enumerate(picks, start=1):
-        a = archetype_for(s, posting)
-        reinforce = gap is not None and s.signal_id == gap.signal_id
+    for n, (s, a, reinforce) in enumerate(chosen, start=1):
         title = a.title if a.key != "generic" else f"'{s.name}' 증명 미니 프로젝트"
         title_count[title] = title_count.get(title, 0) + 1
         if title_count[title] > 1:
             title = f"{title} ({s.signal_id})"
         if reinforce:
             title = f"{title} — 내 자료 보강"
-            why = _why_reinforce(s, posting, a, dmap[s.signal_id], base, dmap[base.signal_id])  # type: ignore[arg-type]
+            bd = dmap.get(base.signal_id) if base is not None else None
+            why = _why_reinforce(s, posting, a, dmap[s.signal_id], base, bd)
             one = f"내 자료의 빈틈을 메우도록 기존 작업을 넓히는 안: {a.one_liner}"
-            ids = [s.signal_id]
         else:
             why = _why_new(s, posting, a)
             one = a.one_liner
-            ids = [s.signal_id]
         out.append(
             Proposal(
                 proposal_id=f"P{n}",
@@ -307,7 +342,7 @@ def propose(
                 title=title,
                 one_liner=one,
                 why=why,
-                signal_ids=ids,
+                signal_ids=[s.signal_id],
                 deliverables=_deliverables(a, weeks)
                 + (["기존 자료 줄을 새 결과로 고쳐 쓰기"] if reinforce else []),
                 weekly_plan=_weekly_plan(a, weeks),

@@ -192,3 +192,128 @@ def test_deterministic(bl):
     a = [j.model_dump() for j in classify(p, bl)]
     b = [j.model_dump() for j in classify(p, bl)]
     assert a == b
+
+
+# ---------------- 튜닝 규칙 (dev 오분류에서 찾은 일반 원인) ----------------
+
+@pytest.mark.parametrize(
+    "section,text",
+    [
+        # 표준 MLOps 용어는 '기준선 밖 기술'이 아니다
+        ("duties", "데이터 drift 감지와 모니터링 체계 운영"),
+        ("duties", "GitOps 방식으로 배포 자동화 체계를 운영합니다."),
+        ("required", "ETL/ELT 파이프라인과 데이터 스키마 설계에 대한 이해"),
+        ("preferred", "HPC 환경에서 GPU 클러스터를 운영한 경험"),
+        # 모델 수명주기·거버넌스 일반어
+        ("duties", "모델 계보와 재현성, 승인 절차 등 거버넌스 체계를 운영합니다."),
+        # 배포 위치 나열은 제약이 아니다
+        ("duties", "클라우드·온프레미스 환경에서 확장성을 고려한 ML 시스템 설계"),
+        ("duties", "On-prem and cloud deployment of ML pipelines"),
+        # 도구를 수단으로 쓴 경우는 산출물 제작이 아니다
+        ("preferred", "Argo 같은 배포 도구로 릴리스 파이프라인을 표준화한 경험"),
+        # 일반 태도·문화 관심
+        ("preferred", "자유로운 개발문화에 관심이 있는 분"),
+    ],
+)
+def test_generic_phrases_are_common(bl, section, text):
+    j = J(bl, section, text)
+    assert j.cls == "common", (j.reason, j.specifics)
+
+
+def test_onprem_constraint_still_specific(bl):
+    # 구분자 없이 이어진 "온프레미스 클라우드"는 실제 제약
+    j = J(bl, "preferred", "온프레미스 클라우드에 사내 서비스를 설치해 본 경험")
+    assert j.cls == "unique"
+    assert "context:온프레미스" in j.specifics
+
+
+def test_making_into_deliverable_still_counts(bl):
+    j = J(bl, "duties", "반복되는 장애 대응 절차를 스크립트로 만들어 팀에 공유합니다.")
+    assert any(t.startswith("making:스크립트") for t in j.specifics), j.specifics
+    j = J(bl, "duties", "장애 원인을 문서로 남겨 표준화합니다.")
+    assert any(t.startswith("making:문서") for t in j.specifics), j.specifics
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "2025년 현재, 누리랩스는 제조와 물류를 핵심 타겟으로 사업을 넓히고 있습니다.",  # 강조어만
+        "고객 문서를 분석해 보고서 작성까지 전 과정을 자동화합니다.",  # 제작 표현만
+        "물류 현장의 모든 업무를 디지털로 전환합니다.",  # '업무를'은 요건 단서가 아니다
+        "빠르게 성장하는 시장에서 이 여정을 함께할 MLOps 엔지니어를 모십니다.",  # 채용 안내
+        "단순한 솔루션이 아니라 산업의 표준을 만드는 회사입니다.",  # 대조 표현만
+    ],
+)
+def test_intro_marketing_is_info(bl, text):
+    j = J(bl, "intro", text)
+    assert j.cls == "info", (j.reason, j.specifics)
+
+
+def test_self_praise_is_not_emphasis(bl):
+    j = J(bl, "intro", "MLOps 엔지니어는 저희 조직의 핵심 포지션입니다.")
+    assert not any(t.startswith("emphasis:") for t in j.specifics)
+    assert j.cls != "unique"
+    # 진짜 강조는 그대로
+    j = J(bl, "duties", "GPU 비용 절감을 핵심 목표로 삼습니다.")
+    assert "emphasis:핵심" in j.specifics
+
+
+def test_contrast_framing_is_value(bl):
+    j = J(bl, "preferred", "도구를 많이 아는 것보다 우리 환경에 맞는 운영 방식을 고민하는 분")
+    assert j.cls == "unique"
+    assert "value:대조" in j.specifics
+    j = J(bl, "preferred", "모델을 배포만 하는 것이 아니라 제품 지표까지 연결해서 생각하는 분")
+    assert "value:대조" in j.specifics
+    # "뿐만 아니라", "만이 아니라"는 단순 나열
+    assert "value:대조" not in J(bl, "required", "Python뿐만 아니라 Go도 다룰 수 있는 분").specifics
+    assert "value:대조" not in J(bl, "required", "Python만이 아니라 Go도 다룰 수 있는 분").specifics
+    # 소개에서 대조 표현이 팀·역할 단서와 함께 있으면 역할 설명
+    j = J(bl, "intro", "이 포지션은 모델을 배포만 하는 역할이 아니라, 학습 데이터 흐름 전체를 책임집니다.")
+    assert j.cls == "unique"
+
+
+def test_version_string_is_not_metric(bl):
+    j = J(bl, "duties", "v2.1.0 배포 절차를 개선합니다.")
+    assert not any(t.startswith("metric:") for t in j.specifics), j.specifics
+    j = J(bl, "duties", "추론 비용을 3배 줄이는 것이 목표입니다.")
+    assert "metric:3배" in j.specifics
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "ML Platform Architect 인턴은 사내 학습 플랫폼 운영을 돕습니다.",
+        "Senior MLOps Engineer와 Junior Developer가 함께 일합니다.",
+        "AI Solutions Specialist, Data Scientist, Product Manager, Tech Lead와 협업",
+        "Infra Intern으로 합류하면 GPU 클러스터 운영을 배웁니다.",
+    ],
+)
+def test_job_title_words_are_not_tech(bl, text):
+    j = J(bl, "duties", text)
+    titles = {"architect", "engineer", "developer", "manager", "scientist", "intern",
+              "lead", "senior", "junior", "specialist", "solution", "solutions"}
+    assert not any(t.startswith("tech:") and t.split(":", 1)[1].lower() in titles for t in j.specifics)
+
+
+def test_title_word_does_not_hide_real_tech(bl):
+    j = J(bl, "duties", "Solution Architect로서 Kueue 기반 스케줄러를 설계합니다.")
+    assert "tech:Kueue" in j.specifics
+    assert "tech:Architect" not in j.specifics
+
+
+def test_intro_making_with_context_is_role_description(bl):
+    # 팀이 고객사 환경을 위해 무엇을 만드는지 말하는 소개 문장 = 역할 설명
+    j = J(bl, "intro", "여러 고객사 환경에 배포하기 위한 설치 도구와 점검 대시보드를 개발합니다.")
+    assert j.cls == "unique"
+    assert any(t.startswith("making:") for t in j.specifics)
+
+
+def test_intro_making_with_direct_is_role_description(bl):
+    j = J(bl, "intro", "반복되는 점검 작업을 줄이는 내부 도구를 직접 개발합니다.")
+    assert j.cls == "unique"
+
+
+def test_intro_making_alone_stays_info(bl):
+    # 팀·역할·환경 단서도 "직접"도 없는 제작 표현은 회사 홍보
+    j = J(bl, "intro", "누리랩스의 솔루션은 문서 검수부터 보고서 작성까지 전 과정을 자동화합니다.")
+    assert j.cls == "info"

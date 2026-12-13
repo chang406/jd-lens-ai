@@ -9,9 +9,11 @@
 """
 from __future__ import annotations
 
+import copy
 import json
+import threading
 from collections.abc import Callable, Mapping
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
@@ -32,9 +34,16 @@ CACHE_WRITE_MULTIPLIER = 1.25  # 5분 캐시 쓰기 = 입력 단가 × 1.25 (확
 WEB_SEARCH_USD = 0.01  # 검색 1회 = $10 / 1,000회 (확인 필요)
 CHARS_PER_TOKEN = 2  # 한국어 보수 추정: 2글자 ≈ 1토큰
 
+# 검색 결과가 다음 요청 입력에 주입되는 토큰의 보수 추정 (web_search 사전 예산 검사용).
+WEB_RESULT_INPUT_TOKENS = 3000
+
 # 서버 측 웹 검색 도구 타입 (한 곳에서만 바꾼다).
-WEB_SEARCH_TOOL_TYPE = "web_search_20260318"  # Claude 4.6 이후 모델용. 그 이전 모델·Vertex는 "web_search_20250305"
+# 동향(F7)은 "검색 결과 URL 목록"만 필요하다. 동적 필터링판(web_search_20260209 이후)은 코드 실행으로
+# 결과를 걸러 code_execution 결과 블록으로 돌려줄 수 있어 목록 파싱이 불안정하므로, 결과를
+# web_search_tool_result 블록으로 그대로 주는 기본판을 쓴다 (모든 플랫폼에서 사용 가능).
+WEB_SEARCH_TOOL_TYPE = "web_search_20250305"
 SUBMIT_TOOL_NAME = "submit_result"
+MAX_PAUSE_CONTINUATIONS = 2  # web_search의 pause_turn 재요청 상한
 
 
 class BudgetExceeded(RuntimeError):
@@ -52,13 +61,78 @@ def _price(model: str) -> tuple[float, float, float]:
     return max(PRICES.values(), key=lambda p: p[1])
 
 
-class CostMeter:
-    """토큰을 누적하고 USD로 환산한다. `usage`(models.Usage)를 직접 갱신한다."""
+class DailySpend:
+    """프로세스 전체의 하루(UTC) 지출 누계. 스레드 안전. UTC 자정에 0으로 돌아간다.
 
-    def __init__(self, model: str, budget_usd: float, usage: Usage | None = None) -> None:
+    호출 전 `reserve(추정)`로 자리를 잡고, 호출 뒤 `settle(추정, 실제)`로 실제 비용으로 바꾼다.
+    동시 요청이 함께 상한을 넘지 못하게 하기 위해서다. 호출이 예외로 끝나 settle되지 않은
+    예약은 그대로 남는다 (지출을 많게 세는 쪽이 안전하다).
+    """
+
+    def __init__(self, clock: Callable[[], date] | None = None) -> None:
+        self._lock = threading.Lock()
+        self._clock = clock or (lambda: datetime.now(timezone.utc).date())
+        self._day: date | None = None
+        self._spent = 0.0
+
+    def _roll(self) -> None:
+        today = self._clock()
+        if today != self._day:
+            self._day, self._spent = today, 0.0
+
+    @property
+    def spent(self) -> float:
+        with self._lock:
+            self._roll()
+            return self._spent
+
+    def reserve(self, est_usd: float, cap_usd: float) -> date | None:
+        """est를 더해도 cap 이하면 예약하고 예약한 날(UTC)을 돌려준다. 넘으면 None (아무것도 안 바꿈)."""
+        with self._lock:
+            self._roll()
+            if self._spent + est_usd > cap_usd + 1e-12:
+                return None
+            self._spent += est_usd
+            return self._day
+
+    def settle(self, reserved_usd: float, reserved_day: date | None, actual_usd: float) -> None:
+        """예약을 실제 비용으로 바꾼다. 그사이 자정을 넘겼으면 예약은 이미 사라졌으므로 실제만 더한다."""
+        with self._lock:
+            self._roll()
+            if reserved_day == self._day:
+                self._spent = max(0.0, self._spent - reserved_usd)
+            self._spent += actual_usd
+
+    def reset(self) -> None:
+        with self._lock:
+            self._day, self._spent = None, 0.0
+
+
+DAILY_SPEND = DailySpend()  # AnthropicProvider가 기본으로 쓰는 프로세스 전역 누계
+
+
+class CostMeter:
+    """토큰을 누적하고 USD로 환산한다. `usage`(models.Usage)를 직접 갱신한다.
+
+    daily·daily_cap_usd가 있으면 프로세스 전체 하루 지출 상한도 함께 본다 (F11).
+    """
+
+    def __init__(
+        self,
+        model: str,
+        budget_usd: float,
+        usage: Usage | None = None,
+        *,
+        daily: DailySpend | None = None,
+        daily_cap_usd: float | None = None,
+    ) -> None:
         self.model = model
         self.usage = usage if usage is not None else Usage()
         self.usage.budget_usd = budget_usd
+        self.daily = daily
+        self.daily_cap_usd = daily_cap_usd
+        self._reserved = 0.0
+        self._reserved_day: date | None = None
 
     @property
     def remaining(self) -> float:
@@ -73,18 +147,31 @@ class CostMeter:
             + cache_write * p_in * CACHE_WRITE_MULTIPLIER
         ) / 1_000_000
 
-    def estimate(self, chars: int, max_tokens: int, extra_usd: float = 0.0) -> float:
-        input_tokens = max(1, chars // CHARS_PER_TOKEN)
+    def estimate(self, chars: int, max_tokens: int, extra_usd: float = 0.0, extra_input_tokens: int = 0) -> float:
+        input_tokens = max(1, chars // CHARS_PER_TOKEN) + max(0, extra_input_tokens)
         return self.cost_of(input_tokens, max_tokens) + extra_usd
 
-    def check(self, *, chars: int, max_tokens: int, extra_usd: float = 0.0) -> None:
-        """호출 전에 부른다. 감당 못 하면 BudgetExceeded (usage.budget_exhausted=True)."""
-        est = self.estimate(chars, max_tokens, extra_usd)
+    def check(self, *, chars: int, max_tokens: int, extra_usd: float = 0.0, extra_input_tokens: int = 0) -> None:
+        """호출 전에 부른다. 실행당 상한 또는 하루 상한을 넘으면 BudgetExceeded (usage.budget_exhausted=True).
+
+        max_tokens는 **실제로 요청에 보낼 값**(생각 토큰 여유 포함)을 넘긴다.
+        """
+        est = self.estimate(chars, max_tokens, extra_usd, extra_input_tokens)
         if est > self.remaining + 1e-12:
             self.usage.budget_exhausted = True
             raise BudgetExceeded(
                 f"비용 상한 초과 예상: 추정 ${est:.4f} > 남은 ${max(self.remaining, 0):.4f}"
             )
+        if self.daily is not None and self.daily_cap_usd is not None:
+            # 지난 호출이 record 없이(예외로) 끝났다면 그 예약은 남겨 둔다 (지출을 많게 세는 쪽이 안전)
+            self._reserved, self._reserved_day = 0.0, None
+            day = self.daily.reserve(est, self.daily_cap_usd)
+            if day is None:
+                self.usage.budget_exhausted = True
+                raise BudgetExceeded(
+                    f"하루 비용 상한(${self.daily_cap_usd:.2f}) 초과 예상: 오늘 누계 ${self.daily.spent:.4f}"
+                )
+            self._reserved, self._reserved_day = est, day
 
     def record(
         self,
@@ -96,12 +183,16 @@ class CostMeter:
     ) -> None:
         u = self.usage
         u.llm_calls += 1
-        u.input_tokens += input_tokens + cache_write
+        u.input_tokens += input_tokens
+        u.cache_write_tokens += cache_write
         u.output_tokens += output_tokens
         u.cache_read_tokens += cache_read
-        u.web_searches += web_searches
-        u.cost_usd += self.cost_of(input_tokens, output_tokens, cache_read, cache_write)
-        u.cost_usd += web_searches * WEB_SEARCH_USD
+        # 검색·페이지 '횟수'는 웹 도구 래퍼(pipeline._RecordingWeb)가 센다. 여기서는 비용만.
+        cost = self.cost_of(input_tokens, output_tokens, cache_read, cache_write) + web_searches * WEB_SEARCH_USD
+        u.cost_usd += cost
+        if self.daily is not None:
+            self.daily.settle(self._reserved, self._reserved_day, cost)
+            self._reserved, self._reserved_day = 0.0, None
 
 
 # ---------------------------------------------------------------- 프로토콜
@@ -119,7 +210,7 @@ class LLMProvider(Protocol):
 @runtime_checkable
 class WebTools(Protocol):
     def web_search(self, query: str) -> list[dict]:
-        """[{title, url, snippet}]"""
+        """[{title, url, page_age?, snippet?}]  (page_age: 날짜 문자열, snippet: 요약. 둘 다 없을 수 있다)"""
         ...
 
     def fetch_page(self, url: str) -> dict:
@@ -247,13 +338,92 @@ class ReplayWebTools:
 
 # ---------------------------------------------------------------- Anthropic
 
-# 강제 tool_choice({"type": "tool"})를 400으로 거절하는 모델. 이 모델들은 tool_choice=auto +
-# 시스템 프롬프트 지시로 도구 호출을 유도한다 (응답에 도구 호출이 없으면 ProviderError).
-NO_FORCED_TOOL_CHOICE = {"claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-1", "claude-fable-5-2"}
-# 모델별 추가 요청 인자. sonnet-5-5는 thinking을 끄려면 between_tools를 쓴다 (JSON 추출에 생각 토큰 불필요).
+# ---- 모델별 요청 규칙 (claude-api 문서 기준, 2026-11) ----
+# 구조화 출력(output_config.format, JSON 스키마)을 지원하는 모델. 이 모델들은 "JSON 하나 돌려주기"를
+# 도구 없이 구조화 출력으로 받는다 (문서 권장: 강제 도구 호출이 JSON 추출용일 때는 구조화 출력).
+STRUCTURED_OUTPUT_MODELS = {
+    "claude-fable-5", "claude-fable-5-1", "claude-fable-5-2",
+    "claude-mythos-5", "claude-mythos-5-1", "claude-mythos-5-2",
+    "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5",
+    "claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6",
+    "claude-haiku-5-5", "claude-haiku-4-5",
+}
+# 강제 tool_choice(any/tool)를 400으로 거절하는 모델 (문서 목록).
+NO_FORCED_TOOL_CHOICE = {
+    "claude-fable-5-1", "claude-fable-5-2", "claude-mythos-5-1", "claude-mythos-5-2",
+    "claude-opus-5-5", "claude-sonnet-5-5",
+}
+# 강제 tool_choice를 받는다고 문서로 확인된 모델. 목록에 없는(모르는) 모델은 도구 경로에서 auto + 지시문.
+FORCED_TOOL_CHOICE_OK = {
+    "claude-fable-5", "claude-mythos-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7",
+    "claude-opus-4-6", "claude-opus-4-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-sonnet-4-5",
+    "claude-haiku-5-5", "claude-haiku-4-5",
+}
+# thinking·effort: 문서가 허용하는 모양만 보낸다.
+# - sonnet-5-5: thinking을 끄려면 {"type": "between_tools"} (다른 필드 없이, effort high 이하에서만).
+# - opus-5-5 / fable / mythos: thinking을 끌 수 없다 → thinking 인자를 보내지 않고 effort로 조절.
+# - haiku-5-5 / sonnet-5 / opus-5: 생략하면 adaptive로 돈다 → effort만 낮춘다.
+# - opus-4-8/4-7 등: 생략하면 thinking 없이 돈다.
 MODEL_EXTRA_PARAMS: dict[str, dict[str, Any]] = {
     "claude-sonnet-5-5": {"thinking": {"type": "between_tools"}},
+    "claude-opus-5-5": {"output_config": {"effort": "low"}},
+    "claude-opus-5": {"output_config": {"effort": "low"}},
+    "claude-haiku-5-5": {"output_config": {"effort": "low"}},
+    "claude-sonnet-5": {"output_config": {"effort": "low"}},
+    "claude-fable-5": {"output_config": {"effort": "low"}},
+    "claude-fable-5-1": {"output_config": {"effort": "low"}},
+    "claude-fable-5-2": {"output_config": {"effort": "low"}},
+    "claude-mythos-5": {"output_config": {"effort": "low"}},
+    "claude-mythos-5-1": {"output_config": {"effort": "low"}},
+    "claude-mythos-5-2": {"output_config": {"effort": "low"}},
 }
+# thinking이 꺼진 채 도는 모델. 나머지(모르는 모델 포함)는 생각 토큰 여유를 max_tokens에 더한다.
+THINKING_OFF_MODELS = {
+    "claude-sonnet-5-5", "claude-opus-4-8", "claude-opus-4-7", "claude-opus-4-6", "claude-opus-4-5",
+    "claude-sonnet-4-6", "claude-sonnet-4-5", "claude-haiku-4-5",
+}
+THINKING_HEADROOM_TOKENS = 2048  # effort=low에서의 생각 토큰 여유 (답 토큰과 별도)
+
+_UNSUPPORTED_SCHEMA_KEYS = {
+    "minLength", "maxLength", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
+    "minItems", "maxItems", "uniqueItems", "default", "pattern",
+}
+
+
+def strict_json_schema(schema: dict) -> dict:
+    """구조화 출력용 스키마: 모든 object에 additionalProperties=false, 모든 속성을 required로,
+    지원하지 않는 제약(길이·개수·범위·기본값)은 뺀다. 빠진 제약은 enrich의 pydantic Draft가 다시 검사한다."""
+
+    def walk(node: Any) -> Any:
+        if isinstance(node, list):
+            return [walk(x) for x in node]
+        if not isinstance(node, dict):
+            return node
+        out = {k: walk(v) for k, v in node.items() if k not in _UNSUPPORTED_SCHEMA_KEYS}
+        if out.get("type") == "object" or "properties" in out:
+            props = out.get("properties") or {}
+            out["properties"] = props
+            out["required"] = list(props)
+            out["additionalProperties"] = False
+        return out
+
+    return walk(copy.deepcopy(schema))
+
+
+def _parse_json_text(text: str) -> Any:
+    text = text.strip()
+    try:
+        return json.loads(text)
+    except ValueError:
+        pass
+    start, end = text.find("{"), text.rfind("}")
+    if 0 <= start < end:
+        try:
+            return json.loads(text[start : end + 1])
+        except ValueError:
+            pass
+    raise ProviderError("응답 JSON을 읽을 수 없음")
+
 
 Fetcher = Callable[[str], Any]
 
@@ -280,20 +450,32 @@ def _to_date(value: Any) -> date | None:
 class AnthropicProvider:
     """실제 Anthropic API 공급자. `client=`로 가짜 클라이언트를 주입할 수 있다 (테스트용).
 
-    complete_json: 도구 하나(input_schema = schema)를 정의하고 그 도구 호출의 input을 돌려준다.
-    시스템 프롬프트에는 cache_control(ephemeral)을 단다.
+    complete_json: 구조화 출력을 지원하는 모델은 output_config.format(JSON 스키마)으로, 나머지는 제출 도구
+    하나로 JSON을 받는다. 시스템 프롬프트에는 cache_control(ephemeral)을 단다.
+    비용: 실행당 상한(max_cost_usd) + 프로세스 전체 하루 상한(daily_max_cost_usd, UTC 자정 초기화).
     """
 
-    def __init__(self, settings: Settings, *, client: Any = None, fetcher: Fetcher | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        client: Any = None,
+        fetcher: Fetcher | None = None,
+        daily: DailySpend | None = None,
+    ) -> None:
         self.settings = settings
         self.model = settings.model
         self.usage = Usage()
-        self.meter = CostMeter(self.model, settings.max_cost_usd, self.usage)
+        self.meter = CostMeter(
+            self.model, settings.max_cost_usd, self.usage,
+            daily=daily if daily is not None else DAILY_SPEND,
+            daily_cap_usd=settings.daily_max_cost_usd,
+        )
         self._fetcher = fetcher
         if client is None:
             import anthropic  # 지연 import: 기본 모드에서는 불러오지 않는다
 
-            client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
+            client = anthropic.Anthropic(api_key=settings.anthropic_api_key, timeout=60.0, max_retries=1)
         self._client = client
 
     # -- 공통 --
@@ -313,25 +495,60 @@ class AnthropicProvider:
         )
 
     def _base_params(self, max_tokens: int) -> dict[str, Any]:
-        params: dict[str, Any] = {"model": self.model, "max_tokens": max_tokens}
-        params.update(MODEL_EXTRA_PARAMS.get(self.model, {}))
+        """model·max_tokens(답 + 생각 토큰 여유)·모델별 thinking/effort. 예산 검사는 이 max_tokens로 한다."""
+        total = max_tokens + (0 if self.model in THINKING_OFF_MODELS else THINKING_HEADROOM_TOKENS)
+        params: dict[str, Any] = {"model": self.model, "max_tokens": total}
+        params.update(copy.deepcopy(MODEL_EXTRA_PARAMS.get(self.model, {})))
         return params
 
     # -- LLMProvider --
     def complete_json(self, *, task: str, system: str, user: str, schema: dict, max_tokens: int = 2000) -> dict:
-        self.meter.check(chars=len(system) + len(user), max_tokens=max_tokens)
+        params = self._base_params(max_tokens)
+        self.meter.check(chars=len(system) + len(user), max_tokens=params["max_tokens"])
+        if self.model in STRUCTURED_OUTPUT_MODELS:
+            return self._complete_structured(task, system, user, schema, params)
+        return self._complete_with_tool(task, system, user, schema, params)
+
+    def _complete_structured(self, task: str, system: str, user: str, schema: dict, params: dict) -> dict:
+        output_config = dict(params.pop("output_config", {}))
+        output_config["format"] = {"type": "json_schema", "schema": strict_json_schema(schema)}
+        response = self._client.messages.create(
+            **params,
+            output_config=output_config,
+            system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+            messages=[{"role": "user", "content": user}],
+        )
+        self._record(response)
+        stop = _get(response, "stop_reason")
+        if stop == "refusal":
+            raise ProviderError(f"{task}: 모델이 요청을 거절했습니다")
+        if stop == "max_tokens":
+            raise ProviderError(f"{task}: max_tokens에 닿아 응답이 잘렸습니다")
+        text = "".join(
+            str(_get(b, "text", "") or "") for b in (_get(response, "content", []) or []) if _get(b, "type") == "text"
+        )
+        if not text.strip():
+            raise ProviderError(f"{task}: 텍스트 응답이 없음 (stop_reason={stop})")
+        data = _parse_json_text(text)
+        if not isinstance(data, dict):
+            raise ProviderError(f"{task}: 응답이 JSON 객체가 아님")
+        return data
+
+    def _complete_with_tool(self, task: str, system: str, user: str, schema: dict, params: dict) -> dict:
+        """구조화 출력을 지원한다고 확인되지 않은 모델: 제출 도구 하나로 받는다.
+        강제 tool_choice는 받는다고 확인된 모델에만 쓰고, 나머지(모르는 모델 포함)는 auto + 지시문."""
         tool = {
             "name": SUBMIT_TOOL_NAME,
             "description": f"'{task}' 작업 결과를 JSON으로 제출한다. 답은 반드시 이 도구 호출 하나로만 낸다.",
             "input_schema": schema,
         }
-        if self.model in NO_FORCED_TOOL_CHOICE:
-            tool_choice: dict[str, Any] = {"type": "auto"}
-            system = system + f"\n\n반드시 `{SUBMIT_TOOL_NAME}` 도구를 한 번 호출해 결과를 제출하세요. 다른 글은 쓰지 마세요."
+        if self.model in FORCED_TOOL_CHOICE_OK and self.model not in NO_FORCED_TOOL_CHOICE:
+            tool_choice: dict[str, Any] = {"type": "tool", "name": SUBMIT_TOOL_NAME}
         else:
-            tool_choice = {"type": "tool", "name": SUBMIT_TOOL_NAME}
+            tool_choice = {"type": "auto"}
+            system = system + f"\n\n반드시 `{SUBMIT_TOOL_NAME}` 도구를 한 번 호출해 결과를 제출하세요. 다른 글은 쓰지 마세요."
         response = self._client.messages.create(
-            **self._base_params(max_tokens),
+            **params,
             system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             messages=[{"role": "user", "content": user}],
             tools=[tool],
@@ -345,7 +562,7 @@ class AnthropicProvider:
             if _get(block, "type") == "tool_use" and _get(block, "name") == SUBMIT_TOOL_NAME:
                 data = _get(block, "input")
                 if isinstance(data, str):
-                    data = json.loads(data)
+                    data = _parse_json_text(data)
                 if not isinstance(data, dict):
                     raise ProviderError(f"{task}: 도구 입력이 객체가 아님")
                 return data
@@ -354,15 +571,8 @@ class AnthropicProvider:
         raise ProviderError(f"{task}: 도구 호출이 없는 응답 (stop_reason={stop})")
 
     # -- WebTools --
-    def web_search(self, query: str) -> list[dict]:
-        max_tokens = 1024
-        self.meter.check(chars=len(query) + 200, max_tokens=max_tokens, extra_usd=WEB_SEARCH_USD)
-        response = self._client.messages.create(
-            **self._base_params(max_tokens),
-            messages=[{"role": "user", "content": f"다음 검색어로 웹 검색을 한 번만 하세요. 요약은 필요 없습니다.\n검색어: {query}"}],
-            tools=[{"type": WEB_SEARCH_TOOL_TYPE, "name": "web_search", "max_uses": 1}],
-        )
-        self._record(response)
+    @staticmethod
+    def _search_results(response: Any) -> list[dict]:
         results: list[dict] = []
         for block in _get(response, "content", []) or []:
             if _get(block, "type") != "web_search_tool_result":
@@ -374,13 +584,42 @@ class AnthropicProvider:
                 url = _get(item, "url")
                 if not url:
                     continue
-                results.append(
-                    {
-                        "title": _get(item, "title", "") or "",
-                        "url": url,
-                        "snippet": _get(item, "page_age", "") or "",
-                    }
-                )
+                results.append({
+                    "title": _get(item, "title", "") or "",
+                    "url": url,
+                    "page_age": _get(item, "page_age", "") or "",  # 검색 엔진이 본 페이지 나이(날짜 문자열)
+                })
+        return results
+
+    def web_search(self, query: str) -> list[dict]:
+        """웹 검색 1회 → [{title, url, page_age}]. pause_turn이면 최대 MAX_PAUSE_CONTINUATIONS번 이어 받는다."""
+        params = self._base_params(1024)
+        tools = [{"type": WEB_SEARCH_TOOL_TYPE, "name": "web_search", "max_uses": 1}]
+        messages: list[dict[str, Any]] = [{
+            "role": "user",
+            "content": f"다음 검색어로 웹 검색을 한 번만 하세요. 요약은 필요 없습니다.\n검색어: {query}",
+        }]
+        chars = len(query) + 200
+        self.meter.check(chars=chars, max_tokens=params["max_tokens"], extra_usd=WEB_SEARCH_USD,
+                         extra_input_tokens=WEB_RESULT_INPUT_TOKENS)
+        response = self._client.messages.create(**params, messages=list(messages), tools=tools)
+        self._record(response)
+        results = self._search_results(response)
+        container_id = _get(_get(response, "container"), "id")
+        for _ in range(MAX_PAUSE_CONTINUATIONS):
+            if _get(response, "stop_reason") != "pause_turn":
+                break
+            # 문서: 응답을 그대로 assistant 메시지로 붙여 다시 보내면 서버가 이어서 한다 ("계속" 메시지 금지)
+            messages.append({"role": "assistant", "content": _get(response, "content", []) or []})
+            # 이어 받는 요청에는 이미 주입된 결과가 다시 입력으로 들어간다 → 결과 토큰을 한 번 더 잡는다
+            self.meter.check(chars=chars, max_tokens=params["max_tokens"], extra_usd=WEB_SEARCH_USD,
+                             extra_input_tokens=2 * WEB_RESULT_INPUT_TOKENS)
+            extra: dict[str, Any] = {"container": container_id} if container_id else {}
+            response = self._client.messages.create(**params, messages=list(messages), tools=tools, **extra)
+            self._record(response)
+            container_id = _get(_get(response, "container"), "id") or container_id
+            seen = {r["url"] for r in results}
+            results.extend(r for r in self._search_results(response) if r["url"] not in seen)
         return results
 
     def fetch_page(self, url: str) -> dict:
@@ -393,7 +632,6 @@ class AnthropicProvider:
         if err:
             raise ProviderError(f"페이지를 열 수 없음: {err}")
         text = _get(result, "text") or ""
-        self.usage.pages_fetched += 1
         return {
             "url": url,  # 요청한 URL (LLM이 고른 URL과 V2 대조에 쓴다)
             "final_url": _get(result, "final_url") or _get(result, "url") or url,

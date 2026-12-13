@@ -5,6 +5,9 @@
 - 그다음 포인터(문장 ID, 줄 번호, 신호 ID, 사실 ID)를 코드로 검사한다.
 - 검사에 걸린 항목은 빼고 `violations`에 남긴다 (화면의 "제외 n건").
 - 예산 초과·공급자 오류·형식 오류는 `notices`에 안내를 남기고 엔진 결과로 돌아간다.
+- AI 자유 글(신호 이름, 진단 note, 제안 title·one_liner·why, 대화 답)에 들어간 따옴표 인용(8자 이상)은
+  공고(진단은 내 자료도) 원문에 실제로 있는지 대조한다. 없으면 그 인용을 지우고 포인터(문장 ID·줄 번호·신호 ID)로
+  바꾸며 위반(V1/V5)으로 남긴다 (DECISION A2: 화면의 인용 글자는 코드가 원문에서 꺼낸 것만).
 - 어떤 경우에도 호출자에게 예외를 던지지 않는다.
 """
 from __future__ import annotations
@@ -19,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from jdlens.ai import prompts
 from jdlens.ai.provider import BudgetExceeded, LLMProvider, WebTools, _to_date
+from jdlens.verify import P_HYP, invented_tokens, months_before, normalize_ws
 from jdlens.models import (
     PREP_SCOPES,
     SECTION_LABELS,
@@ -254,6 +258,52 @@ def _dedupe(seq: Sequence[T]) -> list[T]:
     return out
 
 
+def _result_line(url: str, r: dict) -> str:
+    """검색 결과 한 줄: URL | 제목 | 날짜(page_age) | 요약(snippet). 없는 칸은 비운다."""
+    return f"- {url} | {r.get('title', '')} | {r.get('page_age', '') or ''} | {r.get('snippet', '') or ''}"
+
+
+# ---------------------------------------------------------------- 날조 인용 검사 (A2 보강)
+
+MIN_CHECKED_QUOTE_CHARS = 8
+_QUOTE_RE = re.compile(
+    r"“([^”\n]{1,400})”|\"([^\"\n]{1,400})\"|‘([^’\n]{1,400})’|'([^'\n]{1,400})'"
+    r"|«([^»\n]{1,400})»|「([^」\n]{1,400})」|『([^』\n]{1,400})』"
+)
+
+
+def _scrub_quotes(text: str, sources: Sequence[str], pointer: str) -> tuple[str, list[str]]:
+    """따옴표 안 글(공백 정규화 후 8자 이상)이 sources 어디에도 없으면 따옴표째 지우고 pointer로 바꾼다.
+
+    돌려주는 값: (고친 글, 원문에 없던 인용 목록). 8자 미만 인용과 원문에 있는 인용은 그대로 둔다.
+    """
+    hay = [normalize_ws(x) for x in sources if x]
+    joined = " ".join(hay)
+    bad: list[str] = []
+
+    def repl(m: re.Match[str]) -> str:
+        inner = normalize_ws(next(g for g in m.groups() if g is not None))
+        if len(inner) < MIN_CHECKED_QUOTE_CHARS or inner in joined or any(inner in h for h in hay):
+            return m.group(0)
+        bad.append(inner)
+        return pointer
+
+    out = _QUOTE_RE.sub(repl, text)
+    if bad:
+        out = re.sub(r"[ \t]{2,}", " ", out)
+        out = re.sub(r"\s+([.,!?)])", r"\1", out).strip()
+    return out, bad
+
+
+def _quote_reason(bad: list[str], where: str) -> str:
+    shown = ", ".join(f"“{b[:30]}{'…' if len(b) > 30 else ''}”" for b in bad)
+    return f"{where}에 없는 인용을 지움: {shown}"
+
+
+def _posting_texts(posting: Posting | None) -> list[str]:
+    return [s.text for s in posting.sentences] if posting is not None else []
+
+
 # ================================================================ F3 신호 이름·묶기
 
 
@@ -277,9 +327,11 @@ def ai_name_signals(
 
     known = posting.ids()
     cls = {j.sent_id: j.cls for j in judgements}
+    sources = _posting_texts(posting)
     used: set[str] = set()
     violations: list[Violation] = []
-    scored: list[tuple[int, dict[str, int], SignalDraft, list[str]]] = []
+    # (점수, 강도 내역, 이름, 문장 ID, 누가 묶었나)
+    scored: list[tuple[int, dict[str, int], str, list[str], Literal["engine", "ai"]]] = []
     for i, g in enumerate(draft.signals, 1):
         item = f"AI신호{i}:{g.name}"
         unknown = [s for s in g.sent_ids if s not in known]
@@ -289,32 +341,54 @@ def ai_name_signals(
         ids = [s for s in _dedupe(g.sent_ids) if s not in used]
         if not ids:
             continue
-        if all(cls.get(s) == "common" for s in ids):
-            violations.append(Violation(rule="V4", item_id=item, reason="근거 문장이 모두 공통 판정"))
+        # V4: 신호는 고유 문장으로만 이룬다. 정보·공통 문장은 묶음에서 빼고 점수에도 넣지 않는다.
+        unique_ids = [s for s in ids if cls.get(s) == "unique"]
+        if not unique_ids:
+            violations.append(Violation(rule="V4", item_id=item, reason="고유 근거 문장 없음 (정보·공통 문장만)"))
             continue
-        score, breakdown = score_fn(ids)
+        score, breakdown = score_fn(unique_ids)
         if score < MEDIUM_MIN:
             continue  # PRD §5.1: 2점 이하 제외 (위반이 아니라 규칙상 탈락)
-        used.update(ids)
-        scored.append((score, breakdown, g, ids))
+        name, bad = _scrub_quotes(g.name.strip(), sources, "")
+        if bad:
+            violations.append(Violation(rule="V1", item_id=item, reason=_quote_reason(bad, "공고")))
+        if not name:
+            name = f"고유 신호 {i}"
+        used.update(unique_ids)
+        scored.append((score, breakdown, name, unique_ids, "ai"))
 
     if not scored:
         label = STEP_LABELS["name_signals"]
         return Enriched(signals, violations=violations,
                         notices=[ERROR_NOTICE.format(step=label, reason="쓸 수 있는 신호 없음")])
 
-    scored.sort(key=lambda t: -t[0])  # 안정 정렬: 같은 점수는 LLM 순서
+    # C3 보장: AI가 다시 묶으면서 빠뜨린 엔진 신호의 고유 문장은 엔진 신호로 되살린다.
+    # (엔진 신호 전체가 빠졌으면 그대로, 일부만 빠졌으면 남은 문장으로 점수를 다시 매긴다)
+    for sg in signals:
+        rest = [s for s in sg.sent_ids if s not in used and cls.get(s) == "unique"]
+        if not rest:
+            continue
+        if rest == list(sg.sent_ids):
+            score, breakdown = sg.score, dict(sg.breakdown)
+        else:
+            score, breakdown = score_fn(rest)
+            if score < MEDIUM_MIN:
+                continue
+        used.update(rest)
+        scored.append((score, breakdown, sg.name, rest, "engine"))
+
+    scored.sort(key=lambda t: -t[0])  # 안정 정렬: 같은 점수는 AI 순서 → 되살린 엔진 신호
     out = [
         Signal(
             signal_id=f"S{n}",
-            name=g.name.strip(),
+            name=name,
             sent_ids=ids,
             score=score,
             level="strong" if score >= STRONG_MIN else "medium",
             breakdown=breakdown,
-            named_by="ai",
+            named_by=by,
         )
-        for n, (score, breakdown, g, ids) in enumerate(scored, 1)
+        for n, (score, breakdown, name, ids, by) in enumerate(scored, 1)
     ]
     return Enriched(out, used_ai=True, violations=violations)
 
@@ -341,6 +415,7 @@ def ai_diagnose(
         return Enriched(engine_diagnoses, notices=[f.notice])
 
     line_ids = {ln.line_id for ln in materials.lines}
+    sources = [*_posting_texts(posting), *(ln.text for ln in materials.lines), *(sg.name for sg in signals)]
     engine_by = {d.signal_id: d for d in engine_diagnoses}
     ai_by: dict[str, DiagnosisDraft] = {}
     for d in draft.diagnoses:
@@ -362,12 +437,18 @@ def ai_diagnose(
             violations.append(Violation(rule="V5", item_id=f"진단:{sg.signal_id}", reason=reason))
             out.append(fallback)
             continue
+        line_ids_out = [] if d.verdict == "missing" else ids
+        pointer = f"(근거 줄 {', '.join(map(str, line_ids_out))})" if line_ids_out else ""
+        note, bad = _scrub_quotes(d.note.strip(), sources, pointer)
+        if bad:
+            violations.append(Violation(rule="V5", item_id=f"진단:{sg.signal_id}",
+                                        reason=_quote_reason(bad, "공고·내 자료")))
         out.append(
             Diagnosis(
                 signal_id=sg.signal_id,
                 verdict=d.verdict,
-                line_ids=[] if d.verdict == "missing" else ids,
-                note=d.note.strip(),
+                line_ids=line_ids_out,
+                note=note,
                 judged_by="ai",
             )
         )
@@ -394,6 +475,18 @@ def _proposal_violation(p: ProposalDraft, prep_weeks: int, sig_ids: set[str], fa
     return None
 
 
+def _scrub_proposal(p: ProposalDraft, sources: Sequence[str]) -> tuple[ProposalDraft, list[str]]:
+    pointer = f"(근거 신호 {', '.join(p.signal_ids)})"
+    bad_all: list[str] = []
+    update: dict[str, str] = {}
+    for fld in ("title", "one_liner", "why"):
+        text, bad = _scrub_quotes(getattr(p, fld), sources, "" if fld == "title" else pointer)
+        if bad:
+            bad_all += bad
+            update[fld] = text if len(text) >= 2 else pointer
+    return (p.model_copy(update=update) if update else p), bad_all
+
+
 def ai_propose(
     provider: LLMProvider,
     signals: Sequence[Signal],
@@ -403,7 +496,10 @@ def ai_propose(
     engine_proposals: list[Proposal],
     *,
     has_materials: bool | None = None,
+    posting: Posting | None = None,
+    materials: Materials | None = None,
 ) -> Enriched[list[Proposal]]:
+    """posting을 주면 title·one_liner·why의 따옴표 인용을 공고(·내 자료·신호 이름·동향 인용)와 대조한다."""
     if has_materials is None:
         has_materials = bool(diagnoses)
     if not signals:
@@ -423,6 +519,10 @@ def ai_propose(
 
     sig_ids = {s.signal_id for s in signals}
     fact_ids = {f.fact_id for f in facts}
+    quote_sources = [
+        *_posting_texts(posting), *(ln.text for ln in (materials.lines if materials else [])),
+        *(s.name for s in signals), *(f.quote for f in facts), *(f.summary for f in facts),
+    ]
     violations: list[Violation] = []
     valid: list[ProposalDraft] = []
     for i, raw in enumerate(draft.proposals, 1):
@@ -437,6 +537,10 @@ def ai_propose(
         if reason:
             violations.append(Violation(rule="V7", item_id=item, reason=reason))
             continue
+        if posting is not None:
+            p, bad = _scrub_proposal(p, quote_sources)
+            if bad:
+                violations.append(Violation(rule="V1", item_id=item, reason=_quote_reason(bad, "공고")))
         valid.append(p)
     valid = valid[:3]
 
@@ -476,26 +580,7 @@ def ai_propose(
 
 # ================================================================ F8 고쳐 쓰기 (V6)
 
-BLANK_RE = re.compile(r"\[채워 넣기:[^\]]*\]")
-LATIN_RE = re.compile(r"[A-Za-z][A-Za-z0-9+#./\-]*")
-NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)*")
-
-
-def invented_tokens(after: str, original: str) -> list[str]:
-    """빈칸 밖에서 원래 줄에 없는 영문 기술명(2자 이상)·숫자를 돌려준다 (V6)."""
-    body = BLANK_RE.sub(" ", after)
-    orig_low = original.lower()
-    orig_numbers = set(NUMBER_RE.findall(LATIN_RE.sub(" ", original)))
-    bad: list[str] = []
-    for tok in LATIN_RE.findall(body):
-        tok = tok.rstrip(".-/")
-        if len(tok) >= 2 and tok.lower() not in orig_low:
-            bad.append(tok)
-    # 영문 토큰 안의 숫자(k8s, Python3)는 토큰 검사로 이미 다뤘으므로 숫자 검사에서 뺀다
-    for num in NUMBER_RE.findall(LATIN_RE.sub(" ", body)):
-        if num not in orig_numbers:
-            bad.append(num)
-    return _dedupe(bad)
+# invented_tokens(V6)·normalize_ws·months_before는 verify.py 한 곳에 두고 가져다 쓴다.
 
 
 def ai_rewrite(
@@ -565,9 +650,16 @@ def ai_chat(
     if draft.found and not ids:
         v = Violation(rule="V1", item_id="대화", reason="근거 문장 ID 없는 답")
         return Enriched(engine_answer, violations=[v])
-    ans = ChatAnswer(question=question, answer=draft.answer.strip(), sent_ids=ids if draft.found else [],
+    violations: list[Violation] = []
+    pointer = f"(근거 문장 {', '.join(ids)})" if ids else ""
+    text, bad = _scrub_quotes(draft.answer.strip(), _posting_texts(posting), pointer)
+    if bad:
+        violations.append(Violation(rule="V1", item_id="대화", reason=_quote_reason(bad, "공고")))
+        if len(re.sub(r"\(근거 문장[^)]*\)", "", text).strip()) < 2:  # 남은 말이 없으면 엔진 답
+            return Enriched(engine_answer, violations=violations)
+    ans = ChatAnswer(question=question, answer=text, sent_ids=ids if draft.found else [],
                      found=draft.found, answered_by="ai")
-    return Enriched(ans, used_ai=True)
+    return Enriched(ans, used_ai=True, violations=violations)
 
 
 # ================================================================ F7 동향 (V2·V3)
@@ -577,21 +669,6 @@ MAX_PAGES = 5
 MAX_FACTS = 3
 MIN_QUOTE_CHARS = 10
 PAGE_CHARS_FOR_LLM = 6000
-
-
-def normalize_ws(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip()
-
-
-def _months_before(today: date, months: int) -> date:
-    y, m = divmod(today.month - 1 - months, 12)
-    year, month = today.year + y, m + 1
-    day = today.day
-    while True:
-        try:
-            return date(year, month, day)
-        except ValueError:
-            day -= 1
 
 
 def ai_trends(
@@ -626,7 +703,7 @@ def ai_trends(
         if not results:
             return Enriched(Trends(), notices=[f"{label}: 검색 결과가 없어 건너뛰었습니다."])
 
-        listing = "\n".join(f"- {u} | {r.get('title', '')} | {r.get('snippet', '')}" for u, r in results.items())
+        listing = "\n".join(_result_line(u, r) for u, r in results.items())
         pick = _call(provider, "trends_pick", "trends", f"## 검색 결과\n{listing}", PickDraft, max_tokens=500)
         urls = [u for u in _dedupe(pick.urls) if u in results][:MAX_PAGES]
 
@@ -656,8 +733,8 @@ def ai_trends(
 
 def _check_trends(draft: TrendsDraft, pages: dict[str, dict], signals: Sequence[Signal], today: date) -> Enriched[Trends]:
     violations: list[Violation] = []
-    year_ago = _months_before(today, 12)
-    half_year_ago = _months_before(today, 6)
+    year_ago = months_before(today, 12)
+    half_year_ago = months_before(today, 6)
     kept: list[tuple[date, str | None, FactDraft, bool]] = []
     for i, f in enumerate(draft.facts, 1):
         ref = f.ref or f"F{i}"
@@ -701,7 +778,7 @@ def _check_trends(draft: TrendsDraft, pages: dict[str, dict], signals: Sequence[
         unknown = [b for b in based if b not in sig_ids and b not in fact_ids]
         if unknown or not based:
             reason = "근거 ID 없음" if not based else f"없는 근거 ID: {', '.join(unknown)}"
-            violations.append(Violation(rule="V1", item_id=f"가설{i}", reason=reason))
+            violations.append(Violation(rule="V1", item_id=f"{P_HYP}AI{i}", reason=reason))
             continue
         hyps.append(Hypothesis(hypothesis_id=f"H{len(hyps) + 1}", text=h.text.strip(), based_on=based))
 

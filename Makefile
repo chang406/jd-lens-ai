@@ -20,4 +20,4 @@ docker-run:
 	docker run --rm -p $(PORT):8000 $$( [ -f .env ] && echo --env-file .env ) $(IMAGE)
 
 eval:
-	PYTHONPATH=src $(PY) -m jdlens.eval --split dev
+	PYTHONPATH=src $(PY) -m jdlens.eval --system both --split all

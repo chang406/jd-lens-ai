@@ -133,3 +133,24 @@ def test_no_signals_message():
     md = to_markdown(r)
     if not r.signals:
         assert "뚜렷이 다른 신호를 찾지 못했습니다" in md
+
+
+def test_html_in_user_and_web_text_is_escaped(ai_report):
+    """보안 검토 L5: 공고·자료·웹에서 온 `<`, `>`는 엔티티로. 일부러 넣는 <details> 틀은 그대로."""
+    evil = '<img src=x onerror=alert(1)></details><script>x</script>'
+    r = ai_report.model_copy(deep=True)
+    r.posting.title = evil
+    r.posting.source_url = "https://e.example/<script>"
+    r.posting.sentences[0].text = evil
+    for s in r.signals:
+        s.name = evil
+    for p in r.proposals:
+        p.title, p.why, p.one_liner = evil, evil, evil
+        p.weekly_plan = [evil]
+    for f in r.facts:
+        f.summary, f.quote = evil, evil
+    r.notices = [evil]
+    md = to_markdown(r)
+    assert "<script" not in md and "<img" not in md
+    assert "&lt;img src=x onerror=alert(1)&gt;" in md
+    assert md.count("<details>") == 1 and md.count("</details>") == 1  # 틀만 남는다

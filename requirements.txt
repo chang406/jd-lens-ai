@@ -1,8 +1,11 @@
-fastapi>=0.110
-uvicorn[standard]>=0.29
-pydantic>=2.6
-httpx>=0.27
-beautifulsoup4>=4.12
-pyyaml>=6.0
-python-multipart>=0.0.9
-anthropic>=0.40   # AI 모드에서만 import (키 없으면 쓰지 않음)
+# 정확한 버전으로 고정 (재현 가능한 Docker 빌드). 올릴 때는 /work/venv 같은 개발 환경에서
+# 테스트를 통과시킨 뒤 `pip freeze` 값으로 함께 바꾼다.
+fastapi==0.168.0
+uvicorn[standard]==0.56.0
+pydantic==2.14.4
+httpx==0.29.0
+beautifulsoup4==4.15.0
+pyyaml==6.0.4
+python-multipart==0.0.34
+anthropic==2.20.0   # AI 모드에서만 import (키 없으면 쓰지 않음)
+pypdf==7.3.1

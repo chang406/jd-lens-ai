@@ -58,6 +58,9 @@ _DECOR_RE = re.compile(r"^[\s#■□◆◇▶▷▸►◎※★☆▣●○•\-
 _NUM_PREFIX_RE = re.compile(r"^\s*\d{1,2}\s*[.)]\s*")
 _ABBREV = {"e.g", "i.e", "etc", "vs", "inc", "co", "ltd", "mr", "ms", "dr", "approx"}
 _SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+# 문장 하나의 최대 길이. 이보다 긴 줄(줄바꿈 없는 붙여넣기, 공격성 입력)은 글자를 버리지 않고
+# 이 길이 이하 조각으로 나눈다: 뒤 단계(분류·신호)의 문장 단위 처리 비용을 묶어 둔다.
+MAX_SENTENCE_CHARS = 1_000
 
 
 def _norm_heading(line: str) -> str:
@@ -103,6 +106,23 @@ def _split_sentences(line: str) -> list[str]:
     return out
 
 
+def _chunk(text: str, limit: int = MAX_SENTENCE_CHARS) -> list[str]:
+    """limit자를 넘는 문장을 공백 자리에서(없으면 limit자에서) 잘라 조각으로 나눈다. 글자는 버리지 않는다."""
+    out: list[str] = []
+    while len(text) > limit:
+        cut = -1
+        for i in range(limit, limit // 2, -1):  # 뒤쪽 절반 안의 마지막 공백
+            if text[i].isspace():
+                cut = i
+                break
+        if cut == -1:
+            cut = limit
+        out.append(text[:cut])
+        text = text[cut:].lstrip()
+    out.append(text)
+    return out
+
+
 def parse_posting(text: str, source_url: str | None = None, title: str | None = None) -> Posting:
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     meta_title: str | None = None
@@ -127,11 +147,12 @@ def parse_posting(text: str, source_url: str | None = None, title: str | None = 
     sentences: list[Sentence] = []
 
     def add(t: str) -> None:
-        t = t.strip()
-        if len(t) < 2:
-            return
-        counters[section] = counters.get(section, 0) + 1
-        sentences.append(Sentence(sent_id=f"{section}-{counters[section]}", section=section, text=t))  # type: ignore[arg-type]
+        for piece in _chunk(t.strip()):
+            piece = piece.strip()
+            if len(piece) < 2:
+                continue
+            counters[section] = counters.get(section, 0) + 1
+            sentences.append(Sentence(sent_id=f"{section}-{counters[section]}", section=section, text=piece))  # type: ignore[arg-type]
 
     for raw in body:
         line = raw.strip()

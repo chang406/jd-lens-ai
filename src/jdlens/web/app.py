@@ -21,13 +21,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from jdlens.ai.provider import WebTools, make_provider
 from jdlens.config import Settings
 from jdlens.engine.materials import join_materials
 from jdlens.intake.fetch import FetchResult, fetch_url
-from jdlens.intake.posting import parse_posting
+from jdlens.intake.posting import MAX_SENTENCE_CHARS, parse_posting
 from jdlens.models import AnalyzeOptions, Posting, Report
 from jdlens.web.ratelimit import SlidingWindowLimiter, client_key
 
@@ -40,6 +41,9 @@ MAX_UPLOAD_BYTES = 1024 * 1024 - 64 * 1024
 MAX_FILES = 5
 MAX_QUESTION_CHARS = 500
 MAX_URL_CHARS = 2048
+# 공고 문장 수 상한. 신호 묶기는 고유 문장 쌍마다 비교하므로 문장 수의 제곱으로 느려진다
+# (실제 공고는 보통 100문장 이하). 50,000자 안에 짧은 줄 수천 개를 넣는 요청이 워커를 오래 잡지 못하게 한다.
+MAX_SENTENCES = 300
 TEXT_EXTS = {".txt", ".md"}
 
 log = logging.getLogger("jdlens.web")
@@ -55,6 +59,7 @@ MSG = {
     "empty": "공고 내용이 비어 있습니다.",
     "no_fetch": "이 서버에서는 URL 가져오기가 꺼져 있습니다. 공고 내용을 복사해 텍스트 칸에 붙여넣어 주세요.",
     "fetch_fail": "공고 페이지를 가져오지 못했습니다. 공고 내용을 복사해 텍스트 칸에 붙여넣어 주세요.",
+    "fetch_reason": "이 주소는 가져올 수 없어요. 공고 텍스트를 붙여넣어 주세요.",
     "invalid": "입력 형식이 올바르지 않습니다.",
     "not_found": "찾을 수 없는 주소입니다.",
     "method": "허용되지 않는 요청 방식입니다.",
@@ -113,14 +118,83 @@ def _decode_text(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
-def _pdf_text(data: bytes) -> str:
+PDF_MAX_PAGES = 30
+PDF_TIME_BUDGET_S = 5.0
+# 한 쪽의 (압축 푼) 내용 스트림 + 폼 XObject 합계 상한. 글자 추출 시간은 이 크기에 비례하므로,
+# 작은 파일이 수 MB로 풀리는 "PDF 폭탄"은 추출을 시작하기 전에 거른다.
+PDF_MAX_PAGE_CONTENT_BYTES = 2 * 1024 * 1024
+
+
+class _PdfTooBig(Exception):
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+def _page_content_bytes(page: Any) -> int:
+    total = 0
+    contents = page.get_contents()
+    if contents is not None:
+        total += len(contents.get_data())
+    try:
+        xobjs = page["/Resources"]["/XObject"]
+    except (KeyError, TypeError):
+        return total
+    for ref in list(xobjs.values())[:200]:
+        obj = ref.get_object()
+        if obj.get("/Subtype") == "/Form":
+            total += len(obj.get_data())
+        if total > PDF_MAX_PAGE_CONTENT_BYTES:
+            break
+    return total
+
+
+def _pdf_text(
+    data: bytes,
+    max_chars: int,
+    *,
+    max_pages: int = PDF_MAX_PAGES,
+    time_budget_s: float = PDF_TIME_BUDGET_S,
+    clock: Callable[[], float] = time.monotonic,
+) -> str:
+    """PDF 글자 추출. 쪽 수·쪽당 내용 크기·전체 시간에 상한을 두고, 글자가 max_chars를 넘으면 멈춘다."""
     import pypdf
 
+    t0 = clock()
     try:
         reader = pypdf.PdfReader(io.BytesIO(data))
-        return "\n".join((page.extract_text() or "") for page in reader.pages)
+        n_pages = len(reader.pages)
+        if n_pages > max_pages:
+            raise _PdfTooBig(f"PDF는 {max_pages}쪽까지 읽을 수 있습니다. 필요한 부분만 복사해 붙여넣어 주세요.")
+        parts: list[str] = []
+        total = 0
+        for i in range(n_pages):
+            if clock() - t0 > time_budget_s:
+                raise _PdfTooBig("PDF를 읽는 데 시간이 너무 오래 걸립니다. 내용을 복사해 붙여넣어 주세요.")
+            page = reader.pages[i]
+            if _page_content_bytes(page) > PDF_MAX_PAGE_CONTENT_BYTES:
+                raise _PdfTooBig("PDF 내용이 너무 큽니다. 필요한 부분만 복사해 붙여넣어 주세요.")
+            text = page.extract_text() or ""
+            parts.append(text)
+            total += len(text) + 1
+            if total > max_chars:  # 어차피 길이 검사에서 거절된다: 더 읽지 않는다
+                break
+        if clock() - t0 > time_budget_s:
+            raise _PdfTooBig("PDF를 읽는 데 시간이 너무 오래 걸립니다. 내용을 복사해 붙여넣어 주세요.")
+        return "\n".join(parts)
+    except _PdfTooBig as e:
+        raise ApiError(413, e.message) from None
     except Exception as e:  # 깨진 PDF 등
         raise ApiError(422, "PDF에서 글자를 읽지 못했습니다. 내용을 복사해 붙여넣어 주세요.") from e
+
+
+def _fetch_error_kind(error: str | None) -> str:
+    """로그용 수집 실패 종류. URL·주소 같은 값은 버리고 사유의 머리말만 남긴다."""
+    if not error:
+        return "empty body"
+    if error.startswith("수집 실패: "):  # 뒤는 예외 클래스 이름뿐
+        return error[:60]
+    return error.split(":", 1)[0][:40]
 
 
 def _safe_name(name: str | None) -> str:
@@ -258,6 +332,12 @@ def create_app(
         if value is not None and len(value) > settings.max_input_chars:
             raise ApiError(413, f"{label}이(가) 너무 깁니다. {settings.max_input_chars:,}자 이하로 줄여 주세요.")
 
+    def _check_sentences(posting: Posting) -> None:
+        if len(posting.sentences) > MAX_SENTENCES:
+            raise ApiError(413, f"공고 문장이 너무 많습니다({MAX_SENTENCES}문장까지). 직무와 관련된 부분만 붙여넣어 주세요.")
+        if any(len(s.text) > MAX_SENTENCE_CHARS for s in posting.sentences):
+            raise ApiError(413, "공고 문장이 너무 깁니다.")
+
     def _posting_from(url: str | None, text: str | None) -> Posting:
         url, text = _clean(url), _clean(text)
         if (url is None) == (text is None):
@@ -273,12 +353,15 @@ def create_app(
                 raise ApiError(400, MSG["no_fetch"], need_text=True)
             fr = fetch(url)
             if fr.error or not fr.text.strip():
-                raise ApiError(422, MSG["fetch_fail"], need_text=True, reason=fr.error or "본문이 비어 있음")
+                # 자세한 사유(해석된 IP 등 내부 정보)는 응답에 싣지 않고 종류만 서버 로그에 남긴다.
+                log.info("fetch failed: %s", _fetch_error_kind(fr.error))
+                raise ApiError(422, MSG["fetch_fail"], need_text=True, reason=MSG["fetch_reason"])
             body = fr.text[: settings.max_input_chars]
             posting = parse_posting(body, source_url=fr.final_url or url, title=fr.title)
             posting.fetched_at = fr.fetched_at
         if not posting.sentences:
             raise ApiError(422, MSG["empty"], need_text=url is not None)
+        _check_sentences(posting)
         return posting
 
     def _run_analyze(request: Request, posting: Posting, materials: str | None, req: AnalyzeRequest) -> dict:
@@ -328,6 +411,7 @@ def create_app(
         pasted = _clean(materials)
         if pasted:
             items.append(("붙여넣은 자료", pasted))
+        t_files = time.monotonic()
         for f in files:
             name = _safe_name(f.filename)
             ext = os.path.splitext(name)[1].lower()
@@ -337,7 +421,12 @@ def create_app(
             elif ext == ".pdf":
                 if not _pdf_available():
                     raise ApiError(415, MSG["pdf"])
-                body = _pdf_text(data)
+                left = PDF_TIME_BUDGET_S - (time.monotonic() - t_files)  # 요청 안 모든 PDF가 함께 쓰는 시간
+                if left <= 0:
+                    raise ApiError(413, "PDF를 읽는 데 시간이 너무 오래 걸립니다. 내용을 복사해 붙여넣어 주세요.")
+                body = await run_in_threadpool(
+                    lambda d=data, b=left: _pdf_text(d, settings.max_input_chars, time_budget_s=b)
+                )
             else:
                 raise ApiError(415, MSG["file_type"])
             if body.strip():
@@ -352,8 +441,6 @@ def create_app(
         _check_len(mats, "내 자료")
         posting = _posting_from(url, text)
         # 파이프라인은 동기 함수: 이벤트 루프를 막지 않도록 스레드에서 돌린다.
-        from starlette.concurrency import run_in_threadpool
-
         result = await run_in_threadpool(_run_analyze, request, posting, mats, req)
         return JSONResponse(result)
 
@@ -370,6 +457,7 @@ def create_app(
             raise ApiError(413, "공고가 너무 깁니다.")
         if not req.posting.sentences:
             raise ApiError(400, MSG["empty"])
+        _check_sentences(req.posting)  # 대화 요청의 공고는 클라이언트가 보낸 것: 같은 상한을 다시 건다
         provider = make(settings)
         request.state.mode = "ai" if provider is not None else "basic"
         ans = _guarded(lambda: pipeline.chat(q, req.posting, provider=provider))
@@ -379,7 +467,10 @@ def create_app(
     def report_md(req: ReportMdRequest) -> Response:
         from jdlens.report_md import to_markdown
 
-        md = _guarded(lambda: to_markdown(req.report))
+        from jdlens.pipeline import reverify
+
+        # 클라이언트가 보낸 리포트는 믿지 않는다: V1·V3~V7을 다시 검사한 뒤 그린다 (V2는 페이지가 없어 생략)
+        md = _guarded(lambda: to_markdown(reverify(req.report)))
         return Response(
             md.encode("utf-8"),
             media_type="text/markdown; charset=utf-8",

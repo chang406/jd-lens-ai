@@ -5,6 +5,7 @@
 | ANTHROPIC_API_KEY | 없음 → 기본 모드 (LLM 0회) |
 | JDLENS_MODEL | claude-sonnet-5-5 |
 | JDLENS_MAX_COST_USD | 0.10 (실행당 상한) |
+| JDLENS_DAILY_MAX_COST_USD | 5.0 (프로세스 전체 하루 상한, UTC 자정 초기화) |
 | JDLENS_RATE_LIMIT_PER_MIN | 20 (IP당 분당 요청) |
 | JDLENS_ALLOW_FETCH | true (URL 가져오기·동향 페이지 열기 허용) |
 | JDLENS_MAX_INPUT_CHARS | 50000 |
@@ -33,6 +34,7 @@ class Settings(BaseModel):
     anthropic_api_key: str | None = Field(default=None, repr=False)
     model: str = "claude-sonnet-5-5"
     max_cost_usd: float = Field(default=0.10, ge=0)
+    daily_max_cost_usd: float = Field(default=5.0, ge=0)
     rate_limit_per_min: int = Field(default=20, ge=1)
     allow_fetch: bool = True
     max_input_chars: int = Field(default=50_000, ge=1)
@@ -52,6 +54,8 @@ class Settings(BaseModel):
             data["model"] = env["JDLENS_MODEL"].strip()
         if env.get("JDLENS_MAX_COST_USD", "").strip():
             data["max_cost_usd"] = float(env["JDLENS_MAX_COST_USD"])
+        if env.get("JDLENS_DAILY_MAX_COST_USD", "").strip():
+            data["daily_max_cost_usd"] = float(env["JDLENS_DAILY_MAX_COST_USD"])
         if env.get("JDLENS_RATE_LIMIT_PER_MIN", "").strip():
             data["rate_limit_per_min"] = int(env["JDLENS_RATE_LIMIT_PER_MIN"])
         if "JDLENS_ALLOW_FETCH" in env:

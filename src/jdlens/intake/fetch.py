@@ -2,6 +2,8 @@
 
 - http/https만. 호스트를 해석해 사설·루프백·링크로컬·멀티캐스트·예약·미지정 주소는 거부.
 - 리다이렉트는 직접 따라가며(최대 5회) 매 홉마다 같은 검사를 한다.
+- DNS 리바인딩 방어: 연결은 `PinnedTransport`가 그 자리에서 해석·검사한 IP로만 연다
+  (URL 호스트를 IP로 바꾸고 Host 헤더·TLS SNI는 원래 호스트 이름). robots.txt·리다이렉트 모든 홉에 적용.
 - 제한: 10초, 본문 2MB(스트리밍 중 중단), text/html·text/plain만.
 - robots.txt (JDLensBot): 가져오기 실패(네트워크/404)면 허용.
 - 예외를 던지지 않고 FetchResult.error에 사유를 담는다.
@@ -62,14 +64,8 @@ def _ip_blocked(addr: str) -> bool:
     )
 
 
-def check_url(url: str, resolver: Resolver) -> None:
-    """안전하지 않으면 _Blocked."""
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https"):
-        raise _Blocked(f"허용되지 않는 스킴: {parts.scheme or '(없음)'}")
-    host = parts.hostname
-    if not host:
-        raise _Blocked("호스트가 없는 URL")
+def _validated_ip(host: str, resolver: Resolver) -> str:
+    """host를 해석해 모든 주소가 공개 주소일 때 연결에 쓸 IP 하나를 돌려준다. 아니면 _Blocked."""
     try:
         addrs = [host] if _is_ip_literal(host) else resolver(host)
     except OSError as e:
@@ -79,6 +75,50 @@ def check_url(url: str, resolver: Resolver) -> None:
     for a in addrs:
         if _ip_blocked(a):
             raise _Blocked(f"차단된 주소: {a}")
+    clean = sorted(a.split("%")[0] for a in addrs)
+    v4 = [a for a in clean if ":" not in a]
+    return (v4 or clean)[0]
+
+
+class PinnedTransport(httpx.BaseTransport):
+    """요청마다 호스트를 해석·검사하고, 그 검사한 IP로만 연결한다 (검사와 연결 사이 재해석 없음).
+
+    URL의 호스트를 검사한 IP로 바꾸고, Host 헤더와 TLS SNI(`sni_hostname`)는 원래 호스트 이름으로 둔다
+    — 인증서 검증도 원래 이름으로 한다. 연결 재사용은 끈다(같은 IP의 다른 이름이 연결을 나눠 쓰지 않게).
+    `inner`는 테스트용 (기본은 실제 네트워크 HTTPTransport).
+    """
+
+    def __init__(self, resolver: Resolver, inner: httpx.BaseTransport | None = None) -> None:
+        self._resolver = resolver
+        self._inner = inner or httpx.HTTPTransport(limits=httpx.Limits(max_keepalive_connections=0))
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        if request.url.scheme not in ("http", "https"):
+            raise _Blocked(f"허용되지 않는 스킴: {request.url.scheme}")
+        host = request.url.host
+        if not host:
+            raise _Blocked("호스트가 없는 URL")
+        ip = _validated_ip(host, self._resolver)
+        if "host" not in request.headers:
+            request.headers["Host"] = request.url.netloc.decode("ascii")
+        request.url = request.url.copy_with(host=ip)
+        if request.url.scheme == "https" and not _is_ip_literal(host):
+            request.extensions = {**request.extensions, "sni_hostname": host}
+        return self._inner.handle_request(request)
+
+    def close(self) -> None:
+        self._inner.close()
+
+
+def check_url(url: str, resolver: Resolver) -> None:
+    """안전하지 않으면 _Blocked."""
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https"):
+        raise _Blocked(f"허용되지 않는 스킴: {parts.scheme or '(없음)'}")
+    host = parts.hostname
+    if not host:
+        raise _Blocked("호스트가 없는 URL")
+    _validated_ip(host, resolver)
 
 
 def _is_ip_literal(host: str) -> bool:
@@ -252,12 +292,13 @@ def _decode(resp: httpx.Response, body: bytes) -> str:
 
 
 def fetch_url(
-    url: str, *, client: httpx.Client | None = None, resolver: Resolver | None = None
+    url: str, *, resolver: Resolver | None = None, transport: httpx.BaseTransport | None = None
 ) -> FetchResult:
+    """transport: PinnedTransport 안쪽에 둘 전송 계층 (테스트용 MockTransport 등). 모든 홉이 IP 고정을 거친다."""
     now = datetime.now(timezone.utc)
     res = resolver or default_resolver
-    own = client is None
-    cl = client or httpx.Client(timeout=TIMEOUT_S)
+    # transport를 직접 주면 httpx는 환경 변수 프록시를 쓰지 않는다 (프록시가 다시 해석하면 고정이 무의미).
+    cl = httpx.Client(transport=PinnedTransport(res, inner=transport), timeout=TIMEOUT_S, trust_env=False)
     try:
         check_url(url, res)
         if not _robots_allows(cl, url, res):
@@ -275,5 +316,4 @@ def fetch_url(
     except Exception as e:  # 네트워크 오류 등: 예외 대신 사유
         return FetchResult(url=url, fetched_at=now, error=f"수집 실패: {type(e).__name__}")
     finally:
-        if own:
-            cl.close()
+        cl.close()

@@ -1,74 +1,65 @@
-# CLAUDE.md — AI 개발 지침
+# CLAUDE.md — AI 개발 지침 (JD-Lens v2)
 
-이 저장소에서 일하는 AI 에이전트(Claude Code 등)와 사람이 지켜야 할 규칙이다.
-**스펙은 저장소에 있다**: 요구사항은 `PRD.md`, 결정은 `DECISION.md`가 기준이다.
+이 저장소에서 일하는 AI 에이전트(Claude Code와 그 서브에이전트)와 사람이 지킬 규칙이다.
+요구사항은 `PRD.md`, 결정은 `DECISION.md`, 개발 파이프라인(역할·권한·비용)은 `docs/PIPELINE.md`가 기준이다.
 
 ## 1. 작업 시작 전
-1. `PRD.md`에서 이번 작업에 해당하는 기능 번호(F1~F9)와 검증 항목(V1~V7)을 먼저 읽는다.
-2. 요구사항이 모호하면 추측해서 구현하지 않는다. `DECISION.md`에 D번호로 "모호한 점 / 결정 / 근거"를 적고 진행한다.
-3. PRD 범위 밖(§9 로드맵) 기능은 만들지 않는다.
+1. `PRD.md`의 기능 번호(F1~F12), 검증 규칙(V1~V7), 완료 기준(C1~C9)을 확인한다.
+2. 모호하면 추측하지 말고 `DECISION.md`에 A번호로 "모호한 점 / 결정 / 근거"를 적고 진행한다. 기능 단위로 적고, 사소한 수정마다 적지 않는다.
+3. `src/jdlens/models.py`는 모듈 사이의 계약이다. 바꾸면 DECISION.md에 남긴다.
 
-## 2. 프로젝트 구조
+## 2. 핵심 원칙
+- **근거는 포인터**: 공고·내 자료를 가리키는 근거는 문장 ID(`duties-3`)와 줄 번호로만 다룬다. 인용 글자는 `Posting.text_of()` / `Materials.text_of()`로 코드가 꺼낸다. LLM 출력 스키마에 공고·내 자료 인용 필드를 만들지 않는다 (A2).
+- **엔진 먼저, AI는 보강**: 모든 기능은 LLM 없이 동작하는 엔진 결과가 먼저 있다. AI 결과는 검증을 통과할 때만 엔진 결과를 바꾸고, 실패·예산 초과면 엔진 결과로 돌아간다. AI 단계는 예외를 밖으로 던지지 않는다 (A3).
+- **판단과 확인의 분리**: 문장 묶기·이름·설명은 LLM이 할 수 있다. 공통/고유 판정 규칙, 점수, 검증은 코드가 한다.
+- **사실과 가설 분리**: `Fact`(이번 실행에서 연 페이지로 확인)와 `Hypothesis`(항상 "가설" 표시)를 섞지 않는다.
+- 점수·합격 확률을 사용자에게 보이지 않는다. 진단은 커버리지로만 요약한다.
+
+## 3. 구조
 ```
-src/
-├── app.py                  # Streamlit 화면 (F8)
-├── jdlens/
-│   ├── models.py           # Pydantic 모델: Signal, Fact, Diagnosis, Rewrite, Proposal, Report
-│   ├── agent.py            # Tool Use 루프 (단계 A/B)
-│   ├── prompts.py          # 단계별 시스템 프롬프트
-│   ├── report.py           # 리포트 → Markdown
-│   ├── tools/
-│   │   ├── posting.py      # fetch_job_posting, 섹션 분리 (F1)
-│   │   ├── baseline.py     # compare_with_baseline, score_signals (F2)
-│   │   ├── web.py          # fetch_page (F3)
-│   │   ├── materials.py    # load_my_materials, 연락처 가림 (F4)
-│   │   └── verify.py       # verify_report, V1~V7 (F7)
-│   └── data/baselines/ai_infra.yaml
-└── tests/
-    ├── fixtures/           # 공고·페이지·이력서·LLM 응답 고정본
-    ├── test_posting.py
-    ├── test_baseline.py
-    ├── test_materials.py
-    └── test_verify.py
+src/jdlens/
+├── models.py      계약          ├── verify.py    V1~V7, apply
+├── intake/        공고 입력     ├── pipeline.py  analyze / chat / reverify
+├── engine/        결정적 엔진   ├── report_md.py Markdown
+├── ai/            LLM 층        ├── eval/        골든 평가
+├── web/           FastAPI·화면  └── data/baselines/*.yaml
 ```
+- `intake/`, `engine/`, `verify.py`는 LLM과 네트워크를 쓰지 않는 순수 함수다 (`intake/fetch.py`만 네트워크).
+- 같은 입력이면 같은 출력이다. 엔진에서 현재 시각·난수·집합 순서에 기대지 않는다.
 
-## 3. 코드 규칙
-- **도구는 순수 함수**: `tools/` 안의 함수는 LLM을 부르지 않는다. 같은 입력이면 같은 출력이다.
-- **스키마 우선**: 도구 입출력과 리포트는 `models.py`의 Pydantic 모델로 정의한다. 도구 JSON Schema는 모델에서 생성한다.
-- **도구 에러**: 예외를 밖으로 던지지 않고 `{"error": "사유"}`를 돌려준다. 루프는 이를 `tool_result`(is_error=True)로 전달한다.
-- **판단과 확인의 분리**: 신호 묶기·검색어·진단 판정은 LLM이 한다. 점수 계산과 모든 검증은 코드가 한다.
-- **사실 vs 가설**: 확인된 사실(`Fact`)과 추론(`Hypothesis`)을 다른 모델로 둔다. 섞지 않는다.
-- **저장 조건**: `verify_report`를 통과하지 않은 결과는 화면에 "확인됨"으로 보여주지 않는다.
-- 타입 힌트를 쓴다. 함수는 짧게 유지한다.
+## 4. 테스트 규칙 (하네스)
+- `pytest`는 **API 키 없이, 외부 네트워크 없이** 돈다. `src/tests/conftest.py`가 키를 지우고 외부 소켓 연결을 막는다. 이 장치를 끄거나 우회하지 않는다.
+- LLM이 필요한 경로는 `ReplayProvider` 고정 응답(`src/tests/fixtures/replay/`)으로 테스트한다.
+- 실제 API 테스트는 `@pytest.mark.e2e`로만 쓰고 기본 실행에서 빠진다. **비용이 드는 실행은 사용자 승인 후에만** 한다.
+- 새 규칙·도구에는 통과·실패 테스트를 함께 쓴다. `pytest`가 통과하기 전에는 "완료"라고 말하지 않는다.
+- 실패한 테스트만 다시 돌리며 고치고, 전체는 마지막에 돌린다.
 
-## 4. 테스트 규칙 (Harness)
-- 새 도구나 검증 규칙을 만들면 **테스트를 먼저 또는 함께** 작성한다.
-- 검증 규칙 V1~V7마다 통과 사례와 실패 사례 테스트가 최소 1개씩 있어야 한다.
-- 테스트는 API 키 없이 `tests/fixtures/`의 고정본으로 돌아가야 한다. 실제 API 호출 테스트는 `@pytest.mark.e2e`로 분리한다.
-- **`pytest`가 통과하기 전에는 작업을 "완료"라고 말하지 않는다.**
-- 골든 테스트 기대값(업스테이지 공고: 자동화 루프 = 강함, Python = 공통)은 근거 없이 바꾸지 않는다. 바꿔야 하면 DECISION.md에 기록한다.
-
-## 5. 프롬프트 규칙 (`prompts.py`)
-- 인용은 원문에서 **글자 그대로 복사**하라고 명시한다. 인용은 원문 언어 그대로 쓴다.
-- 이력서 고쳐 쓰기에서 원문에 없는 사실은 `[채워 넣기: …]`로만 쓰라고 명시한다.
-- 출력은 정해진 JSON 스키마로만 받는다.
-- 단계 B에는 검증을 통과한 단계 A 결과만 넣는다 (PRD §7.4).
+## 5. 평가 규칙
+- 골든 공고 원문과 라벨은 저장소 밖(`~/Developer/golden-postings`)에 둔다. 커밋하지 않고, 테스트·코드에 골든 문장을 복사하지 않는다.
+- 분류기 튜닝은 **dev(딥파인·다키클라우드)만** 보고 한다. test(업스테이지·네이버클라우드)를 본 뒤의 수정은 DECISION.md에 "열람 후"로 따로 적는다 (A5~A7).
+- 규칙은 일반화되어야 한다. 특정 공고의 회사명·문구에 맞춘 규칙을 넣지 않는다.
 
 ## 6. 데이터·보안 규칙
-- `.env`, API 키, 실제 이력서 텍스트는 커밋하지 않는다 (`.gitignore` 확인).
-- 공고·기사 원문 전체를 저장소에 커밋하지 않는다. fixture는 테스트에 필요한 발췌만 둔다.
-- 이력서는 파일로 저장하지 않는다. 로그에 이력서 내용을 남기지 않는다.
-- 사용자가 준 URL 외에 다른 페이지를 대량으로 수집하는 코드를 쓰지 않는다.
+- `.env`, API 키, 실제 이력서는 커밋하지 않는다. 내 자료는 메모리에서만 다루고 로그에 남기지 않는다.
+- 사용자가 준 URL 1건과 동향용 페이지만 연다. 모든 URL은 `intake.fetch.fetch_url`(SSRF 차단, 검증한 IP로 연결 고정, robots, 크기·시간 제한)을 거친다.
+- 정규식은 길이 제한을 둔다(역추적 DoS). 입력 크기·문장 수 상한을 지킨다.
+- 화면 JS는 `innerHTML`을 쓰지 않는다(테스트가 막는다). 링크는 `http(s)`만.
 
-## 7. 화면 문구 규칙
-- 한국어, 쉬운 존댓말. 전문 용어 대신 "공통 / 이 공고만의 신호 / 증명됨·일부·없음 / 가설".
-- 점수나 합격 확률을 보여주지 않는다. 진단 요약은 커버리지로만.
-- 결과 화면에 "회사 공식 입장이 아니며, 기준일 기준"이라는 안내를 둔다.
+## 7. 화면 문구
+- 한국어, 쉬운 존댓말. "정보 / 공통 / 이 공고만의 신호 / 증명됨·일부·없음 / 가설".
+- "회사 공식 입장이 아니며, 기준일 기준의 공개 자료 분석입니다" 안내를 둔다.
 
-## 8. 자주 쓰는 명령
+## 8. 서브에이전트에게 일을 맡길 때
+- 브리핑에 **수정해도 되는 파일 목록**과 금지 사항(커밋, 키, 네트워크, 골든 열람 범위)을 적는다.
+- 커밋은 총괄만 한다. 결과는 `git status`로 배정 밖 파일이 바뀌지 않았는지 확인한다.
+- 리뷰 에이전트는 읽기 전용이고, 지적에는 증거(실행한 것과 본 것)를 붙이게 한다.
+
+## 9. 자주 쓰는 명령
 ```bash
-pip install -r requirements.txt
-streamlit run src/app.py
-pytest -q                 # API 없이 전체 테스트
-pytest -q -m e2e          # 실제 API 호출 (ANTHROPIC_API_KEY 필요)
+pip install -r requirements-dev.txt
+make run                     # 로컬 서버 (127.0.0.1:8000)
+make test                    # pytest (키·네트워크 없이)
+make eval                    # 골든 평가 (v2·v1 비교)
+pytest -m e2e                # 실제 API — 사용자 승인 후
+docker build -t jd-lens . && docker run --rm -p 8000:8000 jd-lens
 ```

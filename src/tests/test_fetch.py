@@ -17,14 +17,8 @@ def resolver_for(mapping=None, default=PUBLIC):
     return r
 
 
-def make(handler, mapping=None):
-    client = httpx.Client(transport=httpx.MockTransport(handler))
-    return client, resolver_for(mapping)
-
-
 def run(url, handler, mapping=None):
-    client, res = make(handler, mapping)
-    return fetch_url(url, client=client, resolver=res)
+    return fetch_url(url, transport=httpx.MockTransport(handler), resolver=resolver_for(mapping))
 
 
 HTML = """<html><head><title>Fallback</title>
@@ -89,8 +83,8 @@ def test_bad_schemes(url):
 
 def test_hostname_resolving_to_private_blocked():
     called = []
-    client = httpx.Client(transport=httpx.MockTransport(lambda req: called.append(1) or httpx.Response(200)))
-    r = fetch_url("https://evil.example.com/", client=client, resolver=resolver_for({"evil.example.com": "10.0.0.5"}))
+    transport = httpx.MockTransport(lambda req: called.append(1) or httpx.Response(200))
+    r = fetch_url("https://evil.example.com/", transport=transport, resolver=resolver_for({"evil.example.com": "10.0.0.5"}))
     assert r.error and "차단" in r.error and not called
 
 
@@ -98,7 +92,7 @@ def test_resolver_failure_returns_error():
     def bad(host):
         raise OSError("nxdomain")
 
-    r = fetch_url("https://nx.example.com/", client=httpx.Client(transport=httpx.MockTransport(ok_handler)), resolver=bad)
+    r = fetch_url("https://nx.example.com/", transport=httpx.MockTransport(ok_handler), resolver=bad)
     assert r.error
 
 
@@ -217,3 +211,68 @@ def test_http_error_and_network_error_never_raise():
 
     r = run("https://jobs.example.com/a", boom)
     assert r.error
+
+
+# ---------------- DNS 리바인딩: 검사한 IP로만 연결 (보안 검토 H3) ----------------
+
+
+def test_connection_pinned_to_validated_ip_every_hop():
+    """리졸버가 준 공개 IP로만 연결하고, Host·SNI는 원래 이름이다 (robots.txt·리다이렉트 홉 포함)."""
+    seen = []
+
+    def h(req):
+        seen.append((req.url.host, req.headers["host"], req.extensions.get("sni_hostname"), req.url.path))
+        if req.url.path == "/robots.txt":
+            return httpx.Response(404)
+        if req.url.path == "/a":
+            return httpx.Response(302, headers={"location": "https://cdn.example.org/b"})
+        return httpx.Response(200, headers={"content-type": "text/plain"}, content="본문".encode())
+
+    res = resolver_for({"jobs.example.com": PUBLIC, "cdn.example.org": "93.184.216.35"})
+    r = fetch_url("https://jobs.example.com/a", transport=httpx.MockTransport(h), resolver=res)
+    assert r.error is None and r.final_url == "https://cdn.example.org/b"
+    assert seen == [
+        (PUBLIC, "jobs.example.com", "jobs.example.com", "/robots.txt"),
+        (PUBLIC, "jobs.example.com", "jobs.example.com", "/a"),
+        ("93.184.216.35", "cdn.example.org", "cdn.example.org", "/b"),
+    ]
+
+
+def test_rebinding_resolver_cannot_reach_private_ip():
+    """검사 때는 공개 IP, 연결 때는 루프백을 주는 리졸버: 연결은 일어나지 않는다."""
+    answers = iter([[PUBLIC]] + [["127.0.0.1"]] * 20)
+    seen = []
+
+    def rebinding(host):
+        return next(answers)
+
+    def h(req):
+        seen.append(req.url.host)
+        return httpx.Response(200, headers={"content-type": "text/plain"}, content=b"INTERNAL")
+
+    r = fetch_url("http://rebind.example.com/secret", transport=httpx.MockTransport(h), resolver=rebinding)
+    assert r.error and "INTERNAL" not in r.text
+    assert "127.0.0.1" not in seen and seen == []
+
+
+def test_pinned_transport_blocks_private_resolution_directly():
+    from jdlens.intake.fetch import PinnedTransport, _Blocked
+
+    called = []
+    t = PinnedTransport(resolver_for({"x.example.com": "10.0.0.7"}),
+                        inner=httpx.MockTransport(lambda req: called.append(req) or httpx.Response(200)))
+    with httpx.Client(transport=t) as c, pytest.raises(_Blocked):
+        c.get("https://x.example.com/")
+    assert called == []
+
+
+def test_pinned_transport_ipv6_and_real_http_transport_default():
+    from jdlens.intake.fetch import PinnedTransport
+
+    seen = []
+    t = PinnedTransport(lambda h: ["2606:2800:220:1:248:1893:25c8:1946"],
+                        inner=httpx.MockTransport(lambda req: seen.append(str(req.url)) or httpx.Response(204)))
+    with httpx.Client(transport=t) as c:
+        assert c.get("http://v6.example.com:8080/p").status_code == 204
+    assert seen == ["http://[2606:2800:220:1:248:1893:25c8:1946]:8080/p"]
+    assert isinstance(PinnedTransport(resolver_for())._inner, httpx.HTTPTransport)

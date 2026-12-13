@@ -147,11 +147,12 @@ def test_name_signals_happy(posting, judgements, engine_signals):
 def test_name_signals_violations(posting, judgements, engine_signals):
     r = ai_name_signals(ReplayProvider(BAD), posting, judgements, engine_signals, score_fn=fake_score)
     rules = sorted(v.rule for v in r.violations)
-    assert rules == ["V1", "V4"]
+    assert rules == ["V1", "V4", "V4"]  # 공통만 / 정보(info)만 묶은 신호 모두 V4 (고유 근거 없음)
     assert "duties-99" in next(v.reason for v in r.violations if v.rule == "V1")
-    # 남은 것은 유효한 1개 (점수 낮은 묶음은 규칙상 탈락)
-    assert [s.name for s in r.value] == ["장애 자동화"]
-    assert r.value[0].signal_id == "S1"
+    assert {v.item_id for v in r.violations if v.rule == "V4"} == {"AI신호2:공통 요건만 모은 신호", "AI신호4:점수 낮은 신호"}
+    # 유효한 AI 신호 1개 + AI가 빠뜨린 엔진 신호(Terraform)는 엔진 신호로 되살린다 (C3)
+    assert [(s.name, s.named_by) for s in r.value] == [("장애 자동화", "ai"), ("Terraform", "engine")]
+    assert r.value[0].signal_id == "S1" and r.value[1].signal_id == "S2"
 
 
 def test_name_signals_invalid_shape_falls_back(posting, judgements, engine_signals):
@@ -333,7 +334,7 @@ def test_trends_full_path(engine_signals):
 
     hyps = r.value.hypotheses
     assert len(hyps) == 1 and hyps[0].based_on == ["T1", "S1"] and hyps[0].hypothesis_id == "H1"
-    assert v["가설2"].rule == "V1"  # 제거된 사실(F3)에 기댄 가설
+    assert v["가설:AI2"].rule == "V1"  # 제거된 사실(F3)에 기댄 가설
 
 
 def test_trends_v2_quote_and_url(engine_signals):
@@ -402,3 +403,92 @@ def test_budget_exceeded_mid_run(posting, judgements, engine_signals, materials,
     assert r4.value.facts == [] and r4.notices[0].startswith("비용 상한에 닿아")
     # 짧은 호출(검색어·URL 고르기)은 남은 예산으로 가능하지만, 큰 호출(사실 추출)은 막힌다
     assert p.tasks_called() == ["name_signals", "diagnose", "trends_queries", "trends_pick"]
+
+
+# ------------------------------------------------------------------ 날조 인용 (A2 보강) · C3 되살리기
+
+def test_scrub_quotes_keeps_real_and_short_quotes():
+    from jdlens.ai.enrich import _scrub_quotes
+
+    src = ["반복되는 장애를 해결하고, 자동화 스크립트로 만들어 표준화한 뒤"]
+    text = "공고는 “반복되는   장애를 해결하고”를 강조하고 '짧은말'도 씁니다."
+    assert _scrub_quotes(text, src, "(근거 문장 duties-2)") == (text, [])
+    out, bad = _scrub_quotes("「매일 아침 배포 회의를 주도합니다」라고 합니다.", src, "(근거 문장 duties-2)")
+    assert bad == ["매일 아침 배포 회의를 주도합니다"] and out == "(근거 문장 duties-2)라고 합니다."
+    for q in ('"매일 아침 배포 회의를 주도"', "『매일 아침 배포 회의를 주도』", "«매일 아침 배포 회의를 주도»"):
+        assert _scrub_quotes(q, src, "")[1], q
+
+
+def test_name_signals_fabricated_quote_in_name(posting, judgements, engine_signals):
+    resp = {"signals": [{"name": "“매주 고객사 현장 방문”", "sent_ids": ["duties-2", "preferred-1"]},
+                        {"name": "Terraform", "sent_ids": ["preferred-2"]}]}
+    r = ai_name_signals(replay(name_signals=resp), posting, judgements, engine_signals, score_fn=fake_score)
+    assert r.value[0].name == "고유 신호 1" and "현장 방문" not in r.value[0].name
+    assert [(v.rule, v.item_id) for v in r.violations] == [("V1", "AI신호1:“매주 고객사 현장 방문”")]
+
+
+def test_name_signals_partial_engine_signal_restored(posting, judgements, engine_signals):
+    """회귀 (C3): AI가 강한 엔진 신호의 문장을 빠뜨리면 빠진 고유 문장은 엔진 신호로 되살린다."""
+    resp = {"signals": [{"name": "테라폼과 문서화", "sent_ids": ["preferred-2", "preferred-1"]}]}
+    r = ai_name_signals(replay(name_signals=resp), posting, judgements, engine_signals, score_fn=fake_score)
+    got = [(s.name, s.sent_ids, s.named_by, s.level) for s in r.value]
+    assert got == [("장애·자동화·표준화", ["duties-2"], "engine", "strong"),
+                   ("테라폼과 문서화", ["preferred-2", "preferred-1"], "ai", "medium")]
+    assert [s.signal_id for s in r.value] == ["S1", "S2"]
+
+
+def test_name_signals_drops_non_unique_ids_from_group(posting, judgements, engine_signals):
+    """회귀 (V4): 고유 문장과 섞인 정보·공통 문장은 묶음에서 빠지고 점수에도 들어가지 않는다."""
+    seen: list[list[str]] = []
+
+    def spy(ids):
+        seen.append(list(ids))
+        return fake_score(ids)
+
+    resp = {"signals": [{"name": "자동화 문화", "sent_ids": ["intro-1", "duties-2", "required-1", "etc-1"]}]}
+    r = ai_name_signals(replay(name_signals=resp), posting, judgements, engine_signals, score_fn=spy)
+    assert r.value[0].sent_ids == ["duties-2"] and seen[0] == ["duties-2"]
+
+
+def test_diagnose_fabricated_quote_in_note(posting, engine_signals, materials, engine_diagnoses):
+    resp = {"diagnoses": [
+        {"signal_id": "S1", "verdict": "partial", "line_ids": [3],
+         "note": "자료에 “Kubernetes 오퍼레이터를 직접 개발했습니다”라는 경험이 있습니다."},
+        {"signal_id": "S2", "verdict": "missing", "line_ids": [],
+         "note": "자료의 “장애 대응 기록을 위키에 정리했습니다”는 Terraform과 무관합니다."},
+    ]}
+    r = ai_diagnose(replay(diagnose=resp), engine_signals, posting, materials, engine_diagnoses)
+    d1, d2 = r.value
+    assert "오퍼레이터" not in d1.note and "(근거 줄 3)" in d1.note
+    assert "위키에 정리했습니다" in d2.note  # 내 자료에 실제로 있는 인용은 둔다
+    assert [(v.rule, v.item_id) for v in r.violations] == [("V5", "진단:S1")]
+
+
+def test_propose_fabricated_quote_in_why(posting, engine_signals, engine_diagnoses, engine_proposals, facts):
+    data = copy.deepcopy(HAPPY["propose"])
+    data["proposals"][0]["why"] = "공고에 “주 3회 온콜 대응이 필수입니다”라고 적혀 있어 이 제안이 맞습니다."
+    data["proposals"][0]["one_liner"] = "“가장 중요하게 생각합니다”를 증명하는 도구"
+    r = ai_propose(replay(propose=data), engine_signals, engine_diagnoses, 2, facts, engine_proposals,
+                   posting=posting)
+    p1 = r.value[0]
+    assert "온콜" not in p1.why and "(근거 신호" in p1.why
+    assert "가장 중요하게 생각합니다" in p1.one_liner  # 공고에 있는 인용은 그대로
+    assert [v.rule for v in r.violations if "인용" in v.reason] == ["V1"]
+
+
+def test_chat_fabricated_quote_replaced_or_engine(posting):
+    engine = ChatAnswer(question="q", answer="엔진 답", sent_ids=["duties-2"], found=True)
+    resp = {"answer": "공고에 “연봉은 1억 원부터 시작합니다”라고 나와 있어요.", "sent_ids": ["duties-2"], "found": True}
+    r = ai_chat(replay(chat=resp), "연봉?", posting, ["duties-2"], engine)
+    assert r.used_ai and "1억" not in r.value.answer and "(근거 문장 duties-2)" in r.value.answer
+    assert r.violations[0].rule == "V1" and r.violations[0].item_id == "대화"
+    only = {"answer": "“연봉은 1억 원부터 시작합니다”", "sent_ids": ["duties-2"], "found": True}
+    r2 = ai_chat(replay(chat=only), "연봉?", posting, ["duties-2"], engine)
+    assert r2.value is engine and r2.violations[0].rule == "V1"
+
+
+def test_trends_listing_uses_page_age(engine_signals):
+    from jdlens.ai.enrich import _result_line
+
+    line = _result_line("https://a/1", {"title": "t", "page_age": "2026-11-02"})
+    assert line == "- https://a/1 | t | 2026-11-02 | "

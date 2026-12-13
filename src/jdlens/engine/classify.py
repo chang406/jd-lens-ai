@@ -5,15 +5,17 @@
 0. 근거 수집 — 문장마다 아래를 먼저 계산한다.
    - 공통 항목(matched_items): 기준선 common_items 키워드·정규식에 걸린 항목 이름.
    - 구체성 근거(specifics), 태그 형식 "종류:값":
-       emphasis:가장   강조어 (가장·반드시·핵심·중요하게·must …)
-       context:폐쇄망  회사 환경·제약 (폐쇄망·온프레미스·멀티 테넌트·고객사 상주·리전 …)
+       emphasis:가장   강조어 (가장·반드시·핵심·중요하게·must …). "핵심 포지션"처럼 자리를 치켜세우는 말은 뺀다
+       value:대조      "단순히 A가 아니라 B", "A보다 B" 같은 대조 표현 (회사가 무엇을 더 중시하는지)
+       context:폐쇄망  회사 환경·제약 (폐쇄망·온프레미스·멀티 테넌트·고객사 상주·리전 …).
+                        "클라우드·온프레미스 환경"처럼 배포 위치를 나열만 하면 온프레미스·하이브리드는 세지 않는다
        domain:의료     특정 산업·도메인
        value:중요하게 생각  가치·일하는 방식 표현
        tech:Kueue      기준선에 없는 기술 이름 (영문 토큰 중 기준선 기술·일반 단어가 아닌 것.
                         한글 문장에서는 모든 영문 토큰, 영문 문장에서는 CamelCase·숫자 포함·
                         대문자 약어·문장 중간의 대문자 단어만 후보)
        making:도구+개발  산출물 단어와 제작 동사가 약 20자 안에 함께 있음
-                        ("쉘 스크립트 작성"처럼 일반 역량 표현은 제외)
+                        ("쉘 스크립트 작성"처럼 일반 역량 표현, "도구로 표준화"처럼 수단으로 쓴 경우는 제외)
        metric:30%      수치 목표·규모 (연차 "3년 이상"은 제외 — 공통 항목 '경력 연차')
        focus:…         (보조) 소개·주요 업무에서 기준선이 설명하지 못하는 내용이 대부분인 문장
    - 정보 표시어(info_markers 범주), 요건 단서(requirement_cues, "~분"으로 끝남), 역할 단서.
@@ -22,11 +24,14 @@
    a. 제목 줄 (짧고 ':'로 끝나거나 [ ]/#/■ 로 감싼 줄, 또는 짧은 줄에 제목 단어) → info
    b. etc 섹션: 요건 단서가 있고 복리후생·전형·조건·법적 표시어가 없을 때만 판정을 계속, 아니면 info
    c. intro 섹션: 섹션 자체가 info 쪽으로 기운다. 다음 중 하나여야 "역할을 설명하는 문장"으로 보고 계속한다.
-        - 강조어나 가치 표현이 있음 (팀이 사람에게 바라는 것)
+        - 가치 표현이 있음 ("중요하게 생각" — 팀이 사람에게 바라는 것)
         - 요건 단서가 있음 ("~경험", "~분")
-        - 산출물 제작(making) 근거가 있음
+        - 강조어·대조 표현·산출물 제작(making) 근거가 팀·역할 단서나 요건 단서와 함께 있음
+          (혼자서는 "핵심 타겟으로 사업을…", "전 과정을 자동화합니다" 같은 회사 홍보에도 흔하다)
+        - 제작 근거가 회사 환경·제약(context) 또는 "직접"과 함께 있음 ("고객사 운영을 위한 도구를 직접 개발")
         - 팀·역할 단서(팀은, 포지션, you, team …)와 일 내용(공통 항목·기술명·업무 동사)이 함께 있음
       단, 정보 표시어(마케팅·복지 등)가 있고 강조·가치·요건 단서가 없으면 info (제작 근거로도 뒤집지 않음).
+      "~ 개발자를 모십니다" 같은 채용 안내 줄은 구체성 근거가 없으면 info.
    d. duties/required/preferred: 복리후생·전형·조건·법적 표시어가 있고, 요건 단서·공통 항목·구체성 근거가
       모두 없을 때만 info. 내용 없는 아주 짧은 줄도 info.
 2. 고유(unique): 핵심 구체성 근거(emphasis, context, domain, value, tech, making, metric, focus) 중 하나라도 있음.
@@ -60,13 +65,37 @@ _INFO_LABEL = {
 
 _BULLET = re.compile(r"^\s*(?:[-*•·▪▶►○●◦■□◆◇※✓✔]+|\d+[.)]|\(\d+\)|[a-zA-Z][.)]|[①-⑳])\s*")
 _LATIN_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9+#.\-]*[A-Za-z0-9+#]|[A-Za-z]")
+# 수치·연차 정규식은 긴 숫자열에서 되돌아가기가 제곱으로 늘지 않도록 (1) 숫자 중간("…12|3")이나
+# 구분자 바로 뒤("1.|2")에서는 매치를 시작하지 않고 (2) 반복 횟수에 상한을 둔다.
+# (1)은 결과를 바꾸지 않는다: 그런 자리에서 시작하는 매치가 있으면 그 수의 첫 자리에서 시작하는 매치도
+# 있으므로, 왼쪽부터 찾는 finditer/search는 원래도 그 자리에서 매치를 보고하지 않았다.
 _METRIC = re.compile(
-    r"(\d+(?:[.,]\d+)*)\s*(%|퍼센트|percent|배|x(?![a-z])|ms|밀리초|초 이내|초|분 이내|"
+    r"(?<!\d)(?<!\d[.,])(\d{1,30}(?:[.,]\d{1,30}){0,20})\s{0,10}(%|퍼센트|percent|배|x(?![a-z])|ms|밀리초|초 이내|초|분 이내|"
     r"tb|pb|gb|대|노드|nodes?|장|만\s*건|만|억|천|rps|qps|tps|req/s|times|gpus?)",
     re.IGNORECASE,
 )
-_YEARS = re.compile(r"\d+\s*\+?\s*(년|years?|yrs?)", re.IGNORECASE)
-_PUNCT_END = re.compile(r"[\s.!?。…·:;,)\]]+$")
+_YEARS = re.compile(r"(?<!\d)\d{1,30}\s{0,10}(?:\+\s{0,10})?(년|years?|yrs?)", re.IGNORECASE)
+# "~ 개발자를 모십니다" 같은 채용 안내 끝맺음 (사람 요건이 아니라 직무 이름만 알린다)
+_RECRUIT_LINE = re.compile(
+    r"(?:개발자|엔지니어|인재|동료|담당자|팀원|멤버)[을를]?\s*(?:모십니다|모시고\s*있습니다|찾습니다|찾고\s*있습니다|채용합니다)$"
+    r"|(?:we(?:'re| are)\s+hiring|is\s+hiring)\b",
+    re.IGNORECASE,
+)
+# 대조 표현: "단순히 A가 아니라 B", "A를 아는 것보다 B", "rather than" — 회사가 무엇을 더 중요하게
+# 보는지 직접 밝히는 문장 (가치 표현과 같은 'value' 근거). "뿐만 아니라"는 단순 나열이라 뺀다.
+_CONTRAST = re.compile(
+    r"(?<!만)(?:것이|것은|게|이|가)\s*아니라|것보다(?:는)?\s|보다는\s"
+    r"|rather than|not just|not merely|instead of",
+)
+# "핵심 포지션", "핵심 인재", "key member": 자리 자체를 치켜세우는 말이지, 회사가 무엇을 원하는지
+# 강조하는 말이 아니다 → 강조어로 세지 않는다.
+_SELF_PRAISE_TAIL = r"\s*(?:적인\s*|인\s*)?(?:포지션|인재|멤버|구성원|자리|position|member|hire|role)"
+_SELF_PRAISE = re.compile(r"(?:핵심|가장 중요한|key|critical|crucial)" + _SELF_PRAISE_TAIL)
+# 소개 문장에서 "팀이 손수 만든다"는 뜻의 말 (제작 근거와 함께일 때만 역할 설명으로 본다)
+_DIRECT = re.compile(r"직접|손수|in-house|ourselves|from scratch", re.IGNORECASE)
+# 끝 기호 덩어리의 첫 글자에서만 시작한다 (덩어리 중간에서 시작하는 매치는 원래도 보고되지 않으므로 결과는
+# 같고, 긴 기호 줄 뒤에 글자가 오는 입력에서 되돌아가기가 제곱으로 늘지 않는다).
+_PUNCT_END = re.compile(r"(?<![\s.!?。…·:;,)\]])[\s.!?。…·:;,)\]]+$")
 
 # focus(기준선 밖 내용) 계산에 쓰는 한글 일반어·어미
 _KO_SUFFIXES = sorted(
@@ -89,6 +118,8 @@ _KO_FILLER = {
     "내", "외", "통한", "직접", "실제", "다양", "개선", "운영", "개발", "구축", "관리", "설계",
     "만듭니다", "합니", "해본", "있습니다", "있도록", "하고", "있으면", "좋습니다",
     "팀은", "팀이", "팀의", "팀에", "팀과", "분이", "분을", "분은", "일을", "일이", "것을", "것이",
+    # 자리·조직을 가리키는 말 (역할 소개 문장에 늘 나온다)
+    "포지션", "역할", "직무", "조직", "핵심", "자리", "구성원",
 }
 
 
@@ -152,6 +183,10 @@ def _ends_with_person(text: str) -> bool:
     return t.endswith("분") or t.endswith("분이면") or t.endswith("분을")
 
 
+_INSTRUMENT = re.compile(r"(?:들)?(?:으로|로|를\s*(?:활용|사용|이용)|을\s*(?:활용|사용|이용))(?![가-힣])|(?:들)?(?:으로|로)\s")
+_INTO = re.compile(r"(?:들)?(?:으로|로)\s*(?:만들|만드|제작|작성|정리|남기|남겨)")
+
+
 def _making(text_n: str, baseline: Baseline) -> list[str]:
     """산출물 + 제작 동사가 가까이 있으면 'making:산출물+동사'."""
     dels = baseline.matcher("deliverable_words").spans(text_n)
@@ -163,9 +198,15 @@ def _making(text_n: str, baseline: Baseline) -> list[str]:
     for ds, de, dk in dels:
         if any(gs <= ds and de <= ge for gs, ge, _ in generic):
             continue
+        # "도구로 표준화", "툴을 활용해 구축": 산출물 단어가 수단일 뿐 만드는 대상이 아니다.
+        # 단 "스크립트로 만들어", "문서로 남겨"처럼 결과물로 바꾸는 동사가 바로 오면 제작이다.
+        tail = text_n[de : de + 12]
+        instrument = bool(_INSTRUMENT.match(tail)) and not _INTO.match(tail)
         best: tuple[int, str] | None = None
         for vs, ve, vk in verbs:
             if vs < de and ds < ve:  # 겹치면 (예: "문서화") 제외
+                continue
+            if instrument and vs >= de:
                 continue
             dist = vs - de if vs >= de else ds - ve
             if dist <= 20 and (best is None or dist < best[0]):
@@ -219,6 +260,13 @@ def _metrics(text: str) -> list[str]:
         span = m.group(0)
         if _YEARS.search(span):
             continue
+        # 버전 표기(v2.1.0, 1.2.3)는 수치가 아니다
+        if m.group(1).count(".") >= 2 or text[max(0, m.start() - 1) : m.start()] in ("v", "V"):
+            continue
+        # "0 배포", "3 대응"처럼 띄어 쓴 한 글자 단위는 다음 낱말의 첫 글자일 뿐이다
+        spaced = span[len(m.group(1)) : len(span) - len(m.group(2))] != ""
+        if spaced and re.fullmatch(r"[배대장만억천]", m.group(2)) and re.match(r"[가-힣]", text[m.end() :]):
+            continue
         val = re.sub(r"\s+", "", span)
         if val not in out:
             out.append(val)
@@ -238,14 +286,33 @@ def _focus(text: str, baseline: Baseline) -> list[str]:
     return []
 
 
+# "클라우드·온프레미스 환경"처럼 배포 위치를 나열만 한 표현은 제약이 아니라 일반 환경 설명이다.
+# (클라우드 다음에 구분자로 이어진 온프레미스, 또는 온프레미스 다음에 구분자로 이어진 클라우드)
+_ONPREM = r"(?:온프레미스|온프렘|on-?prem(?:ise|ises)?|하이브리드|hybrid)"
+_CLOUD = r"(?:퍼블릭\s*)?(?:클라우드|(?:public\s+)?cloud)"
+_SEP = r"\s*(?:[·/,&]|및|와|과|또는|이나|or|and)\s*"
+_PLACE_LIST = re.compile(rf"{_CLOUD}{_SEP}{_ONPREM}|{_ONPREM}{_SEP}{_CLOUD}", re.IGNORECASE)
+_PLACE_WORDS = ("온프레미스", "온프렘", "on-prem", "하이브리드", "hybrid")
+
+
+def _context(tn: str, baseline: Baseline) -> list[str]:
+    found = baseline.find("context_words", tn)
+    if _PLACE_LIST.search(tn):
+        found = [w for w in found if not w.startswith(_PLACE_WORDS)]
+    return found
+
+
 def collect_specifics(sentence: Sentence, baseline: Baseline) -> list[str]:
     text = sentence.text
     tn = normalize(text)
     tags: list[str] = []
-    tags += [f"emphasis:{w}" for w in baseline.find("emphasis_words", tn)]
-    tags += [f"context:{w}" for w in baseline.find("context_words", tn)]
+    tags += [f"emphasis:{w}" for w in baseline.find("emphasis_words", tn) if not _SELF_PRAISE.search(tn)
+             or not re.search(re.escape(w) + _SELF_PRAISE_TAIL, tn)]
+    tags += [f"context:{w}" for w in _context(tn, baseline)]
     tags += [f"domain:{w}" for w in baseline.find("domain_words", tn)]
     tags += [f"value:{w}" for w in baseline.find("value_words", tn)]
+    if _CONTRAST.search(tn):
+        tags.append("value:대조")
     tags += [f"tech:{w}" for w in _unknown_tech(text, baseline)]
     tags += _making(tn, baseline)
     tags += [f"metric:{v}" for v in _metrics(text)]
@@ -315,12 +382,24 @@ def judge_sentence(sentence: Sentence, baseline: Baseline) -> SentenceJudgement:
 
     # 1c. 소개 섹션
     if sec == "intro":
-        wants = bool(kinds & {"emphasis", "value"})
         role = bool(baseline.find("role_markers", text))
+        # 강조어("핵심 타겟", "가장 앞선")와 제작 표현("전 과정을 자동화")은 회사 홍보에도 흔하다.
+        # 대조 표현("단순한 솔루션이 아니라")도 마찬가지. 팀·역할 단서나 요건 단서와 함께 있을 때만
+        # 역할 설명으로 본다. 가치 표현("중요하게 생각")은 그 자체로 팀의 목소리.
+        team_value = any(tag_kind(t) == "value" and t != "value:대조" for t in specifics)
+        wants = team_value or (bool(kinds & {"emphasis", "value"}) and (role or req_cue))
         work = bool(items) or "tech" in kinds or bool(baseline.find("duty_verbs", text))
-        role_desc = wants or req_cue or "making" in kinds or (role and work)
+        # 제작 근거는 팀·역할·요건 단서와 함께이거나, 회사 환경·제약(고객사·폐쇄망 …) 또는 "직접"과 함께일 때
+        # 역할 설명이다 ("여러 고객사 시스템을 위해 배포 도구를 직접 개발" = 이 팀이 하는 일).
+        # 혼자 있는 제작 표현("전 과정을 자동화합니다")은 회사 홍보로 본다.
+        making = "making" in kinds and (role or req_cue or "context" in kinds or _DIRECT.search(text) is not None)
+        role_desc = wants or req_cue or making or (role and work)
         if info_cats and not (wants or req_cue):
             return info(f"정보: 소개 섹션의 {info_desc}")
+        if _RECRUIT_LINE.search(_PUNCT_END.sub("", strip_bullet(text))) and not (
+            kinds & {"emphasis", "value", "context", "domain", "tech", "making", "metric"}
+        ):
+            return info("정보: 소개 섹션의 채용 안내 (직무 이름만 알림)")
         if not role_desc:
             return info("정보: 회사·팀 소개 (역할이나 바라는 점을 말하지 않음)")
 

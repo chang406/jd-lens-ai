@@ -517,6 +517,7 @@
         var node = el("div", { className: "msg msg-a" + (ans.found ? "" : " not-found") },
           el("span", { className: "who" }, ans.answered_by === "ai" ? "답 (AI)" : "답"),
           el("p", null, ans.answer),
+          (ans.notices || []).length ? el("div", { className: "muted" }, (ans.notices || []).map(function (n) { return el("p", { className: "muted" }, n); })) : null,
           chips.childNodes.length ? el("div", null, el("span", { className: "muted" }, "근거 문장"), chips) : null);
         log.replaceChild(node, pending);
         input.value = "";

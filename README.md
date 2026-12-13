@@ -1,90 +1,135 @@
-# JD Lens
+# JD-Lens v2
 
-> 채용공고 URL 하나로, 그 회사를 "저격"하는 포트폴리오를 설계하는 AI 에이전트
+> 채용공고 하나를 **문장 단위 근거 지도**로 바꿔, 이 공고만의 신호를 찾고 내 자료를 진단하고 포트폴리오를 제안하는 서비스
 
-같은 직무의 채용공고는 필수 요건이 거의 같아서, 취준생은 어디에나 낼 수 있는 비슷한 포트폴리오를 만들게 됩니다.
-JD Lens는 공고에서 **흔한 문장은 걸러내고 이 공고만의 신호**를 찾아, 회사의 최근 방향과 함께 보여줍니다.
-이미 이력서·포폴이 있다면 **그 공고 기준으로 진단**하고, 고쳐 쓸 문장과 보강안을 제안합니다.
-모든 내용에는 원문 근거가 붙고, 그 근거는 코드로 검증됩니다.
+같은 직무의 공고는 필수 요건이 거의 같아서, 취준생은 어디에나 낼 수 있는 비슷한 포트폴리오를 만들게 됩니다.
+JD-Lens는 공고의 모든 문장을 **정보 / 공통 / 고유**로 나누고 이유를 붙여, 흔한 문장은 접고 **이 공고만의 신호**를 앞에 보여줍니다.
+
+v2는 v1(main 브랜치)을 이어 쓰지 않고, 자율 개발 파이프라인이 PRD를 재해석해 처음부터 다시 만든 판입니다 (`docs/PIPELINE.md`).
+
+## 무엇이 다른가
+- **근거는 포인터**: 신호·진단·대화의 근거는 문장 ID와 줄 번호로만 가리키고, 화면의 인용 글자는 코드가 원문에서 꺼냅니다. 지어낸 인용이 나올 수 없습니다.
+- **API 키 없이도 끝까지 동작**: 기본 모드는 LLM 없이 결정적으로 모든 결과를 냅니다. 키를 넣으면 AI 모드가 신호 이름·진단 설명·제안·대화·회사 동향을 보강하고, 실패하거나 비용 상한에 닿으면 기본 결과로 돌아갑니다.
+- **공고와 대화하기**: 질문하면 근거 문장이 달린 답을 줍니다. 공고에 없는 내용은 없다고 답합니다.
+- **공정한 평가**: 골든 공고를 dev/test로 나눠 test를 봉인한 채 평가했습니다 (결과는 아래).
 
 ## 주요 기능
-- **이 공고만의 신호**: 직무 기준선과 비교해 공통 요구와 차별 신호를 나누고, 강도(강함·보통)와 공고 원문 인용을 보여줍니다.
-- **회사의 최근 동향**: 웹 검색으로 최근 6개월 동향 최대 3건을 출처 URL·날짜와 함께, 새 소식부터 보여줍니다. 6개월이 지난 자료는 "지난 소식"으로 표시합니다.
-- **내 자료 진단 (선택)**: 이력서·포폴 설명을 붙여넣거나 파일(txt·md·pdf)·GitHub 저장소 링크를 넣으면 신호별로 증명됨 / 일부 / 없음을 판정하고 근거 줄을 보여줍니다. 점수 대신 커버리지로 요약합니다.
-- **이력서 고쳐 쓰기**: 기존 문장을 공고의 언어로 다시 씁니다. 없는 경험은 `[채워 넣기]` 빈칸으로만 남깁니다.
-- **포트폴리오 제안**: (선택) 준비 기간 안에 끝낼 수 있는 선택지 2~3개를 신호·동향과 연결하고 주차별 계획과 함께 제안합니다.
-- **검증 하네스**: 인용 원문 대조, 날짜, 지어내기, 신호 연결을 코드로 검사합니다.
+| 기능 | 기본 모드 | AI 모드 |
+|---|---|---|
+| 공고 입력 (URL 1건 또는 텍스트), 섹션·문장 분리 | ✓ | ✓ |
+| 문장 지도: 정보/공통/고유 + 판정 이유 | ✓ | ✓ |
+| 이 공고만의 신호 (강함/보통, 강도는 코드 규칙) | ✓ 묶기·이름 결정적 | ✓ LLM이 묶기·이름 보강 |
+| 내 자료 진단: 증명됨/일부/없음 + 근거 줄, 커버리지 | ✓ | ✓ 설명 보강 |
+| 포트폴리오 제안 2~3개 (준비 기간 1~3주, 주차 계획, 완료 기준) | ✓ | ✓ |
+| 공고와 대화하기 | ✓ 근거 문장 검색 | ✓ 근거 기반 답 |
+| 회사 최근 동향 (최근 6개월, URL·날짜·페이지 인용 검증) | — | ✓ |
+| 이력서 고쳐 쓰기 (없는 사실은 `[채워 넣기]`) | — | ✓ |
+| 검증 하네스 V1~V7, Markdown/JSON 내려받기 | ✓ | ✓ |
 
 ## 기술 스택
 | 영역 | 사용 |
 |---|---|
-| 언어 | Python 3.11 |
-| LLM | Claude API — Tool Use (SDK로 루프 직접 구현) |
-| 검색 | Claude API 웹 검색 도구 + 직접 페이지 열람 |
+| 언어 | Python 3.11+ |
+| 서버 | FastAPI, Uvicorn |
+| 화면 | HTML + CSS + 바닐라 JS (빌드 단계 없음) |
 | 스키마 | Pydantic v2 |
-| 화면 | Streamlit |
-| 수집 | httpx, BeautifulSoup |
-| 테스트 | pytest |
+| LLM (선택) | Claude API — 구조화 출력, 웹 검색 도구 |
+| 수집 | httpx (SSRF 차단·IP 고정), BeautifulSoup, pypdf |
+| 테스트 | pytest (키 없음·외부 네트워크 차단 하네스) |
+| 배포 | Docker (비루트, 헬스체크) |
 
 ## 설치와 실행
+
+### 로컬
 ```bash
-# 1. 가상환경
 python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+source .venv/bin/activate              # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
 
-# 2. 의존성
-pip install -r requirements.txt
-
-# 3. 환경 변수 (.env)
-cp .env.example .env
-# ANTHROPIC_API_KEY=...
-# JDLENS_MODEL=...               # 사용할 Claude 모델명
-# JDLENS_EFFORT=medium           # 생각 노력 수준 (low·medium·high)
-
-# 4. 실행
-streamlit run src/app.py
+cp .env.example .env                   # 키를 비워 두면 기본 모드
+make run                               # = PYTHONPATH=src uvicorn jdlens.web.app:app --port 8000
 ```
-브라우저에서 `http://localhost:8501`을 엽니다.
+브라우저에서 `http://127.0.0.1:8000`을 엽니다.
+
+### Docker
+```bash
+docker build -t jd-lens .
+docker run --rm -p 8000:8000 --env-file .env jd-lens
+# 또는
+docker compose up
+```
+`GET /healthz`가 `{"status":"ok","mode":"basic"|"ai"}`를 돌려줍니다.
+
+### 환경 변수
+| 이름 | 기본값 | 뜻 |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | (없음) | 있으면 AI 모드 |
+| `JDLENS_MODEL` | `claude-sonnet-5-5` | AI 모드 모델 |
+| `JDLENS_MAX_COST_USD` | `0.10` | 분석 1회 비용 상한 |
+| `JDLENS_DAILY_MAX_COST_USD` | `5.0` | 서버 전체 하루 비용 상한 |
+| `JDLENS_RATE_LIMIT_PER_MIN` | `20` | IP당 분당 요청 수 |
+| `JDLENS_ALLOW_FETCH` | `true` | URL 가져오기 허용 |
+| `JDLENS_MAX_INPUT_CHARS` | `50000` | 공고·자료 글자 수 상한 |
+| `JDLENS_TRUST_PROXY` | `false` | 앞단 프록시의 X-Forwarded-For 신뢰 |
 
 ## 사용 방법
-1. 채용공고 URL을 붙여넣습니다. 가져오기가 안 되면 공고 텍스트를 붙여넣습니다.
-2. 보고 싶은 결과(동향·포폴 제안)와 준비 기간(1·2·3주, 주당 약 15시간 가정)을 고릅니다.
-3. (선택) 이력서·포폴 설명을 붙여넣습니다. 전화번호·이메일은 자동으로 가려지고, 저장되지 않습니다.
-4. **분석하기**를 누르고, 에이전트의 도구 호출 로그와 실행 비용을 확인합니다.
-5. 결과 리포트를 읽고 Markdown으로 내려받습니다.
+1. 공고 URL을 넣거나, 가져오기가 안 되면 공고 텍스트를 붙여넣습니다.
+2. (선택) 이력서·포폴 설명을 붙여넣거나 txt·md·pdf 파일을 올립니다. 전화번호·이메일은 가려지고, 서버에 저장되지 않습니다.
+3. 포트폴리오 제안을 켜면 준비 기간(1·2·3주, 주당 약 15시간)을 고릅니다.
+4. **분석하기** → 신호 카드를 누르면 문장 지도에서 근거 문장이 강조됩니다.
+5. **공고와 대화하기**에서 질문하고, 결과를 Markdown·JSON으로 내려받습니다.
 
-## 테스트
+## API
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/healthz` | 상태와 모드 |
+| POST | `/api/analyze` | `{url \| text, materials?, prep_weeks, want_proposals, want_trends, company?}` → 리포트 JSON |
+| POST | `/api/analyze/upload` | multipart (자료 파일 최대 5개) → 리포트 JSON |
+| POST | `/api/chat` | `{posting, question}` → 근거 문장 ID가 달린 답 |
+| POST | `/api/report.md` | `{report}` → 다시 검증한 뒤 Markdown 파일 |
+
+## 테스트와 평가
 ```bash
-pytest -q          # API 키 없이 고정본(fixture)으로 실행
-pytest -q -m e2e   # 실제 API 호출 (키 필요)
+make test                               # pytest: API 키 없이, 외부 네트워크 차단 상태로 488개
+pytest -m e2e                           # 실제 API (키 필요, 비용 발생 — 사용자 승인 후)
+PYTHONPATH=src python -m jdlens.eval --system both --split test --golden-dir ~/Developer/golden-postings
 ```
+골든 공고 원문과 라벨은 저장소 밖(`~/Developer/golden-postings`)에 둡니다.
+
+| 골든 평가 | 고유 재현 | 공통 재현 | macro F1 |
+|---|---|---|---|
+| v2, test 봉인 1회 (처음 본 공고) | 0.76 | 0.84 | 0.82 |
+| v2, 신호 묶기 수정 뒤 test (열람 후) | 0.81 | 0.84 | 0.84 |
+| v2, dev (튜닝에 씀) | 0.92 | 1.00 | 0.97 |
+| v1, dev / test (둘 다 튜닝에 씀) | 0.62 / 0.95 | 0.90 / 0.98 | 0.77 / 0.96 |
+
+자세한 해석은 `DECISION.md` A6·A7.
 
 ## 프로젝트 구조
 ```
 jd-lens/
-├── PRD.md          # 요구사항
-├── DECISION.md     # 의사결정 기록
-├── README.md
-├── CLAUDE.md       # AI 개발 지침
+├── PRD.md · DECISION.md · README.md · CLAUDE.md
+├── docs/PIPELINE.md          # 자율 개발 파이프라인 설계와 실행 기록
+├── Dockerfile · docker-compose.yml · Makefile · requirements*.txt
 └── src/
-    ├── app.py
-    ├── jdlens/     # models, agent, prompts, report, tools/, data/
-    └── tests/
+    ├── jdlens/
+    │   ├── models.py         # 데이터 계약 (근거 = ID 포인터)
+    │   ├── intake/           # posting.py 섹션·문장 분리, fetch.py 안전한 URL 가져오기
+    │   ├── engine/           # baseline, classify, signals, materials, diagnose, propose, chat
+    │   ├── ai/               # provider(Null/Replay/Anthropic, 비용 상한), enrich(검증·폴백), prompts
+    │   ├── verify.py         # V1~V7
+    │   ├── pipeline.py       # analyze / chat / reverify
+    │   ├── report_md.py      # Markdown 리포트
+    │   ├── eval/             # 골든 평가 (python -m jdlens.eval)
+    │   ├── web/              # FastAPI 앱, 속도 제한, static/ 화면
+    │   └── data/baselines/ai_infra.yaml
+    └── tests/                # 488개 + e2e 1개
 ```
 
-## 에이전트 동작
-- **단계 A · 분석가**: 공고 읽기 → 기준선 비교 → 신호 강도 계산 → 회사 검색·열람 → 검증
-- **단계 B · 진단·설계자**: (자료 있으면) 내 자료 진단 → 고쳐 쓰기 → 포폴 제안 → 검증
-- 판단(신호 묶기, 검색어, 진단)은 LLM이, 점수와 검증은 코드가 합니다. 검증에 실패하면 1회 스스로 고치고, 그래도 안 되면 그 항목을 뺍니다.
-
 ## 한계
-- 직무 기준선은 현재 **AI 인프라/MLOps 1종**입니다.
-- 인용 대조는 글자 일치만 확인하며, 문맥 왜곡까지는 잡지 못합니다.
-- 회사 동향과 "왜 지금" 해석은 공개 자료 기반의 참고 정보이며, 회사의 공식 입장이 아닙니다.
-- 동적으로 렌더링되는 채용 페이지는 가져오지 못할 수 있습니다 (붙여넣기로 대체).
-
-## 로드맵
-- 기준선 추가 (백엔드·프론트엔드·데이터·DevOps)
-- GitHub 저장소 코드 읽기, 스캔한 PDF 이력서
-- 선택한 포폴의 시작 키트(PRD·CLAUDE.md) 생성, 면접 대비
-- 공고와 대화하는 인터랙티브 JD
+- 직무 기준선은 AI 인프라 / MLOps 1종입니다.
+- 골든 공고는 4건(고유 문장 34개)이라 평가 숫자는 점검용이지 통계가 아닙니다.
+- 근거는 문장 단위라, 긴 문장의 일부만 인용할 수 없습니다.
+- 회사 동향과 가설은 공개 자료 기반 참고 정보이며 회사의 공식 입장이 아닙니다.
+- 동적으로 그리는 채용 페이지는 가져오지 못할 수 있습니다 (텍스트 붙여넣기로 대체).
+- AI 모드는 이 브랜치에서 실제 API로 돌려 보지 않았습니다 (고정 응답으로만 검증).

@@ -39,7 +39,7 @@ def check_v7(props, signals, weeks):
 def test_v7_without_diagnoses(name, weeks):
     bl, p, sigs = build(name)
     props = propose(sigs, p, [], weeks, bl)
-    assert len(props) == min(3, len(sigs)) and len(props) >= 1
+    assert len(props) == min(3, max(2, len(sigs)))
     assert all(pr.kind == "new" for pr in props)
     check_v7(props, sigs, weeks)
     for pr in props:
@@ -83,14 +83,18 @@ def test_reinforce_from_real_diagnosis():
     ds = diagnose(sigs, p, m, bl)
     props = propose(sigs, p, ds, 3, bl)
     check_v7(props, sigs, 3)
-    if any(d.verdict in ("proven", "partial") for d in ds) and ds[0].verdict != "proven":
-        assert any(x.kind == "reinforce" for x in props)
+    assert sum(x.kind == "reinforce" for x in props) == 1
 
 
-def test_no_reinforce_when_all_missing_or_proven():
+def test_exactly_one_reinforce_when_materials_exist():
     bl, p, sigs = build("posting_synthetic_b.txt")
-    allm = [Diagnosis(signal_id=s.signal_id, verdict="missing") for s in sigs]
-    assert all(x.kind == "new" for x in propose(sigs, p, allm, 2, bl))
+    for v in ("missing", "proven"):
+        ds = [Diagnosis(signal_id=s.signal_id, verdict=v, line_ids=[4] if v == "proven" else []) for s in sigs]
+        props = propose(sigs, p, ds, 2, bl)
+        check_v7(props, sigs, 2)
+        assert sum(x.kind == "reinforce" for x in props) == 1
+        assert props[[x.kind for x in props].index("reinforce")].signal_ids == [sigs[0].signal_id]
+    assert all(x.kind == "new" for x in propose(sigs, p, [], 2, bl))
 
 
 def test_empty_and_single_signal_and_generic():
@@ -99,7 +103,8 @@ def test_empty_and_single_signal_and_generic():
     one = [Signal(signal_id="S1", name="기이한 일", sent_ids=[p.sentences[0].sent_id], score=7, level="strong")]
     posting = Posting(sentences=[p.sentences[0].model_copy(update={"text": "우주 정원을 가꿉니다"})])
     props = propose(one, posting, [], 1, bl)
-    assert len(props) == 1 and "기이한 일" in props[0].title
+    assert len(props) == 2 and "기이한 일" in props[0].title
+    assert len({x.title for x in props}) == 2
     check_v7(props, one, 1)
 
 
@@ -108,3 +113,12 @@ def test_deterministic():
     a = propose(sigs, p, [], 2, bl)
     b = propose(sigs, p, [], 2, bl)
     assert [x.model_dump() for x in a] == [x.model_dump() for x in b]
+
+
+def test_tie_break_uses_signal_number_not_string():
+    """회귀: 같은 강도·점수면 S2가 S10보다 먼저 (문자열 비교면 "S10" < "S2")."""
+    bl, p, _ = build("posting_synthetic_a.txt")
+    sid = p.sentences[0].sent_id
+    sigs = [Signal(signal_id=f"S{n}", name=f"신호 {n}", sent_ids=[sid], score=6, level="strong") for n in (10, 2)]
+    props = propose(sigs, p, [], 2, bl)
+    assert props and props[0].signal_ids == ["S2"]
