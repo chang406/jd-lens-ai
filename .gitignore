@@ -1,0 +1,23 @@
+# 비밀·개인정보 (CLAUDE.md §6)
+.env
+.env.*
+!.env.example
+resume*.txt
+my_materials*
+*.local.md
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# 실행 산출물
+.cache/
+.streamlit/secrets.toml
+
+# OS
+.DS_Store
+
+# 패키지 설치 산출물
+*.egg-info/

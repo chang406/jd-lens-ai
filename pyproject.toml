@@ -1,0 +1,5 @@
+[tool.pytest.ini_options]
+testpaths = ["src/tests"]
+pythonpath = ["src"]
+markers = ["e2e: 실제 API를 호출하는 테스트 (ANTHROPIC_API_KEY 필요)"]
+addopts = "-m 'not e2e'"

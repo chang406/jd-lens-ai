@@ -1,0 +1,68 @@
+# AI 인프라 / MLOps 직무 기준선 (DECISION D3: 직접 작성, D18: 골든 공고로 보강)
+# 키워드는 소문자로 적는다. 문장에 포함되면 일치로 본다.
+role: AI 인프라 / MLOps
+
+emphasis_words: [가장, 반드시, 핵심, 중요하게]
+
+deliverable_words: [스크립트, 도구, 대시보드, 리포트, 문서, 가이드, 템플릿, 런북, 플레이북, 라이브러리]
+
+# 산출물 단어는 이 동사와 같은 문장에 있을 때만 "만드는 일"로 본다 (D18).
+# "모니터링 도구 사용 경험"처럼 도구를 쓰기만 하는 문장은 공통으로 남긴다.
+making_words: [만들, 만듭, 개발, 작성, 생성, 바꾸, 바꿉, 구현, 남겨, 남기, 남긴]
+
+# 이 회사의 환경·제약을 드러내는 말. 기준선 키워드가 있어도 공통으로 접지 않는다 (D18).
+context_words: [고객사, 고객 환경, 고객 요구, 현장, 폐쇄망, 소버린, 멀티테넌트, 엔터프라이즈, 인턴, 선임 엔지니어]
+
+common_items:
+  - item: Python
+    keywords: [python, 파이썬]
+  - item: 프로그래밍 언어
+    keywords: [프로그래밍 언어, java, kotlin, rust]
+  - item: 컨테이너
+    keywords: [docker, 도커, 컨테이너]
+  - item: Kubernetes
+    keywords: [kubernetes, k8s, 쿠버네티스, 오케스트레이션]
+  - item: Git
+    keywords: [git, 형상 관리, 형상관리]
+  - item: Linux
+    keywords: [linux, 리눅스]
+  - item: 클라우드
+    keywords: [aws, gcp, azure, 클라우드]
+  - item: CI/CD
+    keywords: [ci/cd, jenkins, argo, 지속적 통합]
+  - item: ML 프레임워크
+    keywords: [pytorch, tensorflow]
+  - item: GPU
+    keywords: [gpu, cuda]
+  - item: 모니터링
+    keywords: [prometheus, grafana, 모니터링, 관측성]
+  - item: IaC
+    keywords: [terraform, ansible, iac]
+  - item: MLOps 도구
+    keywords: [mlflow, kubeflow, airflow, w&b, kserve, triton, vllm]
+  - item: ML 파이프라인
+    keywords: [파이프라인, 워크플로, workflow, end-to-end, 배포 자동화]
+  - item: 모델 서빙
+    keywords: [서빙, serving, 추론, 모델 서버]
+  - item: 데이터 엔지니어링
+    keywords: [etl, elt, 데이터 엔지니어링, 분산처리, 스트리밍, 데이터 모델링, 스키마]
+  - item: 버전·실험 관리
+    keywords: [버전 관리, 실험 관리, 라이프사이클, 생애주기, 재현 가능]
+  - item: 대규모 운영
+    keywords: [대규모, 고가용성, 확장성, 트래픽, 분산 시스템]
+  - item: 백엔드·API
+    keywords: [rest api, http, fastapi, 백엔드]
+  - item: 네트워크
+    keywords: [네트워크, dns, tls, load balancer]
+  - item: 장애 대응
+    keywords: [장애, sre, devops]
+  - item: 경력 연차
+    keywords: [년 이상, 경력]
+  - item: 학력·전공
+    keywords: [전공, 학사, 학위]
+  - item: 학습 태도
+    keywords: [스스로 학습, 빠르게 학습, 성장 의지]
+  - item: 협업
+    keywords: [커뮤니케이션, 협업, 소통]
+  - item: 결격 사유
+    keywords: [결격 사유, 결격사유]

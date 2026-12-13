@@ -1,0 +1,16 @@
+## About the team
+We run the inference platform for every product team. We care about cost per request.
+
+## What you'll do
+* Operate GPU serving clusters across two regions
+* Build an internal dashboard that shows cost per model
+
+## Requirements
+* 3+ years of Python
+* Experience with Kubernetes
+
+## Nice to have
+* Experience writing postmortem reports
+
+## Benefits
+* Remote friendly
