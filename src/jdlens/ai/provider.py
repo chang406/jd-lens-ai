@@ -475,7 +475,11 @@ class AnthropicProvider:
         if client is None:
             import anthropic  # 지연 import: 기본 모드에서는 불러오지 않는다
 
-            client = anthropic.Anthropic(api_key=settings.anthropic_api_key, timeout=60.0, max_retries=1)
+            if settings.anthropic_api_key:
+                client = anthropic.Anthropic(api_key=settings.anthropic_api_key, timeout=60.0, max_retries=1)
+            else:
+                # 키가 없으면 SDK가 `ant auth login` 프로필(설정 폴더의 활성 프로필)에서 자격 증명을 찾는다
+                client = anthropic.Anthropic(timeout=60.0, max_retries=1)
         self._client = client
 
     # -- 공통 --
@@ -641,7 +645,7 @@ class AnthropicProvider:
 
 
 def make_provider(settings: Settings, *, fetcher: Fetcher | None = None) -> AnthropicProvider | None:
-    """키가 있으면 AnthropicProvider, 없으면 None (기본 모드)."""
-    if not settings.anthropic_api_key:
+    """키가 있거나 CLI 프로필 사용을 켰으면 AnthropicProvider, 아니면 None (기본 모드)."""
+    if not settings.ai_enabled:
         return None
     return AnthropicProvider(settings, fetcher=fetcher)

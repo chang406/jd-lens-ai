@@ -25,7 +25,7 @@ def _offline_guard(request, monkeypatch):
     if request.node.get_closest_marker("e2e"):
         yield
         return
-    for key in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+    for key in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "JDLENS_USE_CLI_PROFILE"):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(socket.socket, "connect", _guarded_connect)
     yield

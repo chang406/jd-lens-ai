@@ -270,6 +270,35 @@
     $("analyze-btn").focus();
   }
 
+  /** 입력 칸(공고 텍스트·URL·내 자료·파일·회사 이름)과 오류를 비운다. 결과는 그대로 둔다. */
+  function clearInputs() {
+    clearErrors();
+    $("posting-text").value = "";
+    $("posting-url").value = "";
+    $("materials-text").value = "";
+    $("materials-files").value = "";
+    $("opt-company").value = "";
+    updateCount();
+    $("sample-status").textContent = "입력을 모두 지웠습니다.";
+    selectTab("text", false);
+    $("posting-text").focus();
+  }
+
+  /** 새로 분석: 입력과 결과를 모두 비우고 처음 화면으로. */
+  function resetAll() {
+    state.report = null;
+    clear($("chat-log"));
+    show($("results"), false);
+    show($("chat-fab"), false);
+    $("form-status").textContent = "";
+    show($("form-wrap"), true);
+    show($("input-summary"), false);
+    $("reopen-btn").setAttribute("aria-expanded", "true");
+    clearInputs();
+    $("sample-status").textContent = "입력과 결과를 모두 비웠습니다. 새 공고를 넣어 주세요.";
+    scrollAndFocus($("input-card"), $("posting-text"));
+  }
+
   function inputSummaryText(useUrl, url, text, report) {
     var parts = [];
     if (useUrl) {
@@ -929,6 +958,8 @@
       $("posting-text").focus();
     });
     $("sample-btn").addEventListener("click", fillSample);
+    $("clear-btn").addEventListener("click", clearInputs);
+    $("new-btn").addEventListener("click", resetAll);
     $("reopen-btn").addEventListener("click", expandForm);
     $("posting-text").addEventListener("input", updateCount);
     $("opt-proposals").addEventListener("change", syncOptionRows);

@@ -540,3 +540,18 @@ def test_css_guards_mobile_overflow():
     assert re.search(r"\.group \{[^}]*min-width: 0", css)
     assert "max-width: 100%" in css
     assert "--info: #4b5563" in css
+
+
+def test_clear_and_new_analysis_controls_exist():
+    """샘플을 채운 뒤 한 번에 지우는 버튼과, 결과까지 비우는 '새로 분석' 버튼 (사용자 의견 반영)."""
+    from pathlib import Path
+
+    static = Path(__file__).resolve().parents[1] / "jdlens" / "web" / "static"
+    html = (static / "index.html").read_text(encoding="utf-8")
+    js = (static / "app.js").read_text(encoding="utf-8")
+    assert 'id="clear-btn"' in html and "입력 모두 지우기" in html
+    assert 'id="new-btn"' in html and "새로 분석" in html
+    assert '$("clear-btn").addEventListener("click", clearInputs)' in js
+    assert '$("new-btn").addEventListener("click", resetAll)' in js
+    for field in ("posting-text", "posting-url", "materials-text", "materials-files"):
+        assert f'$("{field}").value = ""' in js

@@ -40,7 +40,7 @@ def test_settings_defaults_without_env(monkeypatch):
         monkeypatch.delenv(k, raising=False)
     s = get_settings()
     assert s.anthropic_api_key is None and not s.ai_enabled
-    assert s.model == "claude-sonnet-5-5" and s.max_cost_usd == 0.10
+    assert s.model == "claude-sonnet-5-5" and s.max_cost_usd == 0.50
     assert s.rate_limit_per_min == 20 and s.allow_fetch is True and s.max_input_chars == 50_000
 
 
@@ -437,3 +437,14 @@ def test_enrich_with_anthropic_fake_client_end_to_end():
     r = ai_chat(AnthropicProvider(SETTINGS, client=client, daily=DailySpend()), "무슨 일?", posting, ["duties-1"], engine)
     assert r.used_ai and r.value.answer == "GPU 클러스터를 운영합니다."
     assert "[duties-1] GPU 클러스터 운영" in client.messages.kwargs[0]["messages"][0]["content"]
+
+
+def test_cli_profile_flag_enables_ai_mode_without_key():
+    from jdlens.ai.provider import AnthropicProvider, make_provider
+    from jdlens.config import Settings
+
+    assert Settings.from_env({}).ai_enabled is False
+    s = Settings.from_env({"JDLENS_USE_CLI_PROFILE": "true"})
+    assert s.ai_enabled is True and s.anthropic_api_key is None
+    p = make_provider(s)
+    assert isinstance(p, AnthropicProvider)  # 클라이언트 생성만, 호출은 없음

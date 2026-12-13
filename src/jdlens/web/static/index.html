@@ -28,13 +28,19 @@
     <section class="card input-card" id="input-card" aria-labelledby="form-title">
       <div id="input-summary" class="input-summary" hidden>
         <p class="input-summary-text"><span class="input-summary-label">입력</span> <span id="input-summary-text"></span></p>
-        <button type="button" id="reopen-btn" class="btn" aria-controls="form-wrap" aria-expanded="false">다시 입력</button>
+        <div class="btn-row">
+          <button type="button" id="reopen-btn" class="btn" aria-controls="form-wrap" aria-expanded="false">다시 입력</button>
+          <button type="button" id="new-btn" class="btn">새로 분석</button>
+        </div>
       </div>
 
       <div id="form-wrap">
         <div class="form-title-row">
           <h2 id="form-title" tabindex="-1">공고 넣기</h2>
-          <button type="button" id="sample-btn" class="btn">샘플 공고로 체험</button>
+          <div class="btn-row">
+            <button type="button" id="sample-btn" class="btn">샘플 공고로 체험</button>
+            <button type="button" id="clear-btn" class="btn">입력 모두 지우기</button>
+          </div>
         </div>
         <p id="sample-status" class="hint" aria-live="polite"></p>
         <form id="analyze-form" novalidate>

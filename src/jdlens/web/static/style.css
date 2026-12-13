@@ -296,6 +296,7 @@ details.card summary { cursor: pointer; font-weight: 700; }
 /* ---------------- 입력 접기·샘플·칸 오류 */
 .form-title-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .form-title-row h2 { margin: 0; }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
 #sample-status:empty { display: none; }
 .input-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .input-summary-text { margin: 0; min-width: 0; }
@@ -396,7 +397,8 @@ h3[tabindex="-1"]:focus-visible, h2[tabindex="-1"]:focus-visible { outline: 3px 
 
 @media (max-width: 640px) {
   .chat-fab { right: 12px; bottom: 12px; padding: 10px 16px; }
-  .form-title-row .btn { width: 100%; }
+  .form-title-row .btn-row, .form-title-row .btn { width: 100%; }
+  .form-title-row .btn-row .btn { flex: 1 1 0; width: auto; }
   /* 진단 표 → 쌓인 카드 */
   .diag-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .diag-table, .diag-table tbody, .diag-table tr, .diag-table th, .diag-table td { display: block; width: 100%; }

@@ -65,8 +65,9 @@ docker compose up
 | 이름 | 기본값 | 뜻 |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | (없음) | 있으면 AI 모드 |
+| `JDLENS_USE_CLI_PROFILE` | `false` | `true`면 키 대신 `ant auth login` 프로필로 AI 모드 |
 | `JDLENS_MODEL` | `claude-sonnet-5-5` | AI 모드 모델 |
-| `JDLENS_MAX_COST_USD` | `0.10` | 분석 1회 비용 상한 |
+| `JDLENS_MAX_COST_USD` | `0.50` | 분석 1회 비용 상한 |
 | `JDLENS_DAILY_MAX_COST_USD` | `5.0` | 서버 전체 하루 비용 상한 |
 | `JDLENS_RATE_LIMIT_PER_MIN` | `20` | IP당 분당 요청 수 |
 | `JDLENS_ALLOW_FETCH` | `true` | URL 가져오기 허용 |

@@ -4,7 +4,7 @@
 |---|---|
 | ANTHROPIC_API_KEY | 없음 → 기본 모드 (LLM 0회) |
 | JDLENS_MODEL | claude-sonnet-5-5 |
-| JDLENS_MAX_COST_USD | 0.10 (실행당 상한) |
+| JDLENS_MAX_COST_USD | 0.50 (실행당 상한) |
 | JDLENS_DAILY_MAX_COST_USD | 5.0 (프로세스 전체 하루 상한, UTC 자정 초기화) |
 | JDLENS_RATE_LIMIT_PER_MIN | 20 (IP당 분당 요청) |
 | JDLENS_ALLOW_FETCH | true (URL 가져오기·동향 페이지 열기 허용) |
@@ -33,15 +33,19 @@ def _parse_bool(raw: str) -> bool:
 class Settings(BaseModel):
     anthropic_api_key: str | None = Field(default=None, repr=False)
     model: str = "claude-sonnet-5-5"
-    max_cost_usd: float = Field(default=0.10, ge=0)
+    max_cost_usd: float = Field(default=0.50, ge=0)
     daily_max_cost_usd: float = Field(default=5.0, ge=0)
     rate_limit_per_min: int = Field(default=20, ge=1)
     allow_fetch: bool = True
     max_input_chars: int = Field(default=50_000, ge=1)
+    use_cli_profile: bool = Field(
+        default=False,
+        description="키 대신 `ant auth login` 프로필로 AI 모드를 켠다 (JDLENS_USE_CLI_PROFILE=true, A15)",
+    )
 
     @property
     def ai_enabled(self) -> bool:
-        return bool(self.anthropic_api_key)
+        return bool(self.anthropic_api_key) or self.use_cli_profile
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
@@ -60,6 +64,8 @@ class Settings(BaseModel):
             data["rate_limit_per_min"] = int(env["JDLENS_RATE_LIMIT_PER_MIN"])
         if "JDLENS_ALLOW_FETCH" in env:
             data["allow_fetch"] = _parse_bool(env["JDLENS_ALLOW_FETCH"])
+        if "JDLENS_USE_CLI_PROFILE" in env:
+            data["use_cli_profile"] = _parse_bool(env["JDLENS_USE_CLI_PROFILE"])
         if env.get("JDLENS_MAX_INPUT_CHARS", "").strip():
             data["max_input_chars"] = int(env["JDLENS_MAX_INPUT_CHARS"])
         return cls(**data)
