@@ -1,0 +1,66 @@
+"""환경 변수 설정 (PRD §8, F11).
+
+| 변수 | 기본값 |
+|---|---|
+| ANTHROPIC_API_KEY | 없음 → 기본 모드 (LLM 0회) |
+| JDLENS_MODEL | claude-sonnet-5-5 |
+| JDLENS_MAX_COST_USD | 0.10 (실행당 상한) |
+| JDLENS_RATE_LIMIT_PER_MIN | 20 (IP당 분당 요청) |
+| JDLENS_ALLOW_FETCH | true (URL 가져오기·동향 페이지 열기 허용) |
+| JDLENS_MAX_INPUT_CHARS | 50000 |
+"""
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+
+from pydantic import BaseModel, Field
+
+_TRUE = {"1", "true", "yes", "on", "y"}
+_FALSE = {"0", "false", "no", "off", "n", ""}
+
+
+def _parse_bool(raw: str) -> bool:
+    v = raw.strip().lower()
+    if v in _TRUE:
+        return True
+    if v in _FALSE:
+        return False
+    raise ValueError(f"불리언 값이 아님: {raw!r}")
+
+
+class Settings(BaseModel):
+    anthropic_api_key: str | None = Field(default=None, repr=False)
+    model: str = "claude-sonnet-5-5"
+    max_cost_usd: float = Field(default=0.10, ge=0)
+    rate_limit_per_min: int = Field(default=20, ge=1)
+    allow_fetch: bool = True
+    max_input_chars: int = Field(default=50_000, ge=1)
+
+    @property
+    def ai_enabled(self) -> bool:
+        return bool(self.anthropic_api_key)
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> "Settings":
+        env = os.environ if env is None else env
+        data: dict[str, object] = {}
+        key = env.get("ANTHROPIC_API_KEY", "").strip()
+        if key:
+            data["anthropic_api_key"] = key
+        if env.get("JDLENS_MODEL", "").strip():
+            data["model"] = env["JDLENS_MODEL"].strip()
+        if env.get("JDLENS_MAX_COST_USD", "").strip():
+            data["max_cost_usd"] = float(env["JDLENS_MAX_COST_USD"])
+        if env.get("JDLENS_RATE_LIMIT_PER_MIN", "").strip():
+            data["rate_limit_per_min"] = int(env["JDLENS_RATE_LIMIT_PER_MIN"])
+        if "JDLENS_ALLOW_FETCH" in env:
+            data["allow_fetch"] = _parse_bool(env["JDLENS_ALLOW_FETCH"])
+        if env.get("JDLENS_MAX_INPUT_CHARS", "").strip():
+            data["max_input_chars"] = int(env["JDLENS_MAX_INPUT_CHARS"])
+        return cls(**data)
+
+
+def get_settings() -> Settings:
+    """매번 환경에서 새로 읽는다 (테스트가 monkeypatch로 바꿀 수 있도록 캐시하지 않음)."""
+    return Settings.from_env()

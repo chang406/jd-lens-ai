@@ -1,0 +1,72 @@
+{
+ "_note": "synthetic",
+ "postings": {
+  "upstage_mini": [
+   {
+    "sent_id": "intro-1",
+    "section": "intro",
+    "text": "회사 소개 문장입니다 가짜",
+    "label": "skip",
+    "strength": null
+   },
+   {
+    "sent_id": "duties-2",
+    "section": "duties",
+    "text": "● 폐쇄망 환경에서 GPU 클러스터를 직접 구축한다",
+    "label": "unique",
+    "strength": null
+   },
+   {
+    "sent_id": "required-3",
+    "section": "required",
+    "text": "Python 개발 경험",
+    "label": "common",
+    "strength": null
+   },
+   {
+    "sent_id": "required-4",
+    "section": "required",
+    "text": "Kubernetes 운영 경험 및 모니터링 경험이 있으신 분",
+    "label": "common",
+    "strength": null
+   },
+   {
+    "sent_id": "preferred-5",
+    "section": "preferred",
+    "text": "자동화 및 표준화를 가장 중요하게 생각하는 분",
+    "label": "unique",
+    "strength": null
+   },
+   {
+    "sent_id": "preferred-6",
+    "section": "preferred",
+    "text": "애매한 우대 문장입니다 정말로",
+    "label": "not_unique",
+    "strength": null
+   },
+   {
+    "sent_id": "preferred-7",
+    "section": "preferred",
+    "text": "라벨러가 엇갈린 문장입니다 가짜",
+    "label": "excluded",
+    "strength": null
+   }
+  ],
+  "navercloud_mini": [
+   {
+    "sent_id": "duties-1",
+    "section": "duties",
+    "text": "완전히 다른 가짜 문장 하나",
+    "label": "unique",
+    "strength": null
+   },
+   {
+    "sent_id": "required-2",
+    "section": "required",
+    "text": "SQL 활용 경험",
+    "label": "common",
+    "strength": null
+   }
+  ]
+ }
+}

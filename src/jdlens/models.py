@@ -185,6 +185,7 @@ class Usage(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
     cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
     web_searches: int = 0
     pages_fetched: int = 0
     cost_usd: float = 0.0

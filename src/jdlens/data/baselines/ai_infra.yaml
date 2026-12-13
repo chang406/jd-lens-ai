@@ -1,0 +1,981 @@
+# AI 인프라 / MLOps 직무 기준선 (PRD §3, F2·F3)
+#
+# 이 파일은 "대부분의 AI 인프라·MLOps 공고에 들어 있는 것"과
+# "이 회사만의 것을 알려 주는 단서"를 적은 사람용 목록이다.
+# 골든 라벨을 보지 않고(blind) 직무 지식만으로 작성했다 (docs/PIPELINE.md §2.1).
+#
+# 매칭 규칙 (engine/baseline.py):
+#   - 모두 소문자로 적는다. 비교도 소문자로 한다.
+#   - 영문 키워드는 단어 경계로 맞춘다 ("git"이 "digital"에 걸리지 않음). 복수형 s/es 허용.
+#   - 키워드 끝의 "*"는 접두어 매칭이다 ("collaborat*" → collaborate, collaboration).
+#   - 한글이 섞인 키워드는 부분 문자열로 맞춘다.
+#   - patterns 는 정규식이다 (소문자 문장에 적용).
+
+name: ai_infra
+role: "AI 인프라 / MLOps 엔지니어"
+
+# ---------------------------------------------------------------
+# 강조어: 회사가 특히 원하는 것을 드러내는 말 (강도 +3)
+# ---------------------------------------------------------------
+emphasis_words:
+  - 가장
+  - 반드시
+  - 핵심
+  - 중요하게
+  - 중요시
+  - 무엇보다
+  - 특히
+  - 꼭 필요
+  - 최우선
+  - must
+  - most important
+  - above all
+  - critical
+  - crucial
+  - essential
+  - especially
+  - top priority
+
+# ---------------------------------------------------------------
+# 산출물 단어 + 제작 동사 = "산출물을 만드는 일" (강도 +2)
+# 두 단어가 가까이(같은 절, 약 20자 안) 있어야 인정한다.
+# ---------------------------------------------------------------
+deliverable_words:
+  - 도구
+  - 툴
+  - 스크립트
+  - 대시보드
+  - 가이드
+  - 매뉴얼
+  - 런북
+  - 플레이북
+  - 리포트
+  - 보고서
+  - 교육 자료
+  - 템플릿
+  - 라이브러리
+  - 플러그인
+  - 오퍼레이터
+  - 벤치마크
+  - 문서
+  - 체크리스트
+  - 포털
+  - 콘솔
+  - cli
+  - sdk
+  - tool
+  - tooling
+  - dashboard
+  - script
+  - guide
+  - runbook
+  - playbook
+  - report
+  - postmortem
+  - template
+  - library
+  - plugin
+  - operator
+  - benchmark
+  - documentation
+  - checklist
+  - portal
+
+# 제작 동사 (어간). 한글은 부분 문자열, 영문은 단어 경계(접두어 * 허용)
+making_words:
+  - 개발
+  - 만들
+  - 만드
+  - 만들어
+  - 작성
+  - 제작
+  - 구축
+  - 구현
+  - 정리
+  - 남겨
+  - 남기
+  - 표준화
+  - 자동화
+  - 설계
+  - 공유
+  - build*
+  - built
+  - create*
+  - writ*
+  - wrote
+  - develop*
+  - design*
+  - implement*
+  - author*
+  - publish*
+
+# 산출물+동사가 있어도 "일반 기술 역량"으로 보는 표현 (제작으로 세지 않음)
+generic_making_phrases:
+  - 쉘 스크립트
+  - 셸 스크립트
+  - shell script
+  - bash script
+  - python 스크립트
+  - 파이썬 스크립트
+  - 기술 문서
+  - 문서화
+  - api 문서
+  - technical documentation
+
+# ---------------------------------------------------------------
+# 회사 환경·제약 표시어 (강도 +1, 고유 근거)
+# ---------------------------------------------------------------
+context_words:
+  - 폐쇄망
+  - 에어갭
+  - air-gapped
+  - airgapped
+  - air gap
+  - 망분리
+  - 망 분리
+  - 온프레미스
+  - 온프렘
+  - on-prem*
+  - 소버린
+  - sovereign
+  - 공공기관
+  - 공공 부문
+  - 공공 클라우드
+  - 금융권
+  - 국방
+  - 고객사
+  - 고객 사이트
+  - 고객 환경
+  - 고객 현장
+  - 현장 설치
+  - 상주
+  - 출장
+  - 멀티 테넌트
+  - 멀티테넌트
+  - multi-tenant
+  - multi-tenancy
+  - 테넌트
+  - tenant*
+  - 격리
+  - isolation
+  - 규제
+  - 컴플라이언스
+  - compliance
+  - csap
+  - isms
+  - 보안 인증
+  - 데이터 주권
+  - npu
+  - 국산 칩
+  - 자체 칩
+  - 엣지
+  - 온디바이스
+  - on-device
+  - edge device*
+  - edge computing
+  - 하이브리드
+  - hybrid
+  - 멀티 리전
+  - multi-region
+  - regions
+  - 리전
+  - 24/7
+  - 온콜
+  - on-call
+  - 자체 데이터센터
+  - 데이터센터
+  - data center
+  - datacenter
+  - idc
+  - 베어메탈
+  - bare-metal
+  - bare metal
+  - 저지연
+  - low-latency
+  - 해외 법인
+  - 글로벌 고객
+  - 사내 플랫폼
+  - 자사 플랫폼
+  - 자사 제품
+  - 자사 서비스
+  - in-house
+  - internal platform
+  - 수천 대
+  - 수천 장
+  - 수만
+  - 슈퍼컴퓨터
+  - supercomputer
+  - hpc
+  - cost per
+
+# 특정 산업·도메인 표시어 (고유 근거, 'domain:' 태그)
+domain_words:
+  - 문서 ai
+  - 문서 이해
+  - document ai
+  - ocr
+  - 음성 인식
+  - 음성 합성
+  - 추천 시스템
+  - 검색 엔진
+  - 자율주행
+  - 로보틱스
+  - 로봇
+  - 의료 영상
+  - 의료
+  - 헬스케어
+  - 금융
+  - 보험사
+  - 은행
+  - 커머스
+  - 게임
+  - 제조
+  - 반도체
+  - 위성
+  - 국방
+  - 공공
+  - 통신사
+  - 디지털 트윈
+  - 컴퓨터 비전
+  - 비전 ai
+  - 멀티모달
+
+# 가치·일하는 방식 표현 (고유 근거, 'value:' 태그). 소개 섹션에서 "역할을 설명하는 문장"의 단서도 된다.
+value_words:
+  - 중요하게 생각
+  - 중요하게 여
+  - 중요시
+  - 지향합니다
+  - 지향하는
+  - 원칙
+  - 철학
+  - 집착
+  - 끝까지
+  - we value
+  - we care
+  - we believe
+  - we obsess
+
+# ---------------------------------------------------------------
+# 정보(info) 표시어: 지원자에 대한 요건·업무가 아닌 문장
+# ---------------------------------------------------------------
+info_markers:
+  benefits:
+    - 복지
+    - 복리후생
+    - 혜택
+    - 연차
+    - 휴가
+    - 리프레시
+    - 식대
+    - 식사 제공
+    - 점심
+    - 간식
+    - 스낵
+    - 건강검진
+    - 스톡옵션
+    - 보험 가입
+    - 4대보험
+    - 4대 보험
+    - 유연근무
+    - 유연 근무
+    - 자율 출퇴근
+    - 자율출퇴근
+    - 재택근무
+    - 재택 근무
+    - 원격 근무
+    - 시차 출근
+    - 도서 구입
+    - 도서 지원
+    - 교육비
+    - 컨퍼런스 참가
+    - 경조사
+    - 명절
+    - 장비 지원
+    - 최신 장비
+    - 맥북
+    - 사내 카페
+    - 주차
+    - 통근
+    - 동호회
+    - 생일
+    - benefit*
+    - perks
+    - pto
+    - paid time off
+    - health insurance
+    - equity
+    - stock option*
+    - 401k
+    - remote friendly
+    - remote-friendly
+    - work from home
+    - flexible hours
+    - wellness
+  process:
+    - 전형
+    - 서류
+    - 면접
+    - 인터뷰
+    - 코딩테스트
+    - 코딩 테스트
+    - 과제 전형
+    - 처우 협의
+    - 최종 합격
+    - 레퍼런스 체크
+    - 평판 조회
+    - 수습
+    - 지원서
+    - 이력서
+    - 포트폴리오 제출
+    - 접수
+    - 마감
+    - 채용 시
+    - 상시 채용
+    - 문의
+    - 지원 방법
+    - 제출 서류
+    - interview*
+    - hiring process
+    - apply
+    - application
+    - recruit*
+  conditions:
+    - 정규직
+    - 계약직
+    - 인턴십
+    - 고용 형태
+    - 근무지
+    - 근무 장소
+    - 근무 시간
+    - 근무 형태
+    - 근무 조건
+    - 근무 요일
+    - 주 5일
+    - 연봉
+    - 급여
+    - 보상
+    - 회사 내규
+    - 내규에 따
+    - 협의 후 결정
+    - 서울
+    - 경기
+    - 판교
+    - 강남
+    - 역삼
+    - 성수
+    - 본사
+    - 사무실
+    - full-time
+    - full time
+    - salary
+    - compensation
+    - location
+    - visa
+    - office
+  legal:
+    - 보훈
+    - 장애인
+    - 병역
+    - 허위
+    - 채용절차법
+    - 개인정보
+    - 취업보호
+    - 군필
+    - equal opportunity
+    - equal employment
+  marketing:
+    - 설립
+    - 투자 유치
+    - 투자를 유치
+    - 시리즈
+    - 누적 투자
+    - 선도하는
+    - 선도 기업
+    - 리딩 컴퍼니
+    - 유니콘
+    - 수상
+    - 매출
+    - 상장
+    - 기업입니다
+    - 회사입니다
+    - 스타트업입니다
+    - 기업으로
+    - 고객사를 보유
+    - 고객을 보유
+    - 파트너십
+    - 우리의 미션
+    - 비전은
+    - 미션은
+    - founded
+    - backed by
+    - funding
+    - series
+    - leading
+    - our mission
+    - unicorn
+    - award*
+  culture:
+    - 수평적
+    - 자율적인 문화
+    - 문화를 가진
+    - 분위기
+    - 워라밸
+
+# 제목 줄 단서 (짧은 문장에서만 본다)
+heading_words:
+  - 주요 업무
+  - 담당 업무
+  - 자격 요건
+  - 지원 자격
+  - 필수 요건
+  - 우대 사항
+  - 우대 요건
+  - 복지
+  - 혜택
+  - 전형 절차
+  - 채용 절차
+  - 근무 조건
+  - 이런 일을
+  - 이런 분
+  - 함께할 팀
+  - 팀 소개
+  - 회사 소개
+  - 포지션 소개
+  - 기타 사항
+  - 포지션 상세
+  - 상세 내용
+  - 모집 부문
+  - 모집 분야
+  - 혜택 및 복지
+  - 복지 및 혜택
+  - 참고 사항
+  - about
+  - responsibilities
+  - requirements
+  - qualifications
+  - what you'll do
+  - what you will do
+  - nice to have
+  - preferred
+  - benefits
+  - perks
+  - the role
+  - who we are
+  - about the team
+  - about us
+
+# 지원자에 대한 요건·업무 표현 (소개·기타 섹션에서 "역할 설명"인지 판단하는 단서)
+requirement_cues:
+  - 경험
+  - 역량
+  - 능력
+  - 이해
+  - 지식
+  - 능숙
+  - 익숙
+  - 가능한 분
+  - 있는 분
+  - 하신 분
+  - 본 분
+  - 분을 찾
+  - 분을 모
+  - 우대
+  - 담당
+  - 수행
+  - 업무를
+  - 하게 됩니다
+  - 맡게
+  - 맡아
+  - experience
+  - ability
+  - familiar*
+  - proficien*
+  - knowledge
+  - understanding
+  - you will
+  - you'll
+  - you have
+  - we're looking
+  - we are looking
+  - responsible
+  - must
+  - should
+
+# 소개 섹션에서 "팀·역할"을 가리키는 말
+role_markers:
+  - 팀은
+  - 팀에서
+  - 팀이
+  - 팀의
+  - 우리 팀
+  - 저희 팀
+  - 포지션
+  - 역할
+  - 직무
+  - 합류
+  - 함께할
+  - 함께 할
+  - 이 자리
+  - 엔지니어는
+  - 엔지니어가
+  - 담당
+  - 맡
+  - team
+  - role
+  - position
+  - you
+  - your
+  - we run
+  - we build
+  - we operate
+
+# 업무 동사 (소개 섹션 역할 판단 보조)
+duty_verbs:
+  - 운영
+  - 개발
+  - 구축
+  - 설계
+  - 개선
+  - 자동화
+  - 최적화
+  - 해결
+  - 지원합니다
+  - 돕
+  - 만들
+  - 관리
+  - operate
+  - run
+  - build*
+  - design*
+  - improve*
+  - automate*
+  - optimiz*
+  - maintain*
+  - own
+
+# ---------------------------------------------------------------
+# 공통 항목: 대부분의 AI 인프라·MLOps 공고가 요구하는 것
+# ---------------------------------------------------------------
+common_items:
+  - item: Python
+    keywords: [python, 파이썬]
+  - item: 프로그래밍 언어
+    keywords: [golang, go언어, go 언어, java, c++, rust, scala, 프로그래밍 언어, programming language*, 언어 중 하나, coding, 코딩, 개발 언어]
+  - item: 셸 스크립트
+    keywords: [bash, shell, 쉘, 셸]
+  - item: 컨테이너
+    keywords: [docker, 도커, 컨테이너, container*, podman, containerd]
+  - item: Kubernetes
+    keywords: [kubernetes, k8s, 쿠버네티스, helm, eks, gke, aks, 오케스트레이션, orchestration]
+  - item: Linux
+    keywords: [linux, 리눅스, unix, 운영체제, os]
+  - item: 클라우드
+    keywords: [aws, gcp, azure, 클라우드, cloud, public cloud, 퍼블릭 클라우드]
+  - item: CI/CD
+    keywords: [ci/cd, cicd, ci, cd, jenkins, github actions, gitlab ci, argocd, argo cd, 배포 자동화, 지속적 통합, 지속적 배포, continuous integration, continuous delivery, continuous deployment, 배포 파이프라인]
+  - item: Git
+    keywords: [git, github, gitlab, 버전 관리, version control, 형상 관리]
+  - item: IaC
+    keywords: [terraform, ansible, iac, infrastructure as code, pulumi, 코드형 인프라]
+  - item: 모니터링
+    keywords: [모니터링, monitoring, prometheus, grafana, observability, 관측, 로깅, logging, 로그 수집, 로그 분석, 로그를, alerting, 알림, elk, datadog, opentelemetry, loki, 메트릭, metric*]
+  - item: ML 파이프라인
+    keywords: [파이프라인, pipeline*, kubeflow, airflow, mlflow, 워크플로우, workflow*, 실험 관리, experiment tracking, feature store, 피처 스토어]
+  - item: 모델 서빙
+    keywords: [서빙, serving, serve, 추론, inference, 모델 배포, model deploy*, triton, vllm, tensorrt, torchserve, bentoml, kserve, 엔드포인트, endpoint*]
+  - item: ML 프레임워크
+    keywords: [pytorch, tensorflow, jax, 딥러닝 프레임워크, hugging face, huggingface, transformers, onnx, scikit-learn]
+  - item: GPU
+    keywords: [gpu, cuda, nvidia, 가속기, accelerator*, a100, h100]
+  - item: 분산 학습
+    keywords: [분산 학습, distributed training, ddp, deepspeed, fsdp, megatron, 병렬 학습, multi-node, 멀티 노드]
+  - item: LLM·생성형 AI
+    keywords: [llm, llms, 대규모 언어 모델, 언어 모델, 생성형 ai, genai, generative ai, rag, foundation model*, 파운데이션 모델]
+  - item: ML/MLOps 일반
+    keywords: [mlops, ml 시스템, ml 플랫폼, ml platform, 머신러닝, 머신 러닝, machine learning, ml, 딥러닝, deep learning, 모델 학습, 학습 환경, training, model*, 모델, ai 서비스, ai 모델, ai 시스템, ai 인프라, ai infrastructure, 연구자, researcher*, 학습, 실험, experiment*]
+  - item: 인프라 운영
+    keywords: [인프라, infrastructure, infra, 운영, operat*, 클러스터, cluster*, 서버, server*, 장애, incident*, 트러블슈팅, troubleshoot*, 안정성, 안정적, reliability, sre, 가용성, availability, 플랫폼, platform*, 시스템 운영, devops, 데브옵스]
+  - item: 성능·확장성
+    keywords: [최적화, optimiz*, 성능, performance, scaling, scalab*, 확장성, 확장, 대용량, 대규모, large-scale, large scale, 고가용성, high availability, 리소스, resource*, 자원, 비용 최적화, 효율]
+  - item: 시스템 설계
+    keywords: [시스템 설계, 아키텍처, architecture, 설계, design*, 분산 시스템, distributed system*, 마이크로서비스, microservice*]
+  - item: 데이터·스토리지
+    keywords: [데이터, data, sql, database*, 데이터베이스, db, spark, kafka, etl, 스토리지, storage, s3, nosql, redis, postgresql, mysql, 데이터셋, dataset*]
+  - item: 백엔드·API
+    keywords: [api, apis, rest, restful, grpc, fastapi, flask, django, 백엔드, backend, back-end, 웹 서비스]
+  - item: 네트워크
+    keywords: [네트워크, network*, tcp/ip, dns, 로드밸런서, 로드 밸런서, load balanc*]
+  - item: 보안 기본
+    keywords: [보안, security, 인증, 권한, iam, rbac, 접근 제어, access control]
+  - item: 자동화
+    keywords: [자동화, automation, automate*, 반복 작업, 효율화]
+  - item: 테스트·품질
+    keywords: [테스트, test*, 코드 리뷰, code review*, 품질, quality, 디버깅, debug*]
+  - item: 문서화
+    keywords: [문서화, documentation, 기술 문서, document*]
+  - item: 경력 연차
+    keywords: [경력, 신입, 연차, experience in, years of]
+    patterns:
+      - '\d+\s*년\s*(이상|차|이하)'
+      - '\d+\s*\+?\s*years?'
+      - '\d+\s*~\s*\d+\s*년'
+  - item: 학력·전공
+    keywords: [학사, 석사, 박사, 전공, 학위, 관련 학과, 컴퓨터공학, 컴퓨터 공학, 전산, degree, bachelor*, master's, phd, computer science, b.s., m.s.]
+  - item: CS 기초
+    keywords: [자료구조, 알고리즘, 운영 체제, 컴퓨터 구조, cs 기초, cs 지식, 컴퓨터 과학, 기초 지식, fundamentals, data structure*, algorithm*]
+  - item: 커뮤니케이션·협업
+    keywords: [커뮤니케이션, 소통, 의사소통, communicat*, 협업, collaborat*, 협력, 팀워크, teamwork, cross-functional, 유관 부서, 다른 팀, 동료, 함께 일, 함께 성장, work with, 공유]
+  - item: 학습 태도
+    keywords: [배우, 배움, 성장, 새로운 기술, 호기심, curiosity, curious, learn*, 습득, 자기 주도, 자기주도, 주도적, 능동적, 적극적, proactive, ownership, 오너십, 책임감, 열정, passion*, self-motivated, growth]
+  - item: 문제 해결
+    keywords: [문제 해결, 문제를 해결, 문제해결, problem solving, problem-solving, solve problems, 분석력, 논리적, 원인 분석, root cause]
+  - item: 영어
+    keywords: [영어, english, 영문]
+  - item: 오픈소스
+    keywords: [오픈소스, 오픈 소스, open source, open-source, oss, 기여, contribut*]
+
+# ---------------------------------------------------------------
+# 기준선 기술 이름: 공고에 나와도 '기준선에 없는 기술(tech:)'로 세지 않는다.
+# (위 common_items 의 영문 키워드도 자동으로 포함된다)
+# ---------------------------------------------------------------
+known_common_tech:
+  - ai
+  - ml
+  - mlops
+  - devops
+  - llmops
+  - dl
+  - nlp
+  - cv
+  - gpu
+  - gpus
+  - cpu
+  - cpus
+  - tpu
+  - api
+  - sdk
+  - cli
+  - ci
+  - cd
+  - ci/cd
+  - sre
+  - saas
+  - paas
+  - iaas
+  - b2b
+  - b2c
+  - it
+  - sw
+  - hw
+  - os
+  - qa
+  - ui
+  - ux
+  - sla
+  - slo
+  - sli
+  - kpi
+  - okr
+  - poc
+  - cs
+  - phd
+  - ms
+  - bs
+  - etc
+  - e.g
+  - i.e
+  - vs
+  - json
+  - yaml
+  - http
+  - https
+  - ssh
+  - vm
+  - vms
+  - vpc
+  - ec2
+  - gcs
+  - sagemaker
+  - vertex
+  - bigquery
+  - jupyter
+  - numpy
+  - pandas
+  - c
+  - c#
+  - go
+  - javascript
+  - typescript
+  - node.js
+  - react
+  - nginx
+  - istio
+  - envoy
+  - argo
+  - argo workflows
+  - tekton
+  - fluentd
+  - fluent
+  - elasticsearch
+  - kibana
+  - logstash
+  - jaeger
+  - sentry
+  - cloudwatch
+  - mongodb
+  - mongo
+  - rabbitmq
+  - celery
+  - hadoop
+  - hive
+  - minio
+  - nfs
+  - ceph
+  - lustre
+  - harbor
+  - ecr
+  - gcr
+  - vault
+  - linux
+  - ubuntu
+  - centos
+  - rhel
+  - wandb
+  - weights
+  - biases
+  - dvc
+  - kserve
+  - knative
+  - seldon
+  - kustomize
+  - openai
+  - langchain
+  - llamaindex
+  - gpt
+  - bert
+  - llama
+  - nccl
+  - cudnn
+  - mig
+  - dcgm
+
+# 영문 공고·영문 표기에서 흔한 일반 단어 (기술 이름 후보에서 뺀다)
+generic_english_words:
+  - a
+  - an
+  - the
+  - and
+  - or
+  - of
+  - to
+  - in
+  - "on"
+  - for
+  - with
+  - at
+  - by
+  - from
+  - as
+  - is
+  - are
+  - be
+  - we
+  - our
+  - us
+  - you
+  - your
+  - this
+  - that
+  - these
+  - it
+  - its
+  - who
+  - what
+  - how
+  - why
+  - will
+  - can
+  - have
+  - has
+  - all
+  - every
+  - any
+  - more
+  - most
+  - plus
+  - nice
+  - good
+  - great
+  - strong
+  - solid
+  - deep
+  - hands-on
+  - hands
+  - level
+  - senior
+  - junior
+  - lead
+  - staff
+  - principal
+  - engineer
+  - engineers
+  - engineering
+  - developer
+  - developers
+  - scientist
+  - scientists
+  - manager
+  - research
+  - product
+  - products
+  - service
+  - services
+  - system
+  - systems
+  - solution
+  - solutions
+  - tools
+  - tool
+  - stack
+  - environment
+  - environments
+  - production
+  - prod
+  - dev
+  - staging
+  - team
+  - teams
+  - company
+  - customer
+  - customers
+  - user
+  - users
+  - client
+  - clients
+  - project
+  - projects
+  - work
+  - working
+  - job
+  - role
+  - position
+  - year
+  - years
+  - month
+  - months
+  - etc
+  - like
+  - such
+  - other
+  - new
+  - large
+  - small
+  - high
+  - low
+  - fast
+  - quality
+  - knowledge
+  - skills
+  - skill
+  - experience
+  - experienced
+  - understanding
+  - ability
+  - plus
+  - bonus
+  - about
+  - requirements
+  - responsibilities
+  - qualifications
+  - preferred
+  - benefits
+  - remote
+  - friendly
+  - region
+  - regions
+  - two
+  - three
+  - one
+  - each
+  - across
+  - per
+  - request
+  - requests
+  - cost
+  - reports
+  - report
+  - writing
+  - internal
+  - dashboard
+  - shows
+  - run
+  - care
+  - nvidia
+  - ai-native
+  - native
+  - end-to-end
+  - e2e
+  - full-stack
+  - backend
+  - frontend
+  - open
+  - source
+  - modern
+  - best
+  - practices
+  - practice
+  - core
+  - key
+  - platform
+  - platforms
+  - infra
+  - pipeline
+  - pipelines
+  - cluster
+  - clusters
+  - serving
+  - inference
+  - training
+  - model
+  - models
+  - data
+  - cloud
+  - gpu
+  - via
+  - using
+  - use
+  - based
+  - driven
+  - level
+  - tech
+  - technology
+  - technologies
+  - framework
+  - frameworks
+  - library
+  - libraries
+  - language
+  - languages
+  - native
+  - multi
+  - single
+  - global
+  - korea
+  - korean
+  - seoul
+  - k
+  - x
+  - vs
+  - ok
+  - tbd
+  - n/a
+  - q&a
+  - faq
+  - r&d
+  - rnd
+  - ceo
+  - cto
+  - hr
+  - tcp
+  - ip

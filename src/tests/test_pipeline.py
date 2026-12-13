@@ -1,0 +1,341 @@
+"""pipeline.analyze / analyze_text / chat: 기본 모드, AI 모드(Replay), 폴백, 예산 소진."""
+from __future__ import annotations
+
+import copy
+import json
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from jdlens.ai.provider import NullProvider, ReplayProvider, ReplayWebTools
+from jdlens.intake.posting import parse_posting
+from jdlens.models import AnalyzeOptions, Posting
+from jdlens.pipeline import (
+    AI_ONLY_NOTICE,
+    NO_COMPANY_NOTICE,
+    analyze,
+    analyze_text,
+    chat,
+    infer_company,
+)
+from jdlens.verify import VerifyContext, verify
+
+FIX = Path(__file__).parent / "fixtures"
+HAPPY_PATH = FIX / "replay" / "pipeline_happy.json"
+HAPPY = json.loads(HAPPY_PATH.read_text(encoding="utf-8"))
+TODAY = date(2026, 12, 13)
+TEXT_A = (FIX / "posting_synthetic_a.txt").read_text(encoding="utf-8")
+TITLE_A = "[한빛AI] ML 플랫폼 엔지니어"
+MATERIALS_A = (
+    "홍길동 | hong@example.com\n"
+    "○○대학교 컴퓨터공학과 졸업\n"
+    "사내 배치 서버 장애가 반복되어 Python 스크립트로 재시작을 자동화했습니다.\n"
+    "Docker로 학습 환경을 묶어 팀원 5명이 같은 환경을 쓰도록 했습니다.\n"
+    "장애 대응 기록을 위키에 정리했습니다.\n"
+)
+POSTINGS = sorted(FIX.glob("posting_*.txt")) + sorted((FIX / "golden_mini").glob("*.txt"))
+AI_TASKS = ["name_signals", "diagnose", "propose", "trends_queries", "trends_pick", "trends", "rewrite"]
+
+
+def _provider(data: dict | None = None, **kw) -> ReplayProvider:
+    return ReplayProvider(copy.deepcopy(data if data is not None else HAPPY), **kw)
+
+
+def _web() -> ReplayWebTools:
+    return ReplayWebTools.from_fixture(copy.deepcopy(HAPPY))
+
+
+def _run_ai(provider, web=None, *, trends=True, materials=MATERIALS_A, weeks=2):
+    return analyze_text(TEXT_A, title=TITLE_A, materials_text=materials,
+                        options=AnalyzeOptions(want_trends=trends, prep_weeks=weeks),
+                        provider=provider, web=web, today=TODAY)
+
+
+def _ctx(r, pages=None):
+    return VerifyContext(posting=r.posting, judgements=r.judgements, materials=r.materials,
+                         prep_weeks=r.options.prep_weeks, today=TODAY, fetched_pages=pages or {})
+
+
+# ------------------------------------------------------------------ 기본 모드
+
+
+@pytest.mark.parametrize("path", POSTINGS, ids=lambda p: p.name)
+@pytest.mark.parametrize("materials", [None, MATERIALS_A])
+def test_basic_mode_all_fixtures(path, materials):
+    r = analyze_text(path.read_text(encoding="utf-8"), materials_text=materials,
+                     options=AnalyzeOptions(want_trends=True), today=TODAY)
+    assert r.mode == "basic"
+    assert r.usage.llm_calls == 0 and r.usage.cost_usd == 0
+    assert AI_ONLY_NOTICE in r.notices
+    assert r.facts == [] and r.hypotheses == [] and r.rewrites == []
+    assert len(r.judgements) == len(r.posting.sentences)
+    ids = r.posting.ids()
+    for s in r.signals:
+        assert set(s.sent_ids) <= ids
+    if materials is None:
+        assert r.materials is None and r.diagnoses == [] and r.coverage is None
+    else:
+        assert r.materials is not None and r.materials.masked_count >= 1
+        assert "hong@example.com" not in r.model_dump_json()
+        assert [d.signal_id for d in r.diagnoses] == [s.signal_id for s in r.signals]
+        assert r.coverage is not None
+    if r.signals:
+        assert 1 <= len(r.proposals) <= 3
+    assert r.excluded == []
+
+
+def test_basic_mode_is_deterministic():
+    a = analyze_text(TEXT_A, materials_text=MATERIALS_A, today=TODAY)
+    b = analyze_text(TEXT_A, materials_text=MATERIALS_A, today=TODAY)
+    assert a.model_dump(exclude={"generated_at"}) == b.model_dump(exclude={"generated_at"})
+    assert a.generated_at.date() == TODAY
+
+
+def test_null_provider_is_basic_mode():
+    r = _run_ai(NullProvider(), trends=False)
+    assert r.mode == "basic" and r.usage.llm_calls == 0
+
+
+def test_want_proposals_false():
+    r = analyze_text(TEXT_A, options=AnalyzeOptions(want_proposals=False), today=TODAY)
+    assert r.proposals == []
+
+
+def test_blank_materials_treated_as_none():
+    r = analyze_text(TEXT_A, materials_text="  \n\n ", today=TODAY)
+    assert r.materials is None and r.coverage is None
+
+
+def test_analyze_accepts_posting():
+    posting = parse_posting(TEXT_A)
+    r = analyze(posting, None, AnalyzeOptions(), today=TODAY)
+    assert r.posting is posting or r.posting == posting
+
+
+# ------------------------------------------------------------------ 회사 이름
+
+
+@pytest.mark.parametrize(
+    "title,company,expected",
+    [
+        ("[업스테이지] AI 인프라 엔지니어", None, "업스테이지"),
+        ("【한빛AI】 ML 엔지니어", None, "한빛AI"),
+        ("ML 엔지니어", None, None),
+        (None, None, None),
+        ("[업스테이지] x", "  직접입력  ", "직접입력"),
+    ],
+)
+def test_infer_company(title, company, expected):
+    p = Posting(title=title, sentences=[])
+    assert infer_company(p, AnalyzeOptions(company=company)) == expected
+
+
+# ------------------------------------------------------------------ AI 모드 전 경로
+
+
+def test_ai_mode_end_to_end():
+    provider, web = _provider(), _web()
+    r = _run_ai(provider, web)
+    assert r.mode == "ai"
+    assert provider.tasks_called() == AI_TASKS  # 값이 큰 단계부터
+
+    # 신호: AI 이름, 점수는 코드가 계산, V4 걸린 묶음은 제외
+    assert [s.name for s in r.signals] == ["장애를 자동화·표준화로 잇기", "장애 대응 문서화"]
+    assert all(s.named_by == "ai" for s in r.signals)
+    assert r.signals[0].level == "strong"
+    # 진단·커버리지
+    assert [(d.signal_id, d.verdict, d.judged_by) for d in r.diagnoses] == [
+        ("S1", "partial", "ai"), ("S2", "proven", "ai")]
+    assert r.coverage.strong_total == 1 and r.coverage.strong_partial == 1
+    # 제안: 기간 초과 제안은 제외
+    assert [p.title for p in r.proposals] == ["배치 장애 자동 복구를 표준 런북으로 키우기", "장애 회고 문서 템플릿 만들기"]
+    # 동향: 최근 1 + 지난 소식 1, 12개월 초과 제외
+    assert [(f.fact_id, f.stale) for f in r.facts] == [("T1", False), ("T2", True)]
+    assert [h.based_on for h in r.hypotheses] == [["T1", "S1"]]
+    # 고쳐 쓰기: 지어낸 기술명 줄은 제외
+    assert [rw.line_id for rw in r.rewrites] == [3]
+
+    rules = sorted(v.rule for v in r.excluded)
+    assert rules == ["V1", "V3", "V4", "V6", "V7"]
+    assert not any("비용 상한" in n for n in r.notices)
+
+    # 사용량은 공급자 값을 복사
+    assert r.usage.llm_calls == len(AI_TASKS)
+    assert r.usage.cost_usd == pytest.approx(provider.usage.cost_usd)
+    assert r.usage.budget_usd == pytest.approx(0.10)
+    assert r.usage.pages_fetched == 3 and r.usage.web_searches == 1
+    assert r.usage is not provider.usage
+
+    # 최종 리포트는 마지막 관문을 다시 통과해도 깨끗하다
+    pages = {u: p["text"] for u, p in HAPPY["_web"]["pages"].items()}
+    assert verify(r, _ctx(r, pages)) == []
+
+
+def test_ai_trends_not_fetched_page_removed_by_final_gate():
+    """AI 단계 밖에서 리포트에 끼어든 사실도 verify가 거른다 (연 페이지 기준)."""
+    provider, web = _provider(), _web()
+    r = _run_ai(provider, web)
+    assert all(f.url in web.fetched for f in r.facts)
+
+
+def test_ai_without_web_skips_trends_with_notice():
+    provider = _provider()
+    r = _run_ai(provider, None)
+    assert "trends_queries" not in provider.tasks_called()
+    assert r.facts == []
+    assert any("웹 도구 없음" in n for n in r.notices)
+
+
+def test_ai_without_company_skips_trends():
+    provider = _provider()
+    r = analyze_text(TEXT_A, title="ML 플랫폼 엔지니어", options=AnalyzeOptions(want_trends=True),
+                     provider=provider, web=_web(), today=TODAY)
+    assert NO_COMPANY_NOTICE in r.notices
+    assert "trends" not in provider.tasks_called()
+
+
+def test_ai_company_from_options():
+    provider = _provider()
+    analyze_text(TEXT_A, title="ML 플랫폼 엔지니어", options=AnalyzeOptions(want_trends=True, company="한빛AI"),
+                 provider=provider, web=_web(), today=TODAY)
+    assert "한빛AI" in provider.calls[provider.tasks_called().index("trends_queries")]["user"]
+
+
+def test_ai_without_materials_skips_diagnose_and_rewrite():
+    provider = _provider()
+    r = _run_ai(provider, _web(), materials=None)
+    assert "diagnose" not in provider.tasks_called() and "rewrite" not in provider.tasks_called()
+    assert r.diagnoses == [] and r.rewrites == [] and r.coverage is None
+
+
+def test_ai_mode_materials_masked_before_llm():
+    provider = _provider()
+    _run_ai(provider, _web())
+    for c in provider.calls:
+        assert "hong@example.com" not in c["user"]
+
+
+# ------------------------------------------------------------------ AI 실패 → 폴백
+
+
+def test_ai_failure_falls_back_to_engine():
+    err = {t: {"__error__": "boom"} for t in AI_TASKS}
+    provider = _provider(err)
+    r = _run_ai(provider, _web())
+    basic = analyze_text(TEXT_A, title=TITLE_A, materials_text=MATERIALS_A, today=TODAY)
+    assert r.mode == "ai"
+    assert r.signals == basic.signals
+    assert r.diagnoses == basic.diagnoses
+    assert r.proposals == basic.proposals
+    assert r.facts == [] and r.rewrites == []
+    assert len([n for n in r.notices if "AI 응답을 쓰지 못해" in n]) >= 4
+    assert r.excluded == []
+
+
+def test_ai_missing_fixture_and_bad_shapes_never_raise():
+    data = {"name_signals": {"wrong": 1}, "diagnose": "not a dict"}
+    r = _run_ai(_provider(data), _web())
+    assert r.mode == "ai" and r.signals
+    assert r.notices
+
+
+class _ExplodingProvider:
+    def __init__(self):
+        from jdlens.models import Usage
+        self.usage = Usage()
+
+    def complete_json(self, **kw):
+        raise TypeError("boom")  # 공급자 오류 형식이 아닌 예기치 않은 예외
+
+
+def test_unexpected_provider_error_never_raises():
+    r = _run_ai(_ExplodingProvider(), _web())
+    assert r.mode == "ai" and r.signals
+    assert r.notices
+
+
+class _BadWeb:
+    def web_search(self, query):
+        raise RuntimeError("down")
+
+    def fetch_page(self, url):
+        raise RuntimeError("down")
+
+
+def test_web_failure_never_raises():
+    r = _run_ai(_provider(), _BadWeb())
+    assert r.facts == []
+    assert any("회사 동향" in n for n in r.notices)
+
+
+# ------------------------------------------------------------------ 예산 소진
+
+
+def test_budget_exhaustion_mid_pipeline():
+    # 호출마다 출력 2000토큰으로 기록 → 1회 ≈ $0.02+. 상한 $0.035면 두 번째 호출 전 추정에서 막힌다.
+    provider = _provider(budget_usd=0.035, fake_output_tokens=2000)
+    r = _run_ai(provider, _web())
+    assert provider.tasks_called() == ["name_signals"]
+    assert r.usage.budget_exhausted is True
+    assert r.usage.llm_calls == 1
+    assert r.usage.cost_usd <= r.usage.budget_usd
+    # 신호는 AI, 나머지는 엔진 결과
+    assert all(s.named_by == "ai" for s in r.signals)
+    assert r.diagnoses and all(d.judged_by == "engine" for d in r.diagnoses)
+    assert r.proposals
+    assert r.facts == [] and r.rewrites == []
+    budget_notices = [n for n in r.notices if "비용 상한" in n]
+    # 막힌 단계의 안내 1개 + 남은 단계를 묶은 안내 1개
+    assert len(budget_notices) == 2
+    assert "회사 동향" in budget_notices[-1] and "이력서 고쳐 쓰기" in budget_notices[-1]
+
+
+def test_zero_budget_runs_no_ai():
+    provider = _provider(budget_usd=0.0)
+    r = _run_ai(provider, _web())
+    assert provider.tasks_called() == []
+    basic = analyze_text(TEXT_A, title=TITLE_A, materials_text=MATERIALS_A, today=TODAY)
+    assert r.signals == basic.signals and r.proposals == basic.proposals
+    assert len([n for n in r.notices if "비용 상한" in n]) == 2
+
+
+# ------------------------------------------------------------------ 대화
+
+
+def test_chat_basic_from_report_and_posting():
+    r = analyze_text(TEXT_A, today=TODAY)
+    q = "어떤 일을 가장 중요하게 보나요?"
+    a1 = chat(q, r)
+    a2 = chat(q, r.posting)
+    assert a1 == a2
+    assert a1.answered_by == "engine"
+    assert set(a1.sent_ids) <= r.posting.ids()
+
+
+def test_chat_ai():
+    r = analyze_text(TEXT_A, today=TODAY)
+    provider = _provider()
+    a = chat("어떤 일을 가장 중요하게 보나요?", r, provider=provider)
+    assert a.answered_by == "ai" and a.sent_ids == ["duties-2"]
+
+
+def test_chat_ai_bad_ids_fall_back_to_engine():
+    r = analyze_text(TEXT_A, today=TODAY)
+    data = copy.deepcopy(HAPPY)
+    data["chat"] = {"answer": "지어낸 답", "sent_ids": ["duties-99"], "found": True}
+    a = chat("어떤 일을 가장 중요하게 보나요?", r, provider=_provider(data))
+    assert a.answered_by == "engine"
+    assert set(a.sent_ids) <= r.posting.ids()
+
+
+def test_chat_ai_error_falls_back():
+    r = analyze_text(TEXT_A, today=TODAY)
+    a = chat("어떤 일을 가장 중요하게 보나요?", r, provider=_provider({"chat": {"__error__": "x"}}))
+    assert a.answered_by == "engine"
+
+
+def test_chat_not_in_posting():
+    r = analyze_text(TEXT_A, today=TODAY)
+    a = chat("연봉은 얼마인가요?", r)
+    assert a.found is False and a.sent_ids == []

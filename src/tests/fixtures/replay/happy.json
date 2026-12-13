@@ -1,0 +1,111 @@
+{
+  "_comment": "AI 모드 정상 경로 고정 응답 (합성 공고 A 기준: 한빛AI ML 플랫폼팀). 실제 API 응답이 아니라 손으로 쓴 고정본이다.",
+  "name_signals": {
+    "signals": [
+      {"name": "장애 해결을 자동화·표준화로 잇기", "sent_ids": ["duties-2", "preferred-1"]},
+      {"name": "Terraform 인프라 코드", "sent_ids": ["preferred-2"]}
+    ]
+  },
+  "diagnose": {
+    "diagnoses": [
+      {"signal_id": "S1", "verdict": "partial", "line_ids": [3, 5],
+       "note": "장애 재시작을 자동화한 경험은 있지만, 표준화해 제품 개선으로 연결한 근거는 아직 없습니다."},
+      {"signal_id": "S2", "verdict": "missing", "line_ids": [],
+       "note": "인프라를 코드로 관리한 경험이 자료에 보이지 않습니다."}
+    ]
+  },
+  "propose": {
+    "proposals": [
+      {
+        "kind": "reinforce",
+        "title": "배치 장애 자동 복구를 표준 런북으로 키우기",
+        "one_liner": "이미 만든 재시작 스크립트를 장애 유형별 런북과 알림으로 확장합니다.",
+        "why": "S1 신호는 장애 해결을 자동화하고 표준화해 제품 개선까지 잇는 것을 가장 중요하게 봅니다.",
+        "signal_ids": ["S1"],
+        "fact_ids": ["T1"],
+        "deliverables": ["장애 유형별 런북 문서", "자동 복구 스크립트 저장소"],
+        "weekly_plan": ["1주차: 지난 장애 기록을 유형별로 정리하고 복구 스크립트를 일반화", "2주차: 런북과 알림 연동, 도입 전후 복구 시간 비교"],
+        "done_criteria": ["장애 유형 3개 이상에 런북과 스크립트가 있음", "도입 전후 복구 시간을 비교한 표가 README에 있음"],
+        "weeks": 2
+      },
+      {
+        "kind": "new",
+        "title": "Terraform으로 실험용 GPU 노드 풀 만들기",
+        "one_liner": "학습 실험용 노드 풀을 코드로 만들고 지우는 작은 모듈을 만듭니다.",
+        "why": "S2 신호는 우대사항의 Terraform 경험입니다.",
+        "signal_ids": ["S2"],
+        "fact_ids": [],
+        "deliverables": ["Terraform 모듈", "사용 문서"],
+        "weekly_plan": ["1주차: 모듈 작성과 plan/apply 문서화"],
+        "done_criteria": ["terraform plan이 오류 없이 돈다", "README만 보고 노드 풀을 만들고 지울 수 있다"],
+        "weeks": 1
+      }
+    ]
+  },
+  "rewrite": {
+    "rewrites": [
+      {"line_id": 3,
+       "after": "반복되던 배치 서버 장애를 Python 스크립트로 자동 재시작하도록 바꾸고, 복구 시간을 [채워 넣기: 줄어든 시간]만큼 줄였습니다.",
+       "signal_ids": ["S1"]}
+    ]
+  },
+  "chat": {
+    "answer": "반복되는 장애를 해결해 자동화하고 표준화한 뒤 제품 개선으로 연결하는 것을 가장 중요하게 본다고 적혀 있습니다.",
+    "sent_ids": ["duties-2"],
+    "found": true
+  },
+  "trends_queries": {"queries": ["한빛AI ML 플랫폼팀", "한빛AI 기술 블로그 장애 자동화"]},
+  "trends_pick": {"urls": [
+    "https://blog.hanbit-ai.example/gpu-scheduler",
+    "https://news.example/hanbit-ai-series-b",
+    "https://blog.hanbit-ai.example/2025-retro",
+    "https://blog.hanbit-ai.example/undated",
+    "https://not-in-results.example/x"
+  ]},
+  "trends": {
+    "facts": [
+      {"ref": "F1", "url": "https://blog.hanbit-ai.example/gpu-scheduler",
+       "summary": "ML 플랫폼팀이 GPU 스케줄러를 사내 표준으로 바꿨다고 밝혔습니다.",
+       "quote": "ML 플랫폼팀은 지난달 GPU 작업 스케줄러를   사내 표준으로 전환했습니다.",
+       "published_at": "2026-12-01"},
+      {"ref": "F2", "url": "https://news.example/hanbit-ai-series-b",
+       "summary": "한빛AI가 시리즈 B 투자를 받았습니다.",
+       "quote": "한빛AI는 시리즈 B 투자를 유치했다고 밝혔다.",
+       "published_at": "2026-11-30"},
+      {"ref": "F3", "url": "https://blog.hanbit-ai.example/2025-retro",
+       "summary": "2025년 회고 글입니다.",
+       "quote": "2025년 한 해 동안 장애 대응 자동화에 집중했습니다.",
+       "published_at": "2026-12-01"},
+      {"ref": "F4", "url": "https://blog.hanbit-ai.example/undated",
+       "summary": "날짜 없는 글입니다.",
+       "quote": "이 글에는 작성 날짜가 표시되어 있지 않습니다.",
+       "published_at": "2026-12-05"}
+    ],
+    "hypotheses": [
+      {"text": "스케줄러 표준화 직후라, 운영 자동화를 문서로 남기는 사람을 중요하게 볼 수 있습니다.", "based_on": ["F1", "S1"]},
+      {"text": "회고 글을 보면 장애 자동화가 오래된 관심사일 수 있습니다.", "based_on": ["F3"]}
+    ]
+  },
+  "_web": {
+    "search": [
+      {"title": "GPU 스케줄러를 표준으로 바꾼 이야기", "url": "https://blog.hanbit-ai.example/gpu-scheduler", "snippet": "2026-11"},
+      {"title": "한빛AI 시리즈 B", "url": "https://news.example/hanbit-ai-series-b", "snippet": "2026-04"},
+      {"title": "2025 회고", "url": "https://blog.hanbit-ai.example/2025-retro", "snippet": ""},
+      {"title": "날짜 없는 글", "url": "https://blog.hanbit-ai.example/undated", "snippet": ""}
+    ],
+    "pages": {
+      "https://blog.hanbit-ai.example/gpu-scheduler": {
+        "text": "기술 블로그\nML 플랫폼팀은 지난달 GPU 작업 스케줄러를\n사내 표준으로 전환했습니다. 연구자는 대기 시간이 줄었다고 말합니다.",
+        "published_at": "2026-11-20"},
+      "https://news.example/hanbit-ai-series-b": {
+        "text": "[뉴스] 한빛AI는 시리즈 B 투자를 유치했다고 밝혔다. 회사는 인프라 인력을 늘릴 계획이다.",
+        "published_at": "2026-04-01"},
+      "https://blog.hanbit-ai.example/2025-retro": {
+        "text": "2025년 한 해 동안 장애 대응 자동화에 집중했습니다.",
+        "published_at": "2025-10-01"},
+      "https://blog.hanbit-ai.example/undated": {
+        "text": "이 글에는 작성 날짜가 표시되어 있지 않습니다.",
+        "published_at": null}
+    }
+  }
+}

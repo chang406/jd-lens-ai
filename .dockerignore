@@ -1,0 +1,31 @@
+# 비밀·개인정보
+.env
+.env.*
+!.env.example
+resume*.txt
+my_materials*
+*.local.md
+
+# 저장소·도구
+.git
+.gitignore
+.github
+.venv
+venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.cache
+*.egg-info
+.DS_Store
+
+# 테스트·평가 데이터 (이미지에 넣지 않음)
+src/tests
+golden*/
+golden-postings
+
+# 문서
+docs
+*.pdf

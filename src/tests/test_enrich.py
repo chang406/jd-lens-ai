@@ -1,0 +1,404 @@
+"""AI 보강 단계 테스트 (ReplayProvider 고정 응답, 네트워크·키 없음)."""
+from __future__ import annotations
+
+import copy
+import json
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from jdlens.ai.enrich import (
+    ai_chat,
+    ai_diagnose,
+    ai_name_signals,
+    ai_propose,
+    ai_rewrite,
+    ai_trends,
+    invented_tokens,
+)
+from jdlens.ai.provider import ReplayProvider, ReplayWebTools
+from jdlens.models import (
+    ChatAnswer,
+    Diagnosis,
+    Fact,
+    MaterialLine,
+    Materials,
+    Posting,
+    Proposal,
+    Sentence,
+    SentenceJudgement,
+    Signal,
+)
+
+REPLAY = Path(__file__).parent / "fixtures" / "replay"
+HAPPY = json.loads((REPLAY / "happy.json").read_text(encoding="utf-8"))
+BAD = json.loads((REPLAY / "violations.json").read_text(encoding="utf-8"))
+TODAY = date(2026, 12, 13)
+
+# ------------------------------------------------------------------ 입력 (models로 직접 구성)
+
+SENTS = [
+    ("intro-1", "intro", "한빛AI ML 플랫폼팀은 연구자가 모델을 더 빨리 실험하도록 돕는 팀입니다.", "info"),
+    ("duties-1", "duties", "GPU 클러스터 운영과 학습 파이프라인 관리", "common"),
+    ("duties-2", "duties", "반복되는 장애를 해결하고, 자동화 스크립트로 만들어 표준화한 뒤 제품 개선으로 연결하는 것을 가장 중요하게 생각합니다.", "unique"),
+    ("required-1", "required", "Python 개발 경험", "common"),
+    ("required-2", "required", "Docker, Kubernetes 사용 경험", "common"),
+    ("required-3", "required", "Linux 환경에 대한 이해", "common"),
+    ("preferred-1", "preferred", "장애 대응 과정을 문서로 남겨 표준화해 본 경험", "unique"),
+    ("preferred-2", "preferred", "Terraform 사용 경험", "unique"),
+    ("etc-1", "etc", "서류 전형 > 1차 면접 > 2차 면접", "info"),
+]
+
+POINTS = {"duties-2": 7, "preferred-1": 2, "preferred-2": 3, "intro-1": 0, "required-1": 0, "required-2": 0}
+
+
+def fake_score(sent_ids: list[str]) -> tuple[int, dict[str, int]]:
+    score = sum(POINTS.get(s, 0) for s in sent_ids)
+    return score, {"fake": score}
+
+
+@pytest.fixture
+def posting() -> Posting:
+    return Posting(title="ML 플랫폼 엔지니어", sentences=[Sentence(sent_id=i, section=sec, text=t) for i, sec, t, _ in SENTS])
+
+
+@pytest.fixture
+def judgements() -> list[SentenceJudgement]:
+    return [SentenceJudgement(sent_id=i, cls=c, reason="테스트") for i, _, _, c in SENTS]
+
+
+@pytest.fixture
+def engine_signals() -> list[Signal]:
+    return [
+        Signal(signal_id="S1", name="장애·자동화·표준화", sent_ids=["duties-2", "preferred-1"], score=9, level="strong"),
+        Signal(signal_id="S2", name="Terraform", sent_ids=["preferred-2"], score=3, level="medium"),
+    ]
+
+
+@pytest.fixture
+def materials() -> Materials:
+    texts = [
+        "홍길동 | [연락처 가림]",
+        "○○대학교 컴퓨터공학과 졸업",
+        "사내 배치 서버 장애가 반복되어 Python 스크립트로 재시작을 자동화했습니다.",
+        "Docker로 학습 환경을 묶어 팀원 5명이 같은 환경을 쓰도록 했습니다.",
+        "장애 대응 기록을 위키에 정리했습니다.",
+    ]
+    return Materials(lines=[MaterialLine(line_id=n, text=t) for n, t in enumerate(texts, 1)], masked_count=1)
+
+
+@pytest.fixture
+def engine_diagnoses() -> list[Diagnosis]:
+    return [
+        Diagnosis(signal_id="S1", verdict="partial", line_ids=[3], note="엔진 진단"),
+        Diagnosis(signal_id="S2", verdict="missing"),
+    ]
+
+
+def _proposal(pid: str, kind: str, title: str, sig: str = "S1") -> Proposal:
+    return Proposal(proposal_id=pid, kind=kind, title=title, one_liner="엔진 제안", why="엔진",
+                    signal_ids=[sig], deliverables=["결과물"], weekly_plan=["1주차"],
+                    done_criteria=["기준 1", "기준 2"], weeks=1)
+
+
+@pytest.fixture
+def engine_proposals() -> list[Proposal]:
+    return [_proposal("P1", "reinforce", "엔진 보강안"), _proposal("P2", "new", "엔진 새 제안", "S2")]
+
+
+@pytest.fixture
+def facts() -> list[Fact]:
+    return [Fact(fact_id="T1", summary="스케줄러 표준화", url="https://blog.hanbit-ai.example/gpu-scheduler",
+                 published_at=date(2026, 11, 20), quote="ML 플랫폼팀은 지난달 GPU 작업 스케줄러를")]
+
+
+def replay(**overrides) -> ReplayProvider:
+    data = copy.deepcopy(HAPPY)
+    data.update(overrides)
+    return ReplayProvider(data)
+
+
+# ------------------------------------------------------------------ 계약: LLM 입력/스키마
+
+def test_schemas_have_no_posting_or_material_quote_fields(posting, judgements, engine_signals):
+    p = replay()
+    ai_name_signals(p, posting, judgements, engine_signals, score_fn=fake_score)
+    schema_text = json.dumps(p.calls[0]["schema"])
+    assert "quote" not in schema_text and "text" not in json.loads(schema_text)["properties"]
+    # 사용자 메시지에 문장 ID가 함께 간다
+    assert "[duties-2]" in p.calls[0]["user"]
+    assert "unique" in p.calls[0]["user"]
+
+
+# ------------------------------------------------------------------ F3 신호
+
+def test_name_signals_happy(posting, judgements, engine_signals):
+    r = ai_name_signals(replay(), posting, judgements, engine_signals, score_fn=fake_score)
+    assert r.used_ai and not r.violations and not r.notices
+    assert [s.signal_id for s in r.value] == ["S1", "S2"]
+    s1 = r.value[0]
+    assert s1.name == "장애 해결을 자동화·표준화로 잇기"
+    assert s1.sent_ids == ["duties-2", "preferred-1"]
+    assert s1.score == 9 and s1.level == "strong" and s1.named_by == "ai"
+    assert r.value[1].level == "medium"
+
+
+def test_name_signals_violations(posting, judgements, engine_signals):
+    r = ai_name_signals(ReplayProvider(BAD), posting, judgements, engine_signals, score_fn=fake_score)
+    rules = sorted(v.rule for v in r.violations)
+    assert rules == ["V1", "V4"]
+    assert "duties-99" in next(v.reason for v in r.violations if v.rule == "V1")
+    # 남은 것은 유효한 1개 (점수 낮은 묶음은 규칙상 탈락)
+    assert [s.name for s in r.value] == ["장애 자동화"]
+    assert r.value[0].signal_id == "S1"
+
+
+def test_name_signals_invalid_shape_falls_back(posting, judgements, engine_signals):
+    r = ai_name_signals(replay(name_signals={"groups": []}), posting, judgements, engine_signals, score_fn=fake_score)
+    assert r.value == engine_signals and not r.used_ai
+    assert "응답 형식 오류" in r.notices[0]
+
+
+def test_name_signals_all_invalid_falls_back(posting, judgements, engine_signals):
+    resp = {"signals": [{"name": "공통", "sent_ids": ["required-1"]}]}
+    r = ai_name_signals(replay(name_signals=resp), posting, judgements, engine_signals, score_fn=fake_score)
+    assert r.value == engine_signals and r.violations[0].rule == "V4" and r.notices
+
+
+def test_name_signals_duplicate_ids_not_reused(posting, judgements, engine_signals):
+    resp = {"signals": [{"name": "A", "sent_ids": ["duties-2", "preferred-2"]},
+                        {"name": "B", "sent_ids": ["preferred-2", "preferred-2"]}]}
+    r = ai_name_signals(replay(name_signals=resp), posting, judgements, engine_signals, score_fn=fake_score)
+    assert [s.name for s in r.value] == ["A"]
+
+
+# ------------------------------------------------------------------ F4 진단 (V5)
+
+def test_diagnose_happy(posting, engine_signals, materials, engine_diagnoses):
+    p = replay()
+    r = ai_diagnose(p, engine_signals, posting, materials, engine_diagnoses)
+    assert r.used_ai and not r.violations
+    assert r.value[0].verdict == "partial" and r.value[0].line_ids == [3, 5] and r.value[0].judged_by == "ai"
+    assert r.value[1].verdict == "missing" and r.value[1].line_ids == []
+    assert "3: 사내 배치 서버" in p.calls[0]["user"]
+
+
+def test_diagnose_v5_falls_back_per_signal(posting, engine_signals, materials, engine_diagnoses):
+    r = ai_diagnose(ReplayProvider(BAD), engine_signals, posting, materials, engine_diagnoses)
+    assert [v.rule for v in r.violations] == ["V5", "V5"]
+    assert r.value == engine_diagnoses
+
+
+def test_diagnose_missing_signal_uses_engine(posting, engine_signals, materials, engine_diagnoses):
+    resp = {"diagnoses": [{"signal_id": "S1", "verdict": "proven", "line_ids": [3], "note": "좋음"}]}
+    r = ai_diagnose(replay(diagnose=resp), engine_signals, posting, materials, engine_diagnoses)
+    assert r.value[0].judged_by == "ai" and r.value[1] == engine_diagnoses[1]
+
+
+def test_diagnose_without_materials_skips_call(posting, engine_signals, engine_diagnoses):
+    p = replay()
+    r = ai_diagnose(p, engine_signals, posting, None, engine_diagnoses)
+    assert r.value == engine_diagnoses and p.calls == []
+
+
+# ------------------------------------------------------------------ F5 제안 (V7)
+
+def test_propose_happy(engine_signals, engine_diagnoses, engine_proposals, facts):
+    r = ai_propose(replay(), engine_signals, engine_diagnoses, 2, facts, engine_proposals)
+    assert r.used_ai and not r.violations
+    assert [p.proposal_id for p in r.value] == ["P1", "P2"]
+    assert r.value[0].kind == "reinforce" and r.value[0].fact_ids == ["T1"]
+    assert all(len(p.weekly_plan) == p.weeks for p in r.value)
+
+
+def test_propose_v7_drops_and_fills_with_engine(engine_signals, engine_diagnoses, engine_proposals):
+    r = ai_propose(ReplayProvider(BAD), engine_signals, engine_diagnoses, 2, [], engine_proposals)
+    reasons = [v.reason for v in r.violations]
+    assert all(v.rule == "V7" for v in r.violations)
+    assert any("S9" in x for x in reasons)
+    assert any("완료 기준" in x for x in reasons)
+    assert any("준비 기간" in x for x in reasons)
+    assert any("주차 계획" in x for x in reasons)
+    assert any("T7" in x for x in reasons)
+    assert any("reinforce" in x for x in reasons)
+    titles = [p.title for p in r.value]
+    assert titles == ["통과하는 새 제안", "엔진 보강안"]  # 보강안은 엔진에서
+    assert [p.proposal_id for p in r.value] == ["P1", "P2"]
+
+
+def test_propose_without_materials_needs_no_reinforce(engine_signals, engine_proposals):
+    resp = copy.deepcopy(HAPPY["propose"])
+    resp["proposals"][0]["kind"] = "new"
+    resp["proposals"][0]["fact_ids"] = []
+    r = ai_propose(replay(propose=resp), engine_signals, [], 2, [], engine_proposals)
+    assert not r.violations and all(p.kind == "new" for p in r.value)
+
+
+def test_propose_all_invalid_returns_engine(engine_signals, engine_diagnoses, engine_proposals):
+    resp = {"proposals": [{"kind": "new", "title": "형식 오류"}]}
+    r = ai_propose(replay(propose=resp), engine_signals, engine_diagnoses, 2, [], engine_proposals)
+    assert r.value == engine_proposals and not r.used_ai and r.violations[0].rule == "V7" and r.notices
+
+
+# ------------------------------------------------------------------ F8 고쳐 쓰기 (V6)
+
+def test_rewrite_happy(engine_signals, materials):
+    r = ai_rewrite(replay(), engine_signals, materials)
+    assert r.used_ai and not r.violations
+    assert r.value[0].line_id == 3 and "[채워 넣기:" in r.value[0].after
+
+
+def test_rewrite_v6(engine_signals, materials):
+    r = ai_rewrite(ReplayProvider(BAD), engine_signals, materials)
+    reasons = {v.item_id: v.reason for v in r.violations}
+    assert all(v.rule == "V6" for v in r.violations)
+    assert "Kubernetes" in reasons["고쳐쓰기:3"] and "CronJob" in reasons["고쳐쓰기:3"]
+    assert "12" in reasons["고쳐쓰기:4"]
+    assert "고쳐쓰기:99" in reasons
+    assert len(r.value) == 1 and r.value[0].line_id == 4 and r.value[0].signal_ids == ["S1"]
+
+
+@pytest.mark.parametrize(
+    "after,original,bad",
+    [
+        ("CI/CD 파이프라인 구축", "CI/CD를 만들었다", []),
+        ("C++ 로 3배 빠르게", "C++ 최적화로 3배", []),
+        ("k8s에서 운영", "Kubernetes 운영", ["k8s"]),
+        ("PyTorch 학습 [채워 넣기: 사용한 GPU 수 8장]", "pytorch 학습", []),
+        ("응답 30% 단축", "응답 300ms 단축", ["30"]),
+        ("배포 자동화 a 단계", "배포", []),
+    ],
+)
+def test_invented_tokens(after, original, bad):
+    assert invented_tokens(after, original) == bad
+
+
+# ------------------------------------------------------------------ F6 대화 (V1)
+
+ENGINE_ANSWER = ChatAnswer(question="q", answer="엔진 답", sent_ids=["duties-2"], found=True)
+
+
+def test_chat_happy(posting):
+    p = replay()
+    r = ai_chat(p, "가장 중요하게 보는 것은?", posting, ["duties-2", "preferred-1"], ENGINE_ANSWER)
+    assert r.used_ai and r.value.answered_by == "ai" and r.value.sent_ids == ["duties-2"]
+    assert "[preferred-1]" in p.calls[0]["user"]
+
+
+def test_chat_unknown_id_falls_back(posting):
+    r = ai_chat(ReplayProvider(BAD), "q", posting, ["duties-2"], ENGINE_ANSWER)
+    assert r.value == ENGINE_ANSWER and r.violations[0].rule == "V1" and "benefits-1" in r.violations[0].reason
+
+
+def test_chat_not_found(posting):
+    resp = {"answer": "공고에 없는 내용입니다.", "sent_ids": [], "found": False}
+    r = ai_chat(replay(chat=resp), "연봉은?", posting, ["etc-1"], ENGINE_ANSWER)
+    assert r.value.found is False and r.value.sent_ids == [] and r.value.answered_by == "ai"
+
+
+def test_chat_found_without_ids_falls_back(posting):
+    resp = {"answer": "근거 없이 답함", "sent_ids": [], "found": True}
+    r = ai_chat(replay(chat=resp), "q", posting, ["duties-2"], ENGINE_ANSWER)
+    assert r.value == ENGINE_ANSWER and r.violations[0].rule == "V1"
+
+
+def test_chat_no_retrieved_skips_call(posting):
+    p = replay()
+    r = ai_chat(p, "q", posting, ["nope-1"], ENGINE_ANSWER)
+    assert r.value == ENGINE_ANSWER and p.calls == []
+
+
+# ------------------------------------------------------------------ F7 동향 (V2·V3)
+
+def test_trends_full_path(engine_signals):
+    p = replay()
+    web = ReplayWebTools.from_fixture(HAPPY)
+    r = ai_trends(p, web, "한빛AI", engine_signals, TODAY)
+    assert p.tasks_called() == ["trends_queries", "trends_pick", "trends"]
+    assert len(web.searches) == 2
+    assert "https://not-in-results.example/x" not in web.fetched  # 검색 결과에 없던 URL은 열지 않음
+
+    facts = r.value.facts
+    assert [f.fact_id for f in facts] == ["T1", "T2"]
+    t1, t2 = facts
+    assert t1.url.endswith("gpu-scheduler") and t1.published_at == date(2026, 11, 20)  # 페이지 날짜 (LLM 날짜 아님)
+    assert t1.stale is False
+    assert t2.published_at == date(2026, 4, 1) and t2.stale is True
+    assert t1.quote == "ML 플랫폼팀은 지난달 GPU 작업 스케줄러를 사내 표준으로 전환했습니다."
+
+    v = {x.item_id: x for x in r.violations}
+    assert v["동향:F3"].rule == "V3" and "12개월" in v["동향:F3"].reason
+    assert v["동향:F4"].rule == "V3" and "날짜 없음" in v["동향:F4"].reason
+
+    hyps = r.value.hypotheses
+    assert len(hyps) == 1 and hyps[0].based_on == ["T1", "S1"] and hyps[0].hypothesis_id == "H1"
+    assert v["가설2"].rule == "V1"  # 제거된 사실(F3)에 기댄 가설
+
+
+def test_trends_v2_quote_and_url(engine_signals):
+    resp = {"facts": [
+        {"url": "https://blog.hanbit-ai.example/gpu-scheduler", "summary": "s", "quote": "스케줄러를 클라우드로 이전했습니다."},
+        {"url": "https://unfetched.example/a", "summary": "s", "quote": "어디에도 없는 페이지 인용입니다."},
+        {"url": "https://news.example/hanbit-ai-series-b", "summary": "s", "quote": "투자 유치"},
+    ], "hypotheses": [{"text": "근거 없는 추론", "based_on": ["S9"]}]}
+    r = ai_trends(replay(trends=resp), ReplayWebTools.from_fixture(HAPPY), "한빛AI", engine_signals, TODAY)
+    assert r.value.facts == [] and r.value.hypotheses == []
+    reasons = [(x.rule, x.reason) for x in r.violations]
+    assert ("V2", "인용이 페이지 본문에 없음") in reasons
+    assert ("V2", "이번 실행에서 연 페이지가 아님") in reasons
+    assert ("V2", "인용이 10자 미만") in reasons
+    assert any(rule == "V1" for rule, _ in reasons)
+
+
+def test_trends_caps_at_three_newest(engine_signals):
+    pages = {f"https://ex.example/{i}": {"text": f"소식 번호 {i} 의 본문 문장입니다.", "published_at": f"2026-1{i % 3}-0{i}"}
+             for i in range(1, 6)}
+    search = [{"title": str(i), "url": u, "snippet": ""} for i, u in enumerate(pages)]
+    facts = [{"url": u, "summary": "요약", "quote": p["text"]} for u, p in pages.items()]
+    p = replay(trends_pick={"urls": list(pages)}, trends={"facts": facts, "hypotheses": []})
+    r = ai_trends(p, ReplayWebTools(search, pages), "회사", engine_signals, TODAY)
+    dates = [f.published_at for f in r.value.facts]
+    assert len(dates) == 3 and dates == sorted(dates, reverse=True)
+
+
+def test_trends_without_web_tools(engine_signals):
+    p = replay()
+    r = ai_trends(p, None, "한빛AI", engine_signals, TODAY)
+    assert r.value.facts == [] and p.calls == [] and r.notices
+
+
+# ------------------------------------------------------------------ 폴백: 공급자 오류·예산
+
+def test_provider_error_falls_back(posting, judgements, engine_signals):
+    r = ai_name_signals(replay(name_signals={"__error__": "overloaded"}), posting, judgements, engine_signals,
+                        score_fn=fake_score)
+    assert r.value == engine_signals and "ProviderError" in r.notices[0]
+
+
+def test_missing_fixture_key_falls_back(posting, engine_proposals, engine_signals):
+    p = ReplayProvider({})
+    r = ai_propose(p, engine_signals, [], 2, [], engine_proposals)
+    assert r.value == engine_proposals and "KeyError" in r.notices[0]
+
+
+def test_budget_exceeded_mid_run(posting, judgements, engine_signals, materials, engine_diagnoses, engine_proposals):
+    # 호출 1번 실제 비용 $0.012 (입력·출력 1000토큰, sonnet 단가). 사전 추정은 출력=max_tokens로 잡아
+    # 더 크다(약 $0.02~0.03). 예산 $0.045면 두 번 돌고 세 번째(propose, max_tokens 3000)에서 막힌다.
+    p = ReplayProvider(copy.deepcopy(HAPPY), budget_usd=0.045, fake_input_tokens=1000, fake_output_tokens=1000)
+    r1 = ai_name_signals(p, posting, judgements, engine_signals, score_fn=fake_score)
+    r2 = ai_diagnose(p, r1.value, posting, materials, engine_diagnoses)
+    assert r1.used_ai and r2.used_ai
+    cost_after_two = p.usage.cost_usd
+    assert p.usage.llm_calls == 2 and cost_after_two > 0
+
+    r3 = ai_propose(p, r1.value, r2.value, 2, [], engine_proposals)
+    assert r3.value == engine_proposals and not r3.used_ai
+    assert r3.notices[0].startswith("비용 상한에 닿아")
+    assert p.usage.budget_exhausted is True
+    assert p.usage.llm_calls == 2 and p.usage.cost_usd == cost_after_two  # 막힌 호출은 비용 없음
+
+    r4 = ai_trends(p, ReplayWebTools.from_fixture(HAPPY), "한빛AI", r1.value, TODAY)
+    assert r4.value.facts == [] and r4.notices[0].startswith("비용 상한에 닿아")
+    # 짧은 호출(검색어·URL 고르기)은 남은 예산으로 가능하지만, 큰 호출(사실 추출)은 막힌다
+    assert p.tasks_called() == ["name_signals", "diagnose", "trends_queries", "trends_pick"]

@@ -1,0 +1,462 @@
+"""F10·F11 웹 서비스 테스트 (키 없음·외부 네트워크 없음).
+
+URL 수집은 가짜 fetcher를 주입하고, AI 모드는 ReplayProvider로만 돈다.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from jdlens.ai.provider import ReplayProvider, ReplayWebTools
+from jdlens.config import Settings
+from jdlens.intake.fetch import FetchResult
+from jdlens.web import app as web_app
+from jdlens.web.app import create_app
+from jdlens.web.ratelimit import SlidingWindowLimiter, client_key
+
+FIX = Path(__file__).parent / "fixtures"
+TEXT_A = (FIX / "posting_synthetic_a.txt").read_text(encoding="utf-8")
+HAPPY = json.loads((FIX / "replay" / "pipeline_happy.json").read_text(encoding="utf-8"))
+STATIC = Path(web_app.__file__).parent / "static"
+MATERIALS = (
+    "홍길동 | hong@example.com | 010-1234-5678\n"
+    "사내 배치 서버 장애가 반복되어 Python 스크립트로 재시작을 자동화했습니다.\n"
+    "Docker로 학습 환경을 묶어 팀원 5명이 같은 환경을 쓰도록 했습니다.\n"
+    "장애 대응 기록을 위키에 정리했습니다.\n"
+)
+
+
+def _fetch_ok(url: str) -> FetchResult:
+    return FetchResult(url=url, final_url=url, fetched_at=datetime.now(timezone.utc),
+                       title="[한빛AI] ML 플랫폼 엔지니어", text=TEXT_A)
+
+
+def _fetch_fail(url: str) -> FetchResult:
+    return FetchResult(url=url, fetched_at=datetime.now(timezone.utc), error="허용되지 않는 스킴: file")
+
+
+def _client(settings: Settings | None = None, **kw) -> TestClient:
+    settings = settings or Settings(rate_limit_per_min=1000)
+    kw.setdefault("fetcher", _fetch_ok)
+    return TestClient(create_app(settings, **kw), raise_server_exceptions=False)
+
+
+@pytest.fixture
+def client() -> TestClient:
+    return _client()
+
+
+def _analyze(client: TestClient, **body):
+    payload = {"prep_weeks": 2, "want_proposals": True, "want_trends": False}
+    payload.update(body)
+    return client.post("/api/analyze", json=payload)
+
+
+# ------------------------------------------------------------------ 기본
+
+
+def test_healthz_basic(client):
+    r = client.get("/healthz")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ok", "mode": "basic", "version": "2.0.0"}
+
+
+def test_healthz_ai_when_key_set():
+    c = _client(Settings(anthropic_api_key="sk-test", rate_limit_per_min=1000))
+    assert c.get("/healthz").json()["mode"] == "ai"
+
+
+def test_index_and_static(client):
+    r = client.get("/")
+    assert r.status_code == 200 and "text/html" in r.headers["content-type"]
+    assert "/static/app.js" in r.text and "회사 공식 입장이 아니며" in r.text
+    assert client.get("/static/app.js").status_code == 200
+    assert client.get("/static/style.css").status_code == 200
+
+
+def test_security_headers(client):
+    for path in ("/", "/healthz", "/static/app.js"):
+        h = client.get(path).headers
+        assert h["x-content-type-options"] == "nosniff"
+        assert h["referrer-policy"] == "no-referrer"
+        assert h["x-frame-options"] == "DENY"
+        csp = h["content-security-policy"]
+        assert "default-src 'self'" in csp and "script-src 'self'" in csp
+        assert "unsafe-inline" not in csp
+        assert "access-control-allow-origin" not in h
+    r = client.post("/api/analyze", json={})
+    assert r.headers["cache-control"] == "no-store"
+    assert r.headers["x-frame-options"] == "DENY"
+
+
+def test_no_cors(client):
+    r = client.options("/api/analyze", headers={"Origin": "https://evil.example",
+                                                "Access-Control-Request-Method": "POST"})
+    assert "access-control-allow-origin" not in r.headers
+
+
+def test_index_has_no_inline_script():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    for m in re.finditer(r"<script\b[^>]*>(.*?)</script>", html, re.S):
+        assert "src=" in m.group(0) and m.group(1).strip() == ""
+    assert not re.search(r"\son[a-z]+=", html)  # 인라인 이벤트 핸들러 금지
+    assert "style=" not in html  # CSP style-src 'self'
+
+
+def test_js_never_uses_innerhtml():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    for bad in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):
+        assert bad not in js
+
+
+def test_ui_never_shows_scores():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert ".score" not in js
+    assert "합격" not in js
+
+
+# ------------------------------------------------------------------ 분석 (실제 파이프라인)
+
+
+def test_analyze_text_basic_without_materials(client):
+    r = _analyze(client, text=TEXT_A)
+    assert r.status_code == 200, r.text
+    rep = r.json()
+    assert rep["mode"] == "basic"
+    assert rep["materials"] is None and rep["diagnoses"] == []
+    assert rep["posting"]["sentences"]
+    assert len(rep["judgements"]) == len(rep["posting"]["sentences"])
+    assert rep["signals"], "합성 공고 A에는 신호가 있어야 함"
+    ids = {s["sent_id"] for s in rep["posting"]["sentences"]}
+    assert all(sid in ids for s in rep["signals"] for sid in s["sent_ids"])
+    assert 1 <= len(rep["proposals"]) <= 3
+    assert all(len(p["weekly_plan"]) == p["weeks"] <= 2 for p in rep["proposals"])
+
+
+def test_analyze_text_basic_with_materials(client):
+    r = _analyze(client, text=TEXT_A, materials=MATERIALS, prep_weeks=1)
+    assert r.status_code == 200, r.text
+    rep = r.json()
+    assert rep["mode"] == "basic"
+    lines = rep["materials"]["lines"]
+    blob = json.dumps(rep, ensure_ascii=False)
+    assert "hong@example.com" not in blob and "010-1234-5678" not in blob
+    assert rep["diagnoses"] and rep["coverage"] is not None
+    line_ids = {ln["line_id"] for ln in lines}
+    for d in rep["diagnoses"]:
+        if d["verdict"] in ("proven", "partial"):
+            assert d["line_ids"] and set(d["line_ids"]) <= line_ids
+    assert all(p["weeks"] == 1 for p in rep["proposals"])
+
+
+def test_analyze_without_proposals(client):
+    rep = _analyze(client, text=TEXT_A, want_proposals=False).json()
+    assert rep["proposals"] == []
+
+
+def test_trends_in_basic_mode_gives_notice(client):
+    rep = _analyze(client, text=TEXT_A, want_trends=True).json()
+    assert rep["mode"] == "basic" and rep["facts"] == []
+    assert rep["notices"]
+
+
+def test_analyze_requires_exactly_one_input(client):
+    assert _analyze(client).status_code == 400
+    r = _analyze(client, text=TEXT_A, url="https://example.com/job")
+    assert r.status_code == 400 and "하나만" in r.json()["error"]
+    assert _analyze(client, text="   ").status_code == 400
+
+
+def test_analyze_validation_error_does_not_echo_input(client):
+    r = _analyze(client, text="비밀 자료 SECRET123", prep_weeks=9)
+    assert r.status_code == 422
+    assert "SECRET123" not in r.text
+    assert r.json()["error"]
+
+
+# ------------------------------------------------------------------ URL
+
+
+def test_analyze_url_success():
+    seen: list[str] = []
+
+    def fetcher(url: str) -> FetchResult:
+        seen.append(url)
+        return _fetch_ok(url)
+
+    c = _client(fetcher=fetcher)
+    r = _analyze(c, url="https://jobs.example.com/123")
+    assert r.status_code == 200, r.text
+    rep = r.json()
+    assert seen == ["https://jobs.example.com/123"]
+    assert rep["posting"]["source_url"] == "https://jobs.example.com/123"
+    assert rep["posting"]["title"] == "[한빛AI] ML 플랫폼 엔지니어"
+    assert rep["posting"]["fetched_at"]
+
+
+def test_analyze_url_fetch_error_needs_text():
+    c = _client(fetcher=_fetch_fail)
+    r = _analyze(c, url="file:///etc/passwd")
+    assert r.status_code == 422
+    body = r.json()
+    assert body["need_text"] is True and "붙여넣" in body["error"]
+
+
+def test_analyze_url_empty_body_needs_text():
+    def empty(url: str) -> FetchResult:
+        return FetchResult(url=url, fetched_at=datetime.now(timezone.utc), text="  ")
+
+    r = _analyze(_client(fetcher=empty), url="https://jobs.example.com/1")
+    assert r.status_code == 422 and r.json()["need_text"] is True
+
+
+def test_analyze_url_fetch_disabled():
+    called: list[str] = []
+    c = _client(Settings(allow_fetch=False, rate_limit_per_min=1000), fetcher=lambda u: called.append(u))
+    r = _analyze(c, url="https://jobs.example.com/1")
+    assert r.status_code == 400 and r.json()["need_text"] is True
+    assert "붙여넣" in r.json()["error"]
+    assert called == []
+
+
+# ------------------------------------------------------------------ 크기 제한
+
+
+def test_text_too_long_413():
+    c = _client(Settings(max_input_chars=500, rate_limit_per_min=1000))
+    r = _analyze(c, text="가" * 501)
+    assert r.status_code == 413 and "500" in r.json()["error"]
+
+
+def test_materials_too_long_413():
+    c = _client(Settings(max_input_chars=2000, rate_limit_per_min=1000))
+    r = _analyze(c, text=TEXT_A[:1500], materials="나" * 2001)
+    assert r.status_code == 413
+
+
+def test_body_over_cap_413(client):
+    r = client.post("/api/analyze", content=b"x" * (web_app.MAX_JSON_BYTES + 1),
+                    headers={"content-type": "application/json"})
+    assert r.status_code == 413
+
+
+def test_question_too_long(client):
+    posting = _analyze(client, text=TEXT_A).json()["posting"]
+    r = client.post("/api/chat", json={"posting": posting, "question": "가" * 501})
+    assert r.status_code == 413
+
+
+# ------------------------------------------------------------------ 속도 제한
+
+
+def test_rate_limit_429():
+    c = _client(Settings(rate_limit_per_min=3))
+    codes = [c.post("/api/analyze", json={}).status_code for _ in range(4)]
+    assert codes[:3] == [400, 400, 400]
+    assert codes[3] == 429
+    r = c.post("/api/analyze", json={})
+    assert r.status_code == 429 and "요청이 너무 많습니다" in r.json()["error"]
+    assert int(r.headers["retry-after"]) >= 1
+    # /healthz·화면은 제한 대상이 아님
+    assert c.get("/healthz").status_code == 200
+    assert c.get("/").status_code == 200
+
+
+def test_rate_limit_xff_ignored_without_trust(monkeypatch):
+    monkeypatch.delenv("JDLENS_TRUST_PROXY", raising=False)
+    c = _client(Settings(rate_limit_per_min=1))
+    assert c.post("/api/analyze", json={}, headers={"X-Forwarded-For": "1.1.1.1"}).status_code == 400
+    assert c.post("/api/analyze", json={}, headers={"X-Forwarded-For": "2.2.2.2"}).status_code == 429
+
+
+def test_rate_limit_xff_when_trusted(monkeypatch):
+    monkeypatch.setenv("JDLENS_TRUST_PROXY", "true")
+    c = _client(Settings(rate_limit_per_min=1))
+    assert c.post("/api/analyze", json={}, headers={"X-Forwarded-For": "1.1.1.1"}).status_code == 400
+    assert c.post("/api/analyze", json={}, headers={"X-Forwarded-For": "2.2.2.2"}).status_code == 400
+    assert c.post("/api/analyze", json={}, headers={"X-Forwarded-For": "9.9.9.9, 2.2.2.2"}).status_code == 429
+
+
+def test_sliding_window_unit():
+    now = [0.0]
+    lim = SlidingWindowLimiter(2, 60.0, clock=lambda: now[0], max_keys=2)
+    assert lim.hit("a")[0] and lim.hit("a")[0]
+    ok, retry = lim.hit("a")
+    assert not ok and retry == pytest.approx(60.0)
+    now[0] = 60.5
+    assert lim.hit("a")[0]
+    lim.hit("b"), lim.hit("c")  # 키 상한 2 → 가장 오래된 키를 버린다
+    assert len(lim._hits) == 2
+    assert client_key("10.0.0.1", "1.1.1.1", False) == "10.0.0.1"
+    assert client_key("10.0.0.1", "1.1.1.1, 3.3.3.3", True) == "3.3.3.3"
+    assert client_key(None, None, True) == "unknown"
+
+
+# ------------------------------------------------------------------ 대화
+
+
+def test_chat_basic(client):
+    posting = _analyze(client, text=TEXT_A).json()["posting"]
+    r = client.post("/api/chat", json={"posting": posting, "question": "장애 대응을 어떻게 하나요?"})
+    assert r.status_code == 200, r.text
+    ans = r.json()
+    assert ans["answered_by"] == "engine"
+    ids = {s["sent_id"] for s in posting["sentences"]}
+    assert set(ans["sent_ids"]) <= ids
+    assert ans["found"] is True and ans["sent_ids"]
+
+
+def test_chat_not_in_posting(client):
+    posting = _analyze(client, text=TEXT_A).json()["posting"]
+    ans = client.post("/api/chat", json={"posting": posting, "question": "연봉은 얼마인가요?"}).json()
+    assert ans["found"] is False or ans["sent_ids"] == [] or "없" in ans["answer"]
+
+
+def test_chat_rejects_bad_input(client):
+    assert client.post("/api/chat", json={"question": "x"}).status_code == 422
+    posting = _analyze(client, text=TEXT_A).json()["posting"]
+    assert client.post("/api/chat", json={"posting": posting, "question": "  "}).status_code == 400
+
+
+# ------------------------------------------------------------------ Markdown
+
+
+def test_report_md_download(client):
+    rep = _analyze(client, text=TEXT_A, materials=MATERIALS).json()
+    r = client.post("/api/report.md", json={"report": rep})
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("text/markdown")
+    assert "attachment" in r.headers["content-disposition"]
+    assert rep["signals"][0]["name"] in r.text
+    assert "hong@example.com" not in r.text
+
+
+def test_report_md_rejects_invalid(client):
+    assert client.post("/api/report.md", json={"report": {"mode": "basic"}}).status_code == 422
+
+
+# ------------------------------------------------------------------ 업로드
+
+
+def test_upload_txt_file(client):
+    r = client.post(
+        "/api/analyze/upload",
+        data={"text": TEXT_A, "materials": "Kubernetes로 서비스를 배포했습니다.", "prep_weeks": "2",
+              "want_proposals": "true", "want_trends": "false"},
+        files=[("files", ("resume.txt", MATERIALS.encode("utf-8"), "text/plain"))],
+    )
+    assert r.status_code == 200, r.text
+    rep = r.json()
+    texts = [ln["text"] for ln in rep["materials"]["lines"]]
+    assert any("Kubernetes로 서비스를 배포" in t for t in texts)
+    assert any("resume.txt" in t for t in texts)
+    assert any("재시작을 자동화" in t for t in texts)
+    assert "hong@example.com" not in json.dumps(rep, ensure_ascii=False)
+    assert rep["diagnoses"]
+
+
+def test_upload_cp949_md(client):
+    r = client.post("/api/analyze/upload", data={"text": TEXT_A},
+                    files=[("files", ("포폴.md", "Docker 환경 표준화".encode("cp949"), "text/markdown"))])
+    assert r.status_code == 200
+    assert any("Docker 환경 표준화" in ln["text"] for ln in r.json()["materials"]["lines"])
+
+
+def test_upload_without_files_url(client):
+    r = client.post("/api/analyze/upload", data={"url": "https://jobs.example.com/1"})
+    assert r.status_code == 200 and r.json()["materials"] is None
+
+
+def test_upload_rejects_other_types(client):
+    r = client.post("/api/analyze/upload", data={"text": TEXT_A},
+                    files=[("files", ("x.docx", b"PK..", "application/octet-stream"))])
+    assert r.status_code == 415
+
+
+def test_upload_pdf_unavailable(client, monkeypatch):
+    monkeypatch.setattr(web_app, "_pdf_available", lambda: False)
+    r = client.post("/api/analyze/upload", data={"text": TEXT_A},
+                    files=[("files", ("cv.pdf", b"%PDF-1.4", "application/pdf"))])
+    assert r.status_code == 415 and "PDF" in r.json()["error"]
+
+
+def test_upload_broken_pdf(client):
+    pytest.importorskip("pypdf")
+    r = client.post("/api/analyze/upload", data={"text": TEXT_A},
+                    files=[("files", ("cv.pdf", b"not a pdf", "application/pdf"))])
+    assert r.status_code == 422
+
+
+def test_upload_too_big(client):
+    r = client.post("/api/analyze/upload", data={"text": TEXT_A},
+                    files=[("files", ("big.txt", b"a" * web_app.MAX_UPLOAD_BYTES, "text/plain"))])
+    assert r.status_code == 413
+
+
+# ------------------------------------------------------------------ 오류·AI 모드
+
+
+def test_internal_error_is_generic(monkeypatch, client):
+    from jdlens import pipeline
+
+    def boom(*a, **k):
+        raise RuntimeError("secret traceback detail /etc/passwd")
+
+    monkeypatch.setattr(pipeline, "analyze", boom)
+    r = _analyze(client, text=TEXT_A)
+    assert r.status_code == 500
+    assert "secret" not in r.text and "Traceback" not in r.text
+    assert "오류" in r.json()["error"]
+
+
+def test_logs_do_not_contain_bodies(client, caplog):
+    caplog.set_level("INFO", logger="jdlens.web")
+    _analyze(client, text=TEXT_A, materials=MATERIALS)
+    logged = " ".join(r.getMessage() for r in caplog.records)
+    assert "/api/analyze" in logged and "mode=basic" in logged
+    assert "hong@example.com" not in logged and "재시작" not in logged
+
+
+class _ReplayAI(ReplayProvider):
+    """ReplayProvider + ReplayWebTools (실제 AnthropicProvider처럼 웹 도구도 가진 공급자)."""
+
+    def __init__(self) -> None:
+        super().__init__(copy.deepcopy(HAPPY))
+        self._web = ReplayWebTools.from_fixture(copy.deepcopy(HAPPY))
+
+    def web_search(self, query: str) -> list[dict]:
+        return self._web.web_search(query)
+
+    def fetch_page(self, url: str) -> dict:
+        return self._web.fetch_page(url)
+
+
+def test_ai_mode_with_replay_provider():
+    made: list[_ReplayAI] = []
+
+    def factory(settings: Settings) -> _ReplayAI:
+        made.append(_ReplayAI())
+        return made[-1]
+
+    c = _client(Settings(anthropic_api_key="sk-test", rate_limit_per_min=1000), provider_factory=factory)
+    r = _analyze(c, text=TEXT_A, materials=MATERIALS, want_trends=True, company="한빛AI")
+    assert r.status_code == 200, r.text
+    rep = r.json()
+    assert rep["mode"] == "ai"
+    assert any(s["named_by"] == "ai" for s in rep["signals"])
+    assert rep["usage"]["llm_calls"] >= 1
+    assert "trends" in made[0].tasks_called()
+    # 대화도 AI 공급자를 거친다
+    ans = c.post("/api/chat", json={"posting": rep["posting"], "question": "장애 대응을 어떻게 하나요?"}).json()
+    assert set(ans["sent_ids"]) <= {s["sent_id"] for s in rep["posting"]["sentences"]}
+
+
+def test_basic_mode_when_factory_returns_none():
+    c = _client(provider_factory=lambda s: None)
+    assert _analyze(c, text=TEXT_A).json()["mode"] == "basic"

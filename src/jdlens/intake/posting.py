@@ -1,0 +1,151 @@
+"""F1 공고 입력: 텍스트 → 섹션·문장 (결정적, LLM 없음).
+
+설계 선택
+- 불릿 줄(`-`, `*`, `•`, `●`, `·`, `○`, `▪`, `■`가 아닌 목록 기호, `1.`, `1)`)은 한 문장이다.
+  **불릿 기호와 그 뒤 공백만 제거**하고 나머지 글자는 원문 그대로 둔다
+  (번호 `1.`/`1)`도 기호로 보고 제거한다).
+- 불릿이 아닌 줄은 문장 끝(`다.`, `요.`, `. `, `!`, `?`)에서 나눈다. 마침표 뒤에 공백/줄 끝이
+  없으면(3.5, v1.2.3, URL) 나누지 않는다. 마침표는 문장에 남긴다.
+- 제목줄: `[주요 업무]`, `## What you'll do`, `■ 자격요건`, `1. 이런 일을 합니다` 처럼 꾸밈을 벗긴 뒤
+  알려진 제목 표현과 정확히 같을 때만 제목이다 (불릿 줄은 제목이 아니다).
+- 파일 맨 위의 `# key: value` 메타 줄은 무시하고 `# title:`만 제목으로 쓴다.
+"""
+from __future__ import annotations
+
+import re
+
+from jdlens.models import Posting, Sentence
+
+# 제목 표현 (공백·기호 제거, 소문자 기준 정규화 후 비교)
+_HEADINGS: dict[str, tuple[str, ...]] = {
+    "duties": (
+        "주요업무", "담당업무", "하는일", "업무내용", "주요역할", "담당역할", "이런일을합니다",
+        "이런일을하게됩니다", "업무", "responsibilities", "keyresponsibilities", "whatyoulldo",
+        "whatyouwilldo", "whatyoullbedoing", "yourrole", "therole", "duties", "roleandresponsibilities",
+        "jobdescription", "whatwewillworkon",
+    ),
+    "required": (
+        "자격요건", "필수요건", "필수자격", "지원자격", "필수사항", "자격조건", "이런분을찾습니다",
+        "이런분을찾고있어요", "이런분이필요해요", "requirements", "qualifications", "basicqualifications",
+        "minimumqualifications", "requiredqualifications", "whatyoullneed", "whatwearelookingfor",
+        "whoyouare", "musthaves", "required",
+    ),
+    "preferred": (
+        "우대사항", "우대요건", "우대조건", "우대자격", "이런분이면더좋아요", "이런분이면더좋습니다",
+        "이런분이면더좋아요", "이런분이라면더좋아요", "nicetohave", "nicetohaves", "preferred",
+        "preferredqualifications", "bonuspoints", "bonus", "pluses", "plus", "whatwouldbeagreatplus",
+    ),
+    "intro": (
+        "회사소개", "팀소개", "기업소개", "서비스소개", "소개", "포지션소개", "aboutus", "abouttheteam",
+        "aboutthecompany", "aboutthejob", "abouttherole", "whoweare", "company", "overview", "team",
+    ),
+    "etc": (
+        "혜택및복지", "혜택", "복지", "복리후생", "채용절차", "전형절차", "채용프로세스", "전형과정",
+        "근무조건", "고용조건", "근무환경", "근무형태", "근무지", "기타", "지원방법", "유의사항",
+        "benefits", "perks", "benefitsandperks", "hiringprocess", "interviewprocess", "howtoapply",
+        "workconditions", "location", "compensation", "others", "etc", "notes",
+    ),
+}
+_HEADING_TO_SECTION: dict[str, str] = {k: sec for sec, keys in _HEADINGS.items() for k in keys}
+
+# 페이지 제목처럼 쓰이는 제목: 줄 자체는 버리고 intro로 둔다
+_PAGE_TITLES = {"포지션상세", "채용상세", "채용공고", "공고상세", "jobdetails", "jobdescription"}
+_PAGE_TITLES.discard("jobdescription")
+
+_META_RE = re.compile(r"^#\s*([A-Za-z_][\w\- ]{0,30}):\s*(.*)$")
+_BULLET_RE = re.compile(r"^\s*(?:[-*•●·○▪▫◦‣∙]|\d{1,2}[.)])\s+")
+_DECOR_RE = re.compile(r"^[\s#■□◆◇▶▷▸►◎※★☆▣●○•\-–—*\[\(【<「『]+|[\s\]\)】>」』:：\-–—*]+$")
+_NUM_PREFIX_RE = re.compile(r"^\s*\d{1,2}\s*[.)]\s*")
+_ABBREV = {"e.g", "i.e", "etc", "vs", "inc", "co", "ltd", "mr", "ms", "dr", "approx"}
+_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+
+
+def _norm_heading(line: str) -> str:
+    s = line.strip()
+    s = _NUM_PREFIX_RE.sub("", s)
+    s = _DECOR_RE.sub("", s)
+    s = _DECOR_RE.sub("", s)
+    s = s.replace("’", "").replace("'", "")
+    return re.sub(r"[\s_/&·,]+", "", s).lower()
+
+
+def _heading_of(line: str) -> tuple[str, str] | None:
+    """제목이면 (section, 정규화키) 아니면 None."""
+    s = line.strip()
+    if not s or len(s) > 40:
+        return None
+    if _BULLET_RE.match(s) and not re.match(r"^\d{1,2}[.)]\s+\S", s):
+        return None
+    if re.match(r"^\d{1,2}[.)]\s+\S", s):
+        # 번호 제목 ("1. 이런 일을 합니다")만 허용
+        key = _norm_heading(s)
+    else:
+        if re.match(r"^[-*•●·○▪▫◦‣∙]\s", s):
+            return None
+        key = _norm_heading(s)
+    if key in _PAGE_TITLES:
+        return ("intro", key)
+    sec = _HEADING_TO_SECTION.get(key)
+    return (sec, key) if sec else None
+
+
+def _split_sentences(line: str) -> list[str]:
+    parts = _SPLIT_RE.split(line)
+    out: list[str] = []
+    for p in parts:
+        if out:
+            prev = out[-1]
+            last_tok = prev.rsplit(None, 1)[-1].rstrip(".").lower()
+            if prev.endswith(".") and (last_tok.isdigit() or last_tok in _ABBREV):
+                out[-1] = f"{prev} {p}"
+                continue
+        out.append(p)
+    return out
+
+
+def parse_posting(text: str, source_url: str | None = None, title: str | None = None) -> Posting:
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    meta_title: str | None = None
+    i = 0
+    # 파일 맨 위 메타 블록
+    while i < len(lines):
+        raw = lines[i].strip()
+        if not raw:
+            i += 1
+            continue
+        m = _META_RE.match(raw)
+        if m:
+            if m.group(1).lower() == "title" and m.group(2).strip():
+                meta_title = m.group(2).strip()
+            i += 1
+            continue
+        break
+    body = lines[i:]
+
+    section = "intro"
+    counters: dict[str, int] = {}
+    sentences: list[Sentence] = []
+
+    def add(t: str) -> None:
+        t = t.strip()
+        if len(t) < 2:
+            return
+        counters[section] = counters.get(section, 0) + 1
+        sentences.append(Sentence(sent_id=f"{section}-{counters[section]}", section=section, text=t))  # type: ignore[arg-type]
+
+    for raw in body:
+        line = raw.strip()
+        if len(line) < 2:
+            continue
+        h = _heading_of(line)
+        if h:
+            section = h[0]
+            continue
+        m = _BULLET_RE.match(line)
+        if m:
+            add(line[m.end():])
+        else:
+            for s in _split_sentences(line):
+                add(s)
+
+    return Posting(source_url=source_url, title=title or meta_title, sentences=sentences)
