@@ -516,6 +516,23 @@ def test_propose_fabricated_quote_in_why(posting, engine_signals, engine_diagnos
     assert [v.rule for v in r.violations if "인용" in v.reason] == ["V1"]
 
 
+def test_propose_fabricated_quote_in_deliverables_and_criteria(posting, engine_signals, engine_diagnoses,
+                                                              engine_proposals, facts):
+    """A33: 산출물·완료 기준 칸의 지어낸 인용도 지운다. 공고 인용·제안 제목 인용은 둔다."""
+    data = copy.deepcopy(HAPPY["propose"])
+    p0 = data["proposals"][0]
+    p0["deliverables"] = ["“주 3회 온콜 대응이 필수입니다”를 보여 주는 대시보드", f"'{p0['title']}' 저장소"]
+    p0["minimum"] = ["“주 3회 온콜 대응이 필수입니다”", "“가장 중요하게 생각합니다”에 맞춘 README"] + p0["minimum"][2:]
+    r = ai_propose(replay(propose=data), engine_signals, engine_diagnoses, facts, engine_proposals,
+                   posting=posting)
+    p1 = r.value[0]
+    assert not any("온콜" in x for x in p1.deliverables + p1.minimum)
+    assert p1.deliverables[1] == f"'{p0['title']}' 저장소"  # 제안 자신의 제목
+    assert "가장 중요하게 생각합니다" in p1.minimum[1]  # 공고에 있는 인용
+    assert p1.minimum[0].startswith("(근거 신호") and len(p1.minimum) == len(p0["minimum"])
+    assert [v.rule for v in r.violations if "인용" in v.reason] == ["V1"]
+
+
 def test_chat_fabricated_quote_replaced_or_engine(posting):
     engine = ChatAnswer(question="q", answer="엔진 답", sent_ids=["duties-2"], found=True)
     resp = {"answer": "공고에 “연봉은 1억 원부터 시작합니다”라고 나와 있어요.", "sent_ids": ["duties-2"], "found": True}

@@ -486,12 +486,26 @@ def _proposal_violation(p: ProposalDraft, sig_ids: set[str], fact_ids: set[str])
 def _scrub_proposal(p: ProposalDraft, sources: Sequence[str]) -> tuple[ProposalDraft, list[str]]:
     pointer = f"(근거 신호 {', '.join(p.signal_ids)})"
     bad_all: list[str] = []
-    update: dict[str, str] = {}
+    update: dict[str, Any] = {}
     for fld in ("title", "one_liner", "why"):
         text, bad = _scrub_quotes(getattr(p, fld), sources, "" if fld == "title" else pointer)
         if bad:
             bad_all += bad
             update[fld] = text if len(text) >= 2 else pointer
+    # 산출물·완료 기준도 화면에 나간다 (A33). 제안 자신의 제목을 따옴표로 부르는 것은 인용이 아니다.
+    item_sources = [*sources, update.get("title", p.title)]
+    for fld in ("deliverables", "minimum", "extension"):
+        items: list[str] = []
+        changed = False
+        for it in getattr(p, fld):
+            text, bad = _scrub_quotes(it, item_sources, "")
+            if bad:
+                bad_all += bad
+                changed = True
+                text = text if len(text) >= 2 else pointer  # 항목 수는 줄이지 않는다 (V7 최소 기준 수)
+            items.append(text)
+        if changed:
+            update[fld] = items
     return (p.model_copy(update=update) if update else p), bad_all
 
 
@@ -506,7 +520,7 @@ def ai_propose(
     posting: Posting | None = None,
     materials: Materials | None = None,
 ) -> Enriched[list[Proposal]]:
-    """posting을 주면 title·one_liner·why의 따옴표 인용을 공고(·내 자료·신호 이름·동향 인용)와 대조한다."""
+    """posting을 주면 title·one_liner·why·산출물·완료 기준의 따옴표 인용을 공고(·내 자료·신호 이름·동향 인용)와 대조한다."""
     if has_materials is None:
         has_materials = bool(diagnoses)
     if not signals:

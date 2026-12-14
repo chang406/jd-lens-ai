@@ -1,4 +1,4 @@
-.PHONY: install test run docker-build docker-run eval eval-compare
+.PHONY: install test run docker-build docker-run eval eval-compare scorecard
 
 PY ?= python
 PORT ?= 8000
@@ -25,3 +25,7 @@ eval:
 # 초기 프로토타입과 비교: git worktree add ../jd-lens-prototype v1-archive
 eval-compare:
 	PYTHONPATH=src $(PY) -m jdlens.eval --system both --split all --prototype-dir ../jd-lens-prototype
+
+# 평가 성적표 (README 맨 위 표). AI 모드까지: make scorecard ARGS=--ai  (실제 API, 비용 발생)
+scorecard:
+	PYTHONPATH=src $(PY) -m jdlens.eval.scorecard $(ARGS)
