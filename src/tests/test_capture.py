@@ -206,3 +206,56 @@ def test_ai_bad_body_range_names_the_field():
     posting, notices = pipeline.intake_paste(PAGE, ReplayProvider({"trim_posting": resp}))
     assert posting.meta.trimmed_by == "engine"
     assert any("본문 줄 범위가 맞지 않습니다" in n for n in notices)
+
+
+# ---------------------------------------------------------------- A37 다른 사이트 형식
+
+
+def test_normalize_paste_invisible_chars_and_tabs():
+    from jdlens.intake.capture import normalize_paste
+
+    out = normalize_paste("주요​업무\n모집직무\t채용구분\nPython 경험﻿")
+    assert out == "주요업무\n모집직무\n채용구분\nPython 경험"
+
+
+def test_tabbed_table_heading_is_recognized():
+    text = "포지션 소개\n모집직무\t직무내용\t근무지\nAI 엔지니어\n직무내용\nㆍLLM 기반 자동화 도구를 개발합니다\n자격요건\nㆍPython 경험\n" + "ㆍ기타 안내 문장입니다 " * 10
+    posting, _ = pipeline.intake_paste(text.replace("직무내용\nㆍ", "직무​내용\nㆍ"))
+    assert any(s.section == "duties" for s in posting.sentences)
+
+
+def test_friendly_headings():
+    from jdlens.intake.posting import _heading_of
+
+    assert _heading_of("이런 업무를 하시게 돼요!")[0] == "duties"
+    assert _heading_of("이런 경험을 가지신 분을 찾고 있어요!")[0] == "required"
+    assert _heading_of("이런 경험이 있다면 더욱 좋아요!")[0] == "preferred"
+    assert _heading_of("우리팀을 소개해요!")[0] == "intro"
+    assert _heading_of("이런 제품을 만들어요") is None  # 핵심 단어가 없으면 제목이 아니다
+    assert _heading_of("이런 업무를 하시게 되며, 고객사 폐쇄망 환경에 서비스를 배포하는 일을 맡습니다") is None  # 길면 문장
+
+
+def test_hint_when_body_missing_from_copy():
+    """본문이 iframe·이미지라 전체 복사에 안 담기면 요약 칸만 온다 → 다시 복사하라는 한 줄 안내."""
+    shell = "\n".join([
+        "로그인", "채용정보", "채용정보", "채용정보", "[예시회사] AI 엔지니어 채용",
+        "지원자격", "경력", "3년 이상", "학력", "대졸 이상", "근무지역", "서울 강남구", "마감일", "2027.01.15",
+        "상세요강", "본 기업은 구직자의 개인정보를 보호합니다.",
+        "이 기업의 다른 공고 (3건)", "데이터 분석가", "백엔드 개발자",
+    ])
+    _, notices = pipeline.intake_paste(shell)
+    assert any("Ctrl+A" in n and "이미지" in n for n in notices)
+    _, ok = pipeline.intake_paste(PAGE)
+    assert not any("찾지 못했어요" in n for n in ok)
+
+
+def test_hint_when_only_summary_fields_look_like_requirements():
+    """요약 칸("지원자격 / 경력 / 5년 이상 …")만 자격 요건으로 잡혀도 본문이 빠진 복사로 본다."""
+    shell = "\n".join([
+        "채용정보", "채용정보", "채용정보", "[예시회사] ML 엔지니어",
+        "지원자격", "경력", "5년 이상", "학력", "대졸 이상", "스킬", "Python", "우대", "석사",
+        "근무지역", "서울", "마감일", "2027.01.15", "회사소개 내용이 이어지는 긴 문장입니다. 저희는 데이터로 일합니다. " * 3,
+        "이 기업의 다른 공고 (3건)", "데이터 분석가",
+    ])
+    _, notices = pipeline.intake_paste(shell)
+    assert any("찾지 못했어요" in n for n in notices)

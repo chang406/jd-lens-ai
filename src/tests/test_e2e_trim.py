@@ -19,7 +19,8 @@ pytestmark = pytest.mark.e2e
 
 ROOT = Path(__file__).resolve().parents[2]
 FIX = Path(__file__).parent / "fixtures"
-SAMPLES = sorted((ROOT / "local_samples").glob("*.txt"))
+SAMPLES = sorted((ROOT / "local_samples").glob("*.txt"))  # 원티드 페이지 전체 복붙 (본문이 있어야 함)
+SITE_SAMPLES = sorted((ROOT / "local_samples").glob("*/*.txt"))  # 다른 사이트 (본문이 빠진 복붙도 섞여 있음, A37)
 NOISE = ("추천 포지션", "합격보상금", "더 많은 포지션", "이용약관", "같은 업종 포지션")
 
 
@@ -30,7 +31,7 @@ def _trimmer():
     return make_provider(s.model_copy(update={"model": s.trim_model}))
 
 
-def _check(text: str, name: str) -> None:
+def _run(text: str, name: str):
     prov = _trimmer()
     posting, notices = pipeline.intake_paste(text, prov)
     meta = posting.meta
@@ -41,6 +42,13 @@ def _check(text: str, name: str) -> None:
     print(f"\n[{name}] by={meta.trimmed_by} body={meta.body_lines} dropped={meta.dropped_lines} "
           f"highlights={len(meta.highlights)} tags={len(meta.tags)} title={'Y' if posting.title else 'N'} "
           f"company={'Y' if meta.company else 'N'} sections={secs} cost={cost} notices={notices}")
+    return posting, notices, body
+
+
+def _check(text: str, name: str) -> None:
+    posting, notices, body = _run(text, name)
+    meta = posting.meta
+    secs = {s.section for s in posting.sentences}
     assert meta.trimmed_by == "ai", notices
     assert {"duties", "required"} <= set(secs)
     assert not any(n in body for n in NOISE)
@@ -55,3 +63,14 @@ def test_trim_synthetic_page():
 @pytest.mark.parametrize("path", SAMPLES, ids=[p.stem for p in SAMPLES])
 def test_trim_local_samples(path):
     _check(path.read_text(encoding="utf-8"), path.stem)
+
+
+@pytest.mark.skipif(not SITE_SAMPLES, reason="다른 사이트 샘플 없음")
+@pytest.mark.parametrize("path", SITE_SAMPLES, ids=[f"{p.parent.name}/{p.stem}" for p in SITE_SAMPLES])
+def test_trim_site_samples(path):
+    """본문이 있으면 주요 업무·자격 요건이 잡히고, 없으면 다시 복사하라는 안내가 나와야 한다."""
+    posting, notices, body = _run(path.read_text(encoding="utf-8"), f"{path.parent.name}/{path.stem}")
+    secs = {s.section for s in posting.sentences}
+    hinted = any("찾지 못했어요" in n for n in notices)
+    assert hinted or "duties" in secs  # 주요 업무가 없으면 다시 복사하라는 안내가 있어야 한다
+    assert "[이름]" not in body

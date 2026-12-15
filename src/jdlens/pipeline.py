@@ -29,7 +29,9 @@ from jdlens.engine.materials import load_materials
 from jdlens.engine.propose import propose as engine_propose
 from jdlens.engine.requirements import check_requirements
 from jdlens.engine.signals import build_signals, score_group
-from jdlens.intake.capture import Capture, apply_bounds, check_bounds, engine_bounds, mask_light, needs_trim, number_lines
+from jdlens.intake.capture import (
+    Capture, apply_bounds, check_bounds, engine_bounds, mask_light, needs_trim, normalize_paste, number_lines,
+)
 from jdlens.intake.posting import parse_posting
 from jdlens.models import (
     AnalyzeOptions,
@@ -348,7 +350,26 @@ def analyze(
     return report
 
 
-TRIM_NOTICE = "붙여넣은 글에서 메뉴·추천 공고 등 {dropped}줄을 빼고 공고 본문 {kept}줄로 분석했어요. 빠진 내용이 있으면 본문 부분만 복사해 다시 붙여넣어 주세요."
+TRIM_NOTICE = "붙여넣은 글에서 메뉴·추천 공고 등 {dropped}줄을 빼고 공고 본문 {kept}줄로 분석했어요."
+NO_BODY_HINT = (
+    "공고 본문(주요 업무·자격 요건)을 찾지 못했어요. 일부 채용 사이트는 본문이 따로 떨어진 칸에 있어 페이지 전체 복사에 안 담겨요. "
+    "공고 본문 글자 위를 한 번 클릭한 뒤 Ctrl+A(맥은 ⌘A)로 다시 복사해 붙여넣어 주세요. "
+    "본문이 통째로 이미지인 공고는 아직 읽지 못해요(이미지 올리기는 준비 중이에요)."
+)
+
+
+SUMMARY_VALUE_CHARS = 12  # 요약 칸 값("경력", "5년 이상", "대졸")의 길이. 실제 자격 요건 문장은 보통 20자를 넘는다
+
+
+def _missing_body(posting: Posting, cap: Capture) -> bool:
+    """본문을 못 받은 것 같은가 (A37). 주요 업무가 없고, 자격 요건이 3문장 미만이거나
+    요약 칸 값처럼 짧은 줄뿐(중간 길이 12자 미만)이거나, 본문 범위를 아예 못 찾았으면 그렇다고 본다."""
+    if any(sn.section == "duties" for sn in posting.sentences):
+        return False
+    req = sorted(len(sn.text) for sn in posting.sentences if sn.section == "required")
+    if len(req) < 3 or cap.trimmed_by == "none":
+        return True
+    return req[len(req) // 2] < SUMMARY_VALUE_CHARS
 
 
 def intake_paste(
@@ -365,7 +386,7 @@ def intake_paste(
     붙여넣은 원문은 이 함수 밖으로 나가지 않는다.
     provider_factory: AI가 필요할 때만(깨끗하지 않은 글) 공급자를 만든다.
     """
-    masked_text, masked = mask_light(text)
+    masked_text, masked = mask_light(normalize_paste(text))
     lines = number_lines(masked_text)
     notices: list[str] = []
     bounds = engine_bounds(lines)
@@ -394,6 +415,8 @@ def intake_paste(
     )
     if cap.dropped_lines:
         notices.append(TRIM_NOTICE.format(dropped=cap.dropped_lines, kept=cap.body_lines))
+    if _missing_body(posting, cap):
+        notices.append(NO_BODY_HINT)  # A37: 본문이 iframe·이미지라 복사에 안 담긴 경우
     return posting, notices
 
 

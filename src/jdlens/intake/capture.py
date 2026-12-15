@@ -3,6 +3,7 @@
 사용자가 공고 페이지에서 Ctrl+A → Ctrl+C로 복사한 글에는 공고 본문 말고도 메뉴, 추천 공고,
 푸터가 섞여 있다. 여기서는 **사이트를 가리지 않는 일반 규칙**만 쓴다 (특정 사이트 이름을 넣지 않는다).
 
+0. `normalize_paste`: 폭 없는 공백·NBSP·탭 정리 (A37).
 1. `mask_light`: 연락처와 "○○님을 위한/의/께/맞춤" 같은 호칭 앞 이름을 가린다 (가볍게, A35).
 2. `number_lines`: 빈 줄을 빼고 1부터 줄 번호를 붙인다. 사이트 문구·반복 줄·추천 영역 표지를 표시한다.
 3. `engine_bounds`: 규칙으로 본문 줄 범위를 정한다. AI가 없거나 실패하면 이 결과를 쓴다 (A3).
@@ -45,6 +46,23 @@ _BREAK_RE = re.compile(
 )
 _BREAK_MAX_CHARS = 40
 _PROSE_MIN_CHARS = 20  # 첫 제목 바로 앞의 소개 문단으로 볼 최소 길이
+
+
+_INVISIBLE_RE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00ad]")
+_SPACES_RE = re.compile("[\u00a0\u2002-\u200a\u202f\u205f\u3000]")
+
+
+def normalize_paste(text: str) -> str:
+    """복사한 글의 보이지 않는 문자를 정리한다 (A37).
+
+    - 폭 없는 공백(U+200B 등)·BOM·소프트 하이픈은 지운다. 제목("주요\u200b업무")과 줄 비교가 어긋나지 않게.
+    - NBSP 등 특수 공백은 보통 공백으로.
+    - 탭은 줄바꿈으로: 표를 복사하면 칸이 탭으로 이어지는데, 칸마다 다른 내용(제목·값)이라 한 줄로 두면
+      제목을 못 알아보고 문장이 섞인다.
+    """
+    text = _INVISIBLE_RE.sub("", text)
+    text = _SPACES_RE.sub(" ", text)
+    return text.replace("\t", "\n")
 
 
 def mask_light(text: str) -> tuple[str, int]:

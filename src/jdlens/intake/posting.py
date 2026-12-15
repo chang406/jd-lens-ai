@@ -19,19 +19,19 @@ from jdlens.models import Posting, Sentence
 # 제목 표현 (공백·기호 제거, 소문자 기준 정규화 후 비교)
 _HEADINGS: dict[str, tuple[str, ...]] = {
     "duties": (
-        "주요업무", "담당업무", "하는일", "업무내용", "주요역할", "담당역할", "이런일을합니다",
+        "주요업무", "담당업무", "하는일", "업무내용", "주요역할", "담당역할", "이런일을합니다", "직무내용", "직무소개",
         "이런일을하게됩니다", "업무", "responsibilities", "keyresponsibilities", "whatyoulldo",
         "whatyouwilldo", "whatyoullbedoing", "yourrole", "therole", "duties", "roleandresponsibilities",
         "jobdescription", "whatwewillworkon",
     ),
     "required": (
         "자격요건", "필수요건", "필수자격", "지원자격", "필수사항", "자격조건", "이런분을찾습니다",
-        "이런분을찾고있어요", "이런분이필요해요", "requirements", "qualifications", "basicqualifications",
+        "이런분을찾고있어요", "이런분이필요해요", "이런분과함께하고싶어요", "필수", "자격요건및우대사항", "requirements", "qualifications", "basicqualifications",
         "minimumqualifications", "requiredqualifications", "whatyoullneed", "whatwearelookingfor",
         "whoyouare", "musthaves", "required",
     ),
     "preferred": (
-        "우대사항", "우대요건", "우대조건", "우대자격", "이런분이면더좋아요", "이런분이면더좋습니다",
+        "우대사항", "우대요건", "우대조건", "우대자격", "우대", "이런분이면더좋아요", "이런분이면더좋습니다",
         "이런분이면더좋아요", "이런분이라면더좋아요", "nicetohave", "nicetohaves", "preferred",
         "preferredqualifications", "bonuspoints", "bonus", "pluses", "plus", "whatwouldbeagreatplus",
     ),
@@ -109,8 +109,35 @@ def _heading_of(line: str) -> tuple[str, str] | None:
         key = _norm_heading(s)
     if key in _PAGE_TITLES:
         return ("intro", key)
-    sec = _HEADING_TO_SECTION.get(key)
+    sec = _HEADING_TO_SECTION.get(key) or _friendly_heading(key)
     return (sec, key) if sec else None
+
+
+# 말투형 제목 (A37): "이런 업무를 하시게 돼요!", "이런 경험을 가지신 분을 찾고 있어요!", "이런 경험이 있다면 더욱 좋아요!",
+# "우리 팀을 소개해요". 정확히 같은 표현 목록만으로는 사이트·회사마다 다른 말투를 못 따라가서, 짧은 줄이
+# "이런 …"으로 시작할 때만 핵심 단어로 섹션을 고른다 (정규화된 키: 공백·기호 없음, 40자 이하).
+_FRIENDLY_PREFERRED = re.compile(r"더욱?좋|우대|있다면|있으면|플러스|금상첨화")
+_FRIENDLY_REQUIRED = re.compile(r"분|사람|동료|경험을가지|역량")
+_FRIENDLY_DUTIES = re.compile(r"업무|일을|일이|문제를|역할|하시게|하게될|합류하시면")
+_FRIENDLY_INTRO = re.compile(r"^(?:우리|저희)(?:팀|회사|조직)?(?:을|를)?소개|^(?:우리|저희)는이런")
+
+
+def _friendly_heading(key: str) -> str | None:
+    if len(key) > 25:
+        return None
+    if _FRIENDLY_INTRO.search(key):
+        return "intro"
+    m = re.match(r"^(?:함께)?이런(.+)$", key)
+    if not m:
+        return None
+    rest = m.group(1)
+    if _FRIENDLY_PREFERRED.search(rest):
+        return "preferred"
+    if _FRIENDLY_DUTIES.search(rest):
+        return "duties"
+    if _FRIENDLY_REQUIRED.search(rest):
+        return "required"
+    return None
 
 
 def _split_sentences(line: str) -> list[str]:
