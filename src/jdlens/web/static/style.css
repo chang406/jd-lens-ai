@@ -438,14 +438,6 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .tile-quotes li { padding: 6px 8px; background: var(--surface); border-radius: 6px; }
 .verified { font-size: 0.75rem; font-weight: 700; color: var(--text); border: 1px solid var(--text); border-radius: 4px; padding: 0 4px; }
 .section-tag { font-size: 0.75rem; color: var(--muted); }
-.dash-bar-wrap { margin-top: 16px; }
-.dash-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--surface-2); }
-.seg { display: block; min-width: 4px; }
-.seg-unique { background: var(--text); }
-.seg-common { background: var(--border); }
-.seg-info { background: var(--surface-2); background-image: repeating-linear-gradient(45deg, var(--border) 0 2px, transparent 2px 6px); }
-.dash-legend { margin: 6px 0 0; font-size: 0.85rem; color: var(--muted); }
-.key-unique { color: var(--text); font-weight: 700; }
 .dash-trust { list-style: none; padding: 0; margin: 14px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
 .dash-trust li { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); font-size: 0.85rem; display: grid; gap: 2px; }
 .dash-trust strong::before { content: "✓ "; }
@@ -491,7 +483,7 @@ details.fold[open] > summary { margin-bottom: 12px; }
 .original-fold { margin-top: 14px; }
 .sentence.subhead { padding: 8px 10px 2px; font-weight: 700; font-size: 0.85rem; color: var(--text); list-style: none; }
 
-.dash-compare[hidden], .dash-bar-wrap[hidden], .dash-trust[hidden] { display: none; }
+.dash-compare[hidden], .dash-trust[hidden] { display: none; }
 
 /* 신호 카드: 의미·할 일을 먼저, 근거는 접기 (DECISION A23) */
 .sig-guide { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; margin: 12px 0 4px; }
@@ -645,9 +637,6 @@ input:focus, textarea:focus { outline: none; border-color: var(--primary); backg
 .tile-quotes li { background: var(--surface); border-radius: 10px; padding: 8px 10px; }
 .verified { border: 0; color: var(--primary); padding: 0; }
 .verified::before { content: "✓ "; }
-.seg-unique { background: var(--primary); }
-.key-unique { color: var(--primary); }
-.dash-bar { height: 10px; border-radius: 999px; }
 .dash-trust li { border: 0; background: var(--surface-2); border-radius: 12px; padding: 12px 14px; }
 .dash-trust strong::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); margin-right: 8px; vertical-align: 3px; }
 .brief-action { border-top: 0; background: var(--text); color: var(--bg); border-radius: 14px; padding: 16px 18px; margin-top: 18px; }
@@ -788,8 +777,6 @@ details.fold[open] > *:not(summary) { animation: rise .3s var(--ease) both; }
 .dash-col-unique h4::before { content: "남은 것 · "; color: var(--muted); font-weight: 500; }
 .dash-arrow { background: var(--muted); }
 .dash-arrow::after { border-left-color: var(--muted); }
-.seg-unique { background: #e6c800; }
-.key-unique { color: var(--text); background: linear-gradient(transparent 55%, var(--marker) 55%); }
 .dash-trust strong::before { background: var(--text); }
 .brief-action { background: var(--ink); color: var(--bg); }
 .brief-action-link { color: inherit; background: linear-gradient(transparent 62%, rgba(255,240,122,.35) 62%); }
@@ -877,3 +864,94 @@ input:focus, textarea:focus { border-color: var(--ink); }
   .input-card { padding: 24px 18px; }
 }
 @media (max-width: 600px) { .header-row { flex-direction: row !important; justify-content: space-between !important; align-items: center !important; } }
+
+/* =====================================================================
+   강조 규칙 (DECISION A38). 화면 전체에서 이 두 규칙만 쓴다. 위 테마 규칙보다 뒤에 두어 덮는다.
+   A. 강조 색
+     - 노란 형광펜은 짧은 이름에만 (신호 이름, 제안 제목). 강함 = --marker, 보통 = --marker-2.
+     - 문장(할 일 등)에는 형광펜 대신 굵은 글씨 + 왼쪽 먹선. 여러 줄이어도 모양이 깨지지 않는다.
+     - 원문 위치로 옮긴 문장은 남색 테두리만, 채움 없음.
+     - 어두운 바탕 위에서는 형광펜 대신 노란 라벨 + 흰 굵은 글씨.
+   B. 공고 원문 인용
+     - 원문을 보여 주는 곳은 모두 .src-quote: 왼쪽 황동색 선, 위에 "공고 원문 · 섹션", 한 단계 작고 연한 글씨, 따옴표.
+     - 서비스가 쓴 문장(의미·할 일·설명)은 선 없이 본문 글씨 그대로.
+   ===================================================================== */
+:root { --quote-rule: #c9b98f; --quote-ink: #4f5361; }
+
+/* A. 형광펜: 이름 전용 (여러 줄로 감겨도 글자 아래만) */
+.mark, .brief-headline .mark, .op-headline .mark {
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+  background: linear-gradient(transparent 58%, var(--marker) 58%); }
+.mark-medium, .tile-medium .tile-name .mark { background: linear-gradient(transparent 58%, var(--marker-2) 58%); }
+.signal-head h4, .signal.level-medium .signal-head h4 { background: none; }
+.proposal h4 { -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+
+/* A. 문장 강조: 할 일 (형광펜 → 먹선 + 굵게) */
+.sig-guide .dd-action, .tile-action {
+  display: block; background: none; font-weight: 700; color: var(--text);
+  border-left: 3px solid var(--ink); padding-left: 10px; line-height: 1.55; }
+.sig-guide .dt-action { color: var(--text); }
+.tile-action { display: grid; gap: 2px; margin: 4px 0 14px; font-size: 1rem; }
+.tile-action .action-label, .tile-reason { font-size: .78rem; font-weight: 700; color: var(--muted); letter-spacing: .02em; }
+.tile-reason { margin: 0 0 6px; }
+
+/* A. 강함 / 보통: 채운 배지 / 테두리 배지 (신호 섹션 머리말이 범례 역할) */
+.lv-badge { display: inline-block; font-size: .75rem; font-weight: 800; line-height: 1; padding: 4px 8px; border-radius: 999px; margin-left: 4px; vertical-align: 1px; white-space: nowrap; }
+.lv-strong { background: var(--ink); color: var(--marker); border: 1.5px solid var(--ink); }
+.lv-medium { background: transparent; color: var(--medium); border: 1.5px solid currentColor; }
+.signal-head .lv-badge { margin: 0 8px 0 0; }
+.signal.level-strong { box-shadow: inset 0 4px 0 var(--ink), var(--shadow); }
+
+/* 한눈에 보기 타일: 근거 문장 수 */
+.tile-head { grid-template-areas: "meter name tag" "meter why why" "meter count count"; }
+.tile-count { grid-area: count; font-size: .75rem; font-weight: 700; color: var(--muted); margin-top: 4px; }
+.tile-count::before { content: ""; display: inline-block; width: 10px; height: 2px; background: var(--quote-rule); margin-right: 6px; vertical-align: 3px; }
+.sig-tile:has(.tile-head:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.tile-head:focus-visible { outline: none; }
+
+/* A. 원문 위치로 옮긴 문장: 나머지 원문은 흐리게(형광펜도 끔), 옮긴 문장만 흰 종이 + 먹 테두리 */
+#sentence-map.focusing .sentence:not(.hl), #sentence-map.focusing .sec-title, #sentence-map.focusing h4 { opacity: .35; }
+#sentence-map.focusing .sentence:not(.hl) > * { background: none !important; }
+.sentence.hl { background: var(--paper); box-shadow: 0 0 0 3px var(--ink), 0 18px 36px -18px rgba(31,36,51,.55); border-radius: 12px; padding: 10px 14px; font-weight: 700; color: var(--text); }
+.sentence.hl > :not(.hl-label) { background: none; }
+.sentence.hl:focus { outline: none; }
+.hl-label { padding: 0 0 6px; color: var(--text); }
+.hl-name { background: var(--ink); color: var(--marker); padding: 3px 10px; border-radius: 999px; font-size: .78rem; }
+.hl-name::before { content: "근거 · "; }
+
+/* A. 어두운 바탕(지금 할 일): 노란 라벨 + 흰 굵은 글씨 */
+.brief-action { align-items: center; gap: 12px; padding: 18px 20px; }
+.brief-action-label { opacity: 1; color: var(--ink); background: var(--marker); font-size: .85rem; font-weight: 800; padding: 5px 10px; border-radius: 999px; }
+.brief-action-link { background: none; color: #fff; font-weight: 800; font-size: 1.12rem; line-height: 1.45; }
+.brief-action-link::after { content: " →"; color: var(--marker); }
+
+/* 공고 문장 구성: 숫자 세 칸 (단순 통계라 작게, 막대·노란색 없이) */
+.dash-comp { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 16px; color: var(--muted); font-size: .8rem; }
+.dash-comp[hidden] { display: none; }
+.comp-step { display: grid; }
+.comp-step b { font-size: 1.35rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--muted); }
+.comp-cut b { color: #a49a86; text-decoration: line-through 2px #a49a86; }
+.comp-keep b { color: var(--text); }
+.comp-keep span { color: var(--text); font-weight: 600; }
+.comp-found { align-self: flex-end; margin-left: 4px; padding-left: 14px; border-left: 1px solid var(--border); color: var(--text); font-weight: 700; }
+.comp-arr { color: #a49a86; font-size: 1rem; }
+
+/* B. 공고 원문 인용 */
+.src-quote, .tile-quotes li, .evidence li, .grp-quotes li {
+  display: block; background: none; border: 0; border-left: 3px solid var(--quote-rule); border-radius: 0;
+  padding: 2px 0 2px 12px; margin: 8px 0; color: var(--quote-ink); font-size: .9rem; line-height: 1.6; }
+.tile-quotes li:hover, .evidence li:hover, .grp-quotes li:hover { transform: none; box-shadow: none; }
+.src-quote .quote-src { display: block; font-size: .72rem; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
+.src-quote .verified { color: var(--medium); font-weight: 800; font-size: inherit; }
+.src-quote .verified::before { content: none; }
+.src-quote .section-tag { font-size: inherit; }
+.src-quote q { quotes: "“" "”"; }
+.tile-quotes, .evidence { gap: 0; }
+.chip-sent.src-quote { background: none; box-shadow: none; text-align: left; border-radius: 0; margin: 4px 0; padding: 2px 0 2px 12px; }
+.chip-sent.src-quote:hover { color: var(--text); border-left-color: var(--ink); }
+.msg-a .quote, .msg-a blockquote, .msg-a q { background: none; }
+
+@media print {
+  .op-headline .mark { background: linear-gradient(transparent 58%, #fff07a 58%); }
+  .op-headline .mark-medium { background: linear-gradient(transparent 58%, #f6e3b4 58%); }
+}

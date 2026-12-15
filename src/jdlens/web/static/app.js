@@ -110,13 +110,34 @@
 
   function sectionOf(sid) { return SECTION[String(sid).split("-")[0]] || ""; }
 
-  /** 공고 원문 인용 한 줄: “문장” ✓ 원문 확인됨 · 섹션 */
+  /** 공고 원문 인용 한 줄 (강조 규칙 B, DECISION A38): 위에 "공고 원문 · 섹션" 출처, 아래 원문 문장.
+   *  원문을 보여 주는 곳은 모두 이 모양을 쓴다 (li.src-quote 안에 넣는다). */
+  function quoteParts(sid, t) {
+    return [el("span", { className: "quote-src", title: "공고 원문에서 그대로 가져와 코드로 맞춰 본 문장입니다" },
+      el("span", { className: "verified" }, "공고 원문"), " · ", el("span", { className: "section-tag" }, sectionOf(sid))),
+      el("q", { className: "quote-text" }, t)];
+  }
+
   function postingQuote(report, sid) {
     var t = sentText(report, sid);
     if (t === null) return null;
-    return [el("q", null, t), " ",
-      el("span", { className: "verified", title: "공고 원문에서 그대로 가져온 문장입니다" }, "원문 확인됨"),
-      " ", el("span", { className: "section-tag" }, sectionOf(sid))];
+    return quoteParts(sid, t);
+  }
+
+  /** 헤드라인의 '…' 안 신호 이름에 형광펜 (강조 규칙 A). 문자열을 나눠 노드로만 만든다. */
+  function markedHeadline(text, points) {
+    var levels = {};
+    (points || []).forEach(function (pt) { if (pt && pt.name) levels[pt.name] = pt.level === "strong" ? "strong" : "medium"; });
+    var out = [];
+    var re = /'([^']{1,80})'/g, last = 0, m;
+    while ((m = re.exec(text || "")) !== null) {
+      if (!levels[m[1]]) continue;
+      if (m.index > last) out.push(text.slice(last, m.index));
+      out.push("'", el("span", { className: "mark mark-" + levels[m[1]] }, m[1]), "'");
+      last = m.index + m[0].length;
+    }
+    if (last < (text || "").length) out.push(text.slice(last));
+    return out;
   }
 
   function materialLines(report, lineIds) {
@@ -510,6 +531,28 @@
     return c;
   }
 
+  /** 공고 문장 구성: 숫자 세 칸 "공고 문장 → 지운 문장 → 남은 문장" + 찾은 신호 수 (단순 통계라 작게, 막대 없이, A38). */
+  function renderComposition(report) {
+    var box = $("dash-comp");
+    clear(box);
+    var c = clsCounts(report);
+    var total = c.unique + c.common + c.info;
+    var nSig = (report.signals || []).length, ns = strongCount(report);
+    if (!total) return false;
+    function step(cls, n, label) {
+      return el("div", { className: "comp-step " + cls }, el("b", null, String(n)), el("span", null, label));
+    }
+    append(box, [
+      step("comp-all", total, "공고 문장"), el("span", { className: "comp-arr", "aria-hidden": "true" }, "→"),
+      step("comp-cut", c.common + c.info, "흔한 요건 " + c.common + " · 조건·절차 " + c.info), el("span", { className: "comp-arr", "aria-hidden": "true" }, "→"),
+      step("comp-keep", c.unique, "이 공고만의 문장"),
+      nSig ? el("span", { className: "comp-found" }, "찾은 신호 " + nSig + "개",
+        ns ? el("span", { className: "lv-badge lv-strong" }, "강함 " + ns) : null,
+        nSig - ns ? el("span", { className: "lv-badge lv-medium" }, "보통 " + (nSig - ns)) : null) : null]);
+    box.setAttribute("aria-label", "공고 문장 " + total + "개 중 흔한 요건 " + c.common + "개와 조건·절차 " + c.info + "개를 지우고 이 공고만의 문장 " + c.unique + "개가 남았어요. 여기서 신호 " + nSig + "개(강함 " + ns + "개)를 찾았어요");
+    return true;
+  }
+
   function signalById(report, sid) {
     return (report.signals || []).filter(function (s) { return s.signal_id === sid; })[0] || null;
   }
@@ -532,13 +575,11 @@
     ((sig && sig.sent_ids) || []).forEach(function (sid) {
       var t = sentText(report, sid);
       if (t === null) return;
-      quotes.appendChild(el("li", null,
-        el("span", { className: "verified" }, "원문 일치"), " ",
-        el("span", { className: "section-tag" }, sectionOf(sid)), " ", t));
+      quotes.appendChild(el("li", { className: "src-quote" }, quoteParts(sid, t)));
     });
     var body = el("div", { className: "tile-body", hidden: true },
-      sig && sig.action ? el("p", { className: "tile-action" }, el("strong", null, "할 일 "), sig.action) : null,
-      pt.reason ? el("p", { className: "tile-reason muted" }, pt.reason) : null,
+      sig && sig.action ? el("p", { className: "tile-action" }, el("span", { className: "action-label" }, "할 일"), el("span", { className: "action-text" }, sig.action)) : null,
+      quotes.childNodes.length ? el("p", { className: "tile-reason" }, "근거" + (pt.reason ? " · " + pt.reason : "")) : null,
       quotes,
       sig ? el("button", { type: "button", className: "link-btn", onclick: function () {
         highlightSentences(sig.sent_ids, "신호: " + sig.name, { text: "← 한눈에 보기로 돌아가기", node: $("brief-card"), focus: head });
@@ -554,15 +595,18 @@
       el("span", { className: "meter meter-" + lv, "aria-label": "강도 " + LEVEL[lv] },
         el("i", null), el("i", null), el("i", null)),
       el("span", { className: "tile-name" }, el("span", { className: "mark" }, pt.name)),
+      quotes.childNodes.length ? el("span", { className: "tile-count" }, "근거 " + quotes.childNodes.length + "문장") : null,
       pt.verdict ? el("span", { className: "tag" }, "내 자료: " + (VERDICT[pt.verdict] || pt.verdict)) : null,
       el("span", { className: "tile-why" }, (sig && sig.meaning) || pt.reason || ""));
     return el("li", { className: "sig-tile tile-" + lv }, head, body);
   }
 
-  /** 첫 화면: 걸림 조건 배지, 흔한 것 → 이 공고만의 것 도식, 문장 구성 막대, 다른 점, 지금 할 일. */
+  /** 첫 화면: 걸림 조건 배지, 흔한 것 → 이 공고만의 것 도식, 다른 점, 지금 할 일. (문장 구성은 막대 대신 숫자 세 칸, A38) */
   function renderBrief(report) {
     var b = report.brief || { headline: "", points: [], notes: [], gate_count: 0, next_action: "", next_target: "map-card" };
-    $("brief-headline").textContent = b.headline || "";
+    var hl = $("brief-headline");
+    clear(hl);
+    append(hl, markedHeadline(b.headline || "", b.points));
 
     var badges = $("dash-badges");
     clear(badges);
@@ -583,23 +627,6 @@
     (b.points || []).forEach(function (pt) { ol.appendChild(signalTile(report, pt)); });
     if (!(b.points || []).length) ol.appendChild(el("li", { className: "muted" }, "뚜렷한 신호를 찾지 못했어요"));
 
-    var c = clsCounts(report);
-    var total = c.unique + c.common + c.info || 1;
-    var bar = $("dash-bar");
-    clear(bar);
-    [["unique", "이 공고만의 문장"], ["common", "흔한 요건 문장"], ["info", "조건·절차 정보"]].forEach(function (k) {
-      if (!c[k[0]]) return;
-      var seg = el("span", { className: "seg seg-" + k[0], title: k[1] + " " + c[k[0]] + "개" });
-      seg.style.flexGrow = String(c[k[0]]);
-      bar.appendChild(seg);
-    });
-    bar.setAttribute("aria-label", "공고 문장 " + total + "개 중 이 공고만의 문장 " + c.unique + "개, 흔한 요건 " + c.common + "개, 정보 " + c.info + "개");
-    var lg = $("dash-bar-legend");
-    clear(lg);
-    append(lg, [el("strong", null, "공고 문장 " + total + "개"), " 중 ",
-      el("span", { className: "key-unique" }, "이 공고만의 문장 " + c.unique + "개"), " · ",
-      el("span", { className: "key-common" }, "흔한 요건 " + c.common + "개"), " · ",
-      el("span", { className: "key-info" }, "조건·절차 " + c.info + "개")]);
 
     var trust = $("dash-trust");
     clear(trust);
@@ -614,7 +641,7 @@
     // 공고가 아니거나 비어 있으면 도식은 숨긴다 (빈 칸만 보이면 헷갈린다)
     var isPosting = report.looks_like_posting !== false && ((report.posting && report.posting.sentences) || []).length > 0;
     show($("dash-compare"), isPosting);
-    show($("dash-bar-wrap"), isPosting);
+    show($("dash-comp"), renderComposition(report) && isPosting);
     show($("dash-trust"), isPosting);
 
     var notes = $("brief-notes");
@@ -639,7 +666,7 @@
     box.appendChild(el("header", { className: "op-head" },
       el("h1", null, "JD-Lens 한 장 요약"),
       el("p", null, [p.title, "기준일 " + fmtDate(report.generated_at)].filter(function (x) { return x; }).join(" · "))));
-    box.appendChild(el("p", { className: "op-headline" }, b.headline || ""));
+    box.appendChild(el("p", { className: "op-headline" }, markedHeadline(b.headline || "", b.points)));
     if ((report.gates || []).length) {
       box.appendChild(el("div", { className: "op-badges" }, report.gates.map(function (g) { return el("span", { className: "gate-badge" }, g.label); })));
     }
@@ -687,7 +714,16 @@
     var box = $("signals");
     clear(box);
     var sigs = report.signals || [];
-    setCount("signals-count", sigs.length ? sigs.length + "개 · 강함 " + strongCount(report) + "개" : "찾지 못함");
+    var cnt = $("signals-count");
+    clear(cnt);
+    if (sigs.length) {
+      var ns = strongCount(report);
+      append(cnt, [sigs.length + "개 ",
+        ns ? el("span", { className: "lv-badge lv-strong" }, "강함 " + ns) : null,
+        sigs.length - ns ? el("span", { className: "lv-badge lv-medium" }, "보통 " + (sigs.length - ns)) : null]);
+    } else {
+      cnt.textContent = "찾지 못함";
+    }
     if (!sigs.length) {
       box.appendChild(el("p", { className: "empty-state" }, "이 공고에서 두드러지는 신호를 찾지 못했어요. 근거 문장 모아 보기의 '원문 전체 보기'에서 공고를 확인해 주세요."));
       return;
@@ -698,7 +734,7 @@
       (s.sent_ids || []).forEach(function (sid) {
         var q = postingQuote(report, sid);
         if (!q) return;
-        var li = el("li", null, q);
+        var li = el("li", { className: "src-quote" }, q);
         if (quotes.childNodes.length >= QUOTES_SHOWN) { li.hidden = true; extra.push(li); }
         quotes.appendChild(li);
       });
@@ -722,8 +758,8 @@
         dataset: { signal: s.signal_id }
       },
         el("div", { className: "signal-head" },
-          el("span", { className: "badge level " + (s.level === "strong" ? "level-strong" : "level-medium") }, LEVEL[s.level] || "보통"),
-          el("h4", null, s.name)),
+          el("span", { className: "lv-badge " + (s.level === "strong" ? "lv-strong" : "lv-medium") }, LEVEL[s.level] || "보통"),
+          el("h4", null, el("span", { className: "mark" + (s.level === "strong" ? "" : " mark-medium") }, s.name))),
         guideLines(s),
         el("details", { className: "evidence-fold" },
           el("summary", null, "근거 보기 (" + quotes.childNodes.length + "문장)"),
@@ -741,6 +777,7 @@
   function clearHighlights() {
     document.querySelectorAll(".sentence.hl").forEach(function (n) { n.classList.remove("hl"); });
     document.querySelectorAll(".hl-label").forEach(function (n) { n.parentNode.removeChild(n); });
+    $("sentence-map").classList.remove("focusing");
   }
 
   /** 문장들을 강조하고 이름표를 붙인 뒤, 첫 문장으로 옮겨 포커스한다. back: {text, node, focus} */
@@ -761,7 +798,8 @@
       }
       n.insertBefore(tag, n.firstChild);
     });
-    if (first) scrollAndFocus(first, first, "center");
+    // 옮겨 온 동안은 나머지 원문 형광펜을 흐리게 해서 테두리 문장만 보이게 한다 (A38)
+    if (first) { $("sentence-map").classList.add("focusing"); scrollAndFocus(first, first, "center"); }
   }
 
   function toggleHighlight(signal, btn) {
@@ -802,7 +840,7 @@
         var t = sentText(report, sid);
         if (t === null || HEADING_LIKE.test(t)) return;
         n += 1;
-        ul.appendChild(el("li", null, el("span", { className: "section-tag" }, sectionOf(sid)), " ", t));
+        ul.appendChild(el("li", { className: "src-quote" }, quoteParts(sid, t)));
       });
       if (!ul.childNodes.length) return;
       box.appendChild(el("section", { className: "grp " + g.cls },
@@ -1069,7 +1107,7 @@
           var t = sentText(report, sid);
           if (t === null) return;
           chips.appendChild(el("button", {
-            type: "button", className: "chip chip-sent", title: "공고 원문에서 위치 보기",
+            type: "button", className: "chip chip-sent src-quote", title: "공고 원문에서 위치 보기",
             onclick: function (e) { scrollToSentence(sid, e.currentTarget); }
           }, t));
         });

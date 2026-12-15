@@ -603,9 +603,11 @@ def test_dashboard_template_and_onepager():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     js = (STATIC / "app.js").read_text(encoding="utf-8")
     css = (STATIC / "style.css").read_text(encoding="utf-8")
-    for id_ in ("dash-badges", "dash-common", "brief-points", "dash-bar", "dash-trust", "pdf-btn", "onepager"):
+    for id_ in ("dash-badges", "dash-common", "brief-points", "dash-trust", "pdf-btn", "onepager"):
         assert f'id="{id_}"' in html, id_
-    assert "원문 일치" in js and "window.print()" in js and "op-do" in js
+    assert 'id="dash-bar"' not in html  # 문장 구성은 막대 대신 숫자 세 칸 (A38)
+    assert 'id="dash-comp"' in html and "renderComposition(report)" in js
+    assert "공고 원문" in js and "window.print()" in js and "op-do" in js
     assert "/api/" not in js.split("function buildOnepager")[1].split("function onPdf")[0]  # 한 장 요약은 서버·AI 호출 없음
     assert "@media print" in css and "body.print-onepager" in css
 
@@ -701,3 +703,25 @@ def test_analyze_full_page_paste_is_trimmed_and_name_free(client):
     assert "GPU 클러스터" in texts and "백엔드 개발자" not in texts
     assert rep["posting"]["meta"]["dropped_lines"] > 0
     assert any("줄을 빼고" in n for n in rep["notices"])
+
+
+def test_emphasis_rules():
+    """강조 규칙 (A38): 헤드라인 신호 이름 형광펜, 원문 인용은 한 모양, 할 일은 형광펜 대신 먹선, 옮긴 문장은 테두리만."""
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    rules = css.split("강조 규칙 (DECISION A38)")[1]
+    # 헤드라인과 한 장 요약 모두 같은 함수로 신호 이름에 형광펜
+    assert js.count("markedHeadline(b.headline") == 2
+    # 원문을 보여 주는 네 곳(한눈에 보기 타일, 신호 카드, 근거 모아 보기, 대화 근거)이 모두 같은 인용 모양
+    assert js.count('className: "src-quote"') >= 3 and "chip-sent src-quote" in js
+    assert ".src-quote" in rules and "border-left" in rules.split(".src-quote, ")[1].split("}")[0]
+    # 할 일 문장에는 형광펜(그라데이션)을 쓰지 않는다
+    action = rules.split(".sig-guide .dd-action, .tile-action {")[1].split("}")[0]
+    assert "background: none" in action and "gradient" not in action
+    # 원문 위치로 옮긴 문장은 채움 없이 테두리만
+    # 원문 위치로 옮긴 동안은 나머지 원문 형광펜을 끄고 흐리게, 옮긴 문장만 테두리로 (노란 채움 없음)
+    target = rules.split(".sentence.hl {")[1].split("}")[0]
+    assert "marker" not in target and "box-shadow" in target
+    assert "#sentence-map.focusing .sentence:not(.hl)" in rules
+    assert 'classList.add("focusing")' in js and 'classList.remove("focusing")' in js
+
