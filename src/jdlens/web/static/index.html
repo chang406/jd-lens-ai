@@ -61,10 +61,11 @@
         <p id="sample-status" class="hint" aria-live="polite"></p>
         <form id="analyze-form" novalidate>
           <div class="tabs" role="tablist" aria-label="공고 입력 방식">
-            <button type="button" role="tab" id="tab-url" aria-controls="panel-url" aria-selected="true" class="tab">공고 주소</button>
-            <button type="button" role="tab" id="tab-text" aria-controls="panel-text" aria-selected="false" class="tab" tabindex="-1">내용 붙여넣기</button>
+            <button type="button" role="tab" id="tab-text" aria-controls="panel-text" aria-selected="true" class="tab">공고 페이지 붙여넣기</button>
+            <!-- 서버에서 공고 주소를 읽는 방식은 쓰지 않는다 (A34). 코드는 남겨 두고 탭만 숨긴다. -->
+            <button type="button" role="tab" id="tab-url" aria-controls="panel-url" aria-selected="false" class="tab" tabindex="-1" hidden>공고 주소</button>
           </div>
-          <div role="tabpanel" id="panel-url" aria-labelledby="tab-url" class="tabpanel">
+          <div role="tabpanel" id="panel-url" aria-labelledby="tab-url" class="tabpanel" hidden>
             <label for="posting-url">채용공고 주소</label>
             <input type="url" id="posting-url" name="url" placeholder="https://www.wanted.co.kr/wd/…  처럼 공고 주소를 붙여넣어 주세요" autocomplete="off" inputmode="url" aria-describedby="url-hint url-error">
             <p id="url-hint" class="hint">원티드 같은 채용 사이트 주소면 대부분 읽어요. 못 읽으면 알려 드릴게요. 그땐 공고 내용을 복사해 붙여넣으면 돼요.</p>
@@ -74,10 +75,10 @@
             </div>
           </div>
 
-          <div role="tabpanel" id="panel-text" aria-labelledby="tab-text" class="tabpanel" hidden>
+          <div role="tabpanel" id="panel-text" aria-labelledby="tab-text" class="tabpanel">
             <label for="posting-text">채용공고 내용</label>
-            <textarea id="posting-text" name="text" rows="10" aria-describedby="text-hint text-error" placeholder="공고 전체를 복사해 붙여넣어 주세요. [주요 업무], [자격 요건] 같은 제목이 있으면 더 정확합니다."></textarea>
-            <p id="text-hint" class="hint"><span id="posting-count">0</span>자</p>
+            <textarea id="posting-text" name="text" rows="10" aria-describedby="text-hint text-error" placeholder="공고 페이지에서 Ctrl+A(맥은 ⌘A)로 전체 선택하고 복사(Ctrl+C / ⌘C)한 뒤 그대로 붙여넣어 주세요."></textarea>
+            <p id="text-hint" class="hint">메뉴·추천 공고·하단 안내는 저희가 걸러 내고 공고 본문만 분석해요. 붙여넣은 글은 저장하지 않아요. <span id="posting-count">0</span>자</p>
             <div id="text-error" class="field-error" role="alert" hidden></div>
           </div>
           <fieldset class="group">

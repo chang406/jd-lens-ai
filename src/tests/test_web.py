@@ -516,11 +516,14 @@ def test_report_md_download_filename(client):
     assert cd.isascii()
 
 
-def test_index_defaults_to_url_tab_without_sample():
+def test_index_defaults_to_paste_tab_without_sample():
+    """A34: 공고 페이지 전체 붙여넣기가 기본이고, 주소 탭은 숨긴다."""
     html = (STATIC / "index.html").read_text(encoding="utf-8")
-    assert html.index('id="tab-url"') < html.index('id="tab-text"')
-    assert re.search(r'id="tab-url"[^>]*aria-selected="true"', html)
-    assert re.search(r'id="panel-text"[^>]*hidden', html)
+    assert html.index('id="tab-text"') < html.index('id="tab-url"')
+    assert re.search(r'id="tab-text"[^>]*aria-selected="true"', html)
+    assert re.search(r'id="tab-url"[^>]*hidden', html)
+    assert re.search(r'id="panel-url"[^>]*hidden', html)
+    assert "Ctrl+A" in html
     assert 'id="sample-btn"' not in html
     assert 'id="url-error"' in html
     assert 'id="gates-card"' in html and "지원 전에 확인하세요" in html
@@ -685,3 +688,16 @@ def test_material_sources_ui_present() -> None:
     js = (STATIC / "app.js").read_text(encoding="utf-8")
     assert 'id="material-sources"' in html and "한 줄에 하나씩" in html
     assert "renderMaterialSources(report)" in js and "읽지 못함" in js
+
+
+def test_analyze_full_page_paste_is_trimmed_and_name_free(client):
+    """A34·A35: 페이지 전체 복붙 → 메뉴·추천 공고를 빼고, 추천 문구의 이름은 응답 어디에도 없다."""
+    page = (FIX / "capture_synthetic_page.txt").read_text(encoding="utf-8")
+    r = _analyze(client, text=page)
+    assert r.status_code == 200, r.text
+    rep = r.json()
+    assert "김가명" not in r.text
+    texts = " ".join(s["text"] for s in rep["posting"]["sentences"])
+    assert "GPU 클러스터" in texts and "백엔드 개발자" not in texts
+    assert rep["posting"]["meta"]["dropped_lines"] > 0
+    assert any("줄을 빼고" in n for n in rep["notices"])

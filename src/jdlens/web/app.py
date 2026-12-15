@@ -426,13 +426,24 @@ def create_app(
         if any(len(s.text) > MAX_SENTENCE_CHARS for s in posting.sentences):
             raise ApiError(413, "공고 문장이 너무 깁니다.")
 
-    def _posting_from(url: str | None, text: str | None) -> Posting:
+    def _trimmer() -> Any:
+        """붙여넣은 페이지에서 공고 본문을 고르는 가벼운 모델 (A34). 기본 모드면 None."""
+        try:
+            return make(settings.model_copy(update={"model": settings.trim_model}))
+        except Exception:  # noqa: BLE001 — 정제 공급자를 못 만들면 규칙으로만 자른다
+            return None
+
+    def _posting_from(url: str | None, text: str | None) -> tuple[Posting, list[str]]:
+        """(공고, 안내). 텍스트는 페이지 전체 복붙으로 보고 정제한다 (A34). 원문은 저장·기록하지 않는다."""
+        from jdlens import pipeline
+
         url, text = _clean(url), _clean(text)
         if (url is None) == (text is None):
             raise ApiError(400, MSG["one_of"])
+        notices: list[str] = []
         if text is not None:
             _check_len(text, "공고 텍스트")
-            posting = parse_posting(text)
+            posting, notices = pipeline.intake_paste(text, provider_factory=_trimmer)
         else:
             assert url is not None
             if len(url) > MAX_URL_CHARS:
@@ -450,7 +461,7 @@ def create_app(
         if not posting.sentences:
             raise ApiError(422, MSG["empty"], need_text=url is not None)
         _check_sentences(posting)
-        return posting
+        return posting, notices
 
     def _read_material_urls(text: str) -> tuple[str, list[MaterialSource]]:
         """자료 안의 '링크만 있는 줄'을 읽어 본문으로 바꾼다. 못 읽은 링크는 줄을 빼고 이유를 남긴다."""
@@ -521,7 +532,8 @@ def create_app(
         return text, sources, notices
 
     def _run_analyze(request: Request, posting: Posting, materials: str | None, req: AnalyzeRequest,
-                     items: list[tuple[str, str, str]] | None = None) -> dict:
+                     items: list[tuple[str, str, str]] | None = None,
+                     intake_notices: list[str] | None = None) -> dict:
         from jdlens import pipeline  # 지연 import: 파이프라인 모듈 교체·테스트가 쉽도록
 
         if items is None:
@@ -538,7 +550,7 @@ def create_app(
         request.state.mode = "ai" if provider is not None else "basic"
         report = _guarded(lambda: pipeline.analyze(posting, _clean(materials), options, provider=provider, web=web))
         report.material_sources = sources
-        report.notices = url_notices + report.notices
+        report.notices = (intake_notices or []) + url_notices + report.notices
         return report.model_dump(mode="json")
 
     # ---------------- 경로
@@ -550,8 +562,8 @@ def create_app(
     @app.post("/api/analyze")
     def analyze(req: AnalyzeRequest, request: Request) -> JSONResponse:
         _check_len(req.materials, "내 자료")
-        posting = _posting_from(req.url, req.text)
-        return JSONResponse(_run_analyze(request, posting, req.materials, req))
+        posting, intake_notices = _posting_from(req.url, req.text)
+        return JSONResponse(_run_analyze(request, posting, req.materials, req, intake_notices=intake_notices))
 
     @app.post("/api/analyze/upload")
     async def analyze_upload(
@@ -598,9 +610,9 @@ def create_app(
             want_proposals=want_proposals, want_trends=want_trends, company=company
         )
         _check_len(mats, "내 자료")
-        posting = _posting_from(url, text)
-        # 파이프라인은 동기 함수: 이벤트 루프를 막지 않도록 스레드에서 돌린다.
-        result = await run_in_threadpool(_run_analyze, request, posting, mats, req, items)
+        # 공고 정제(AI 호출 가능)와 파이프라인은 동기 함수: 이벤트 루프를 막지 않도록 스레드에서 돌린다.
+        posting, intake_notices = await run_in_threadpool(_posting_from, url, text)
+        result = await run_in_threadpool(_run_analyze, request, posting, mats, req, items, intake_notices)
         return JSONResponse(result)
 
     @app.post("/api/chat")

@@ -288,8 +288,8 @@
     $("opt-company").value = "";
     updateCount();
     $("sample-status").textContent = "입력을 모두 지웠어요.";
-    selectTab("url", false);
-    $("posting-url").focus();
+    selectTab("text", false);
+    $("posting-text").focus();
   }
 
   /** 새로 분석: 입력과 결과를 모두 비우고 처음 화면으로. */
@@ -1146,9 +1146,11 @@
     document.querySelector(".tabs").addEventListener("keydown", function (ev) {
       if (ev.key === "ArrowRight" || ev.key === "ArrowLeft" || ev.key === "Home" || ev.key === "End") {
         ev.preventDefault();
+        // 주소 탭은 숨겼다 (A34): 보이는 탭만 오간다
         var next = state.inputTab === "url" ? "text" : "url";
-        if (ev.key === "Home") next = "url";
+        if (ev.key === "Home") next = "text";
         if (ev.key === "End") next = "text";
+        if ($(next === "url" ? "tab-url" : "tab-text").hidden) next = "text";
         selectTab(next, true);
       }
     });
@@ -1168,7 +1170,7 @@
     $("dl-md").addEventListener("click", onDownloadMd);
     $("dl-json").addEventListener("click", onDownloadJson);
     $("chat-fab").addEventListener("click", onJumpLink);
-    selectTab("url", false);
+    selectTab("text", false);
     syncOptionRows();
     updateCount();
     watchChat();

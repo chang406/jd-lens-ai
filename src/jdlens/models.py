@@ -42,11 +42,24 @@ class Sentence(BaseModel):
     text: str
 
 
+class PostingMeta(BaseModel):
+    """붙여넣은 페이지 전체에서 본문과 따로 떼어 둔 정보 (A34). 문장 판정·점수에는 쓰지 않는다."""
+
+    company: str | None = None
+    highlights: list[str] = Field(default_factory=list, description="회사 실적·투자·수상 줄 (원문 그대로)")
+    tags: list[str] = Field(default_factory=list, description="회사·공고 태그 줄 (원문 그대로)")
+    body_lines: int = 0
+    dropped_lines: int = Field(default=0, description="메뉴·추천 공고·푸터로 보고 뺀 줄 수")
+    masked: int = Field(default=0, description="가린 연락처·이름 수")
+    trimmed_by: Literal["engine", "ai", "none"] = "none"
+
+
 class Posting(BaseModel):
     source_url: str | None = None
     fetched_at: datetime | None = None
     title: str | None = None
     sentences: list[Sentence]
+    meta: PostingMeta | None = None
 
     def text_of(self, sent_id: str) -> str | None:
         for s in self.sentences:

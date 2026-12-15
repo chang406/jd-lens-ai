@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from jdlens.ai import prompts
 from jdlens.ai.provider import BudgetExceeded, LLMProvider, WebTools, _to_date
 from jdlens.engine.propose import PROPOSAL_COUNT
+from jdlens.intake.capture import Bounds, CaptureLine, LineRange, check_bounds, tidy_bounds
 from jdlens.verify import P_HYP, invented_tokens, months_before, normalize_ws
 from jdlens.models import (
     MIN_EXTENSION_CRITERIA,
@@ -81,6 +82,19 @@ class SignalDraft(_Draft):
 
 class SignalsDraft(_Draft):
     signals: list[SignalDraft] = Field(min_length=1)
+
+
+class LineRangeDraft(_Draft):
+    start: int = Field(description="첫 줄 번호 (포함)")
+    end: int = Field(description="끝 줄 번호 (포함)")
+
+
+class TrimDraft(_Draft):
+    body: list[LineRangeDraft] = Field(min_length=1, description="공고 본문 줄 범위")
+    highlights: list[LineRangeDraft] = Field(default_factory=list, description="회사 실적 줄 범위")
+    tags: list[LineRangeDraft] = Field(default_factory=list, description="이 회사·공고의 태그 줄 범위")
+    title_line: int | None = Field(default=None, description="공고 제목 줄 번호")
+    company_line: int | None = Field(default=None, description="회사 이름 줄 번호")
 
 
 class DiagnosisDraft(_Draft):
@@ -181,6 +195,7 @@ def schema_of(model: type[BaseModel]) -> dict:
 BUDGET_NOTICE = "비용 상한에 닿아 {step} AI 단계를 건너뛰고 기본 결과를 썼습니다."
 ERROR_NOTICE = "{step}: AI 응답을 쓰지 못해 기본 결과를 썼습니다 ({reason})."
 STEP_LABELS = {
+    "trim_posting": "공고 본문 고르기",
     "name_signals": "신호 이름 붙이기",
     "diagnose": "내 자료 진단",
     "propose": "포트폴리오 제안",
@@ -308,6 +323,51 @@ def _posting_texts(posting: Posting | None) -> list[str]:
 
 
 # ================================================================ F3 신호 이름·묶기
+
+
+TRIM_MAX_LINES = 800  # 이보다 긴 복붙은 앞부분만 보낸다 (공고 본문은 보통 앞쪽에 있다)
+TRIM_LINE_CHARS = 160  # 줄마다 보내는 최대 글자 (범위만 고르면 되므로 짧게)
+
+
+def _capture_block(lines: Sequence[CaptureLine]) -> str:
+    out = []
+    for ln in lines[:TRIM_MAX_LINES]:
+        marks = []
+        if ln.repeat:
+            marks.append("{반복}")
+        if ln.breaker:
+            marks.append("{추천표지}")
+        if ln.chrome:
+            marks.append("{사이트문구}")
+        if ln.heading:
+            marks.append(f"{{제목:{SECTION_LABELS.get(ln.heading, ln.heading)}}}")
+        text = ln.text if len(ln.text) <= TRIM_LINE_CHARS else ln.text[:TRIM_LINE_CHARS] + "…"
+        out.append(f"[{ln.no}] {text}" + (" " + " ".join(marks) if marks else ""))
+    return "\n".join(out)
+
+
+def ai_trim_posting(provider: LLMProvider, lines: Sequence[CaptureLine], engine: Bounds) -> Enriched[Bounds]:
+    """붙여넣은 페이지에서 공고 본문 줄 범위를 LLM이 고른다 (A34). 범위만 받고 자르기는 코드가 한다.
+
+    범위가 맞지 않거나(겹침·밖), 본문이 짧거나 섹션 제목이 없으면 규칙 결과(engine)로 돌아간다.
+    """
+    user = "## 붙여넣은 글 (줄 번호)\n" + _capture_block(lines)
+    try:
+        draft = _call(provider, "trim_posting", "trim_posting", user, TrimDraft, max_tokens=800)
+    except _Fallback as f:
+        return Enriched(engine, notices=[f.notice])
+    as_range = lambda rs: [LineRange(start=r.start, end=r.end) for r in rs]  # noqa: E731
+    bounds = Bounds(
+        body=as_range(draft.body), highlights=as_range(draft.highlights), tags=as_range(draft.tags),
+        title_line=draft.title_line, company_line=draft.company_line,
+    )
+    label = STEP_LABELS["trim_posting"]
+    bounds, dropped = tidy_bounds(list(lines), bounds)
+    problem = check_bounds(list(lines), bounds)
+    if problem:
+        return Enriched(engine, notices=[ERROR_NOTICE.format(step=label, reason=problem)])
+    notices = [f"{label}: AI가 고른 {'·'.join(dropped)} 범위가 맞지 않아 그 항목은 뺐어요."] if dropped else []
+    return Enriched(bounds, used_ai=True, notices=notices)
 
 
 def ai_name_signals(

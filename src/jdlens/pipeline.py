@@ -29,6 +29,7 @@ from jdlens.engine.materials import load_materials
 from jdlens.engine.propose import propose as engine_propose
 from jdlens.engine.requirements import check_requirements
 from jdlens.engine.signals import build_signals, score_group
+from jdlens.intake.capture import Capture, apply_bounds, check_bounds, engine_bounds, mask_light, needs_trim, number_lines
 from jdlens.intake.posting import parse_posting
 from jdlens.models import (
     AnalyzeOptions,
@@ -38,6 +39,7 @@ from jdlens.models import (
     Hypothesis,
     Materials,
     Posting,
+    PostingMeta,
     Proposal,
     Report,
     RequirementCheck,
@@ -75,6 +77,8 @@ def infer_company(posting: Posting, options: AnalyzeOptions) -> str | None:
     """동향 검색용 회사 이름: options.company → 공고 제목의 "[회사] …" → 없음."""
     if options.company and options.company.strip():
         return options.company.strip()
+    if posting.meta and posting.meta.company and len(posting.meta.company.strip()) <= 40:
+        return posting.meta.company.strip()  # 붙여넣은 페이지에서 고른 회사 이름 줄 (A34)
     if posting.title:
         m = _TITLE_COMPANY_RE.match(posting.title)
         name = next((g for g in (m.groups() if m else ()) if g and g.strip()), None)
@@ -342,6 +346,55 @@ def analyze(
         if usage is not None:
             report.usage = usage.model_copy()
     return report
+
+
+TRIM_NOTICE = "붙여넣은 글에서 메뉴·추천 공고 등 {dropped}줄을 빼고 공고 본문 {kept}줄로 분석했어요. 빠진 내용이 있으면 본문 부분만 복사해 다시 붙여넣어 주세요."
+
+
+def intake_paste(
+    text: str,
+    provider: LLMProvider | None = None,
+    source_url: str | None = None,
+    *,
+    provider_factory: Callable[[], LLMProvider | None] | None = None,
+) -> tuple[Posting, list[str]]:
+    """공고 페이지 전체 복붙 → 정제 → 문장 (A34). (공고, 안내)를 돌려준다. 예외를 던지지 않는다.
+
+    순서: 가벼운 가림(A35) → 줄 번호 → 규칙 범위 → (깨끗하지 않고 AI가 있으면) AI 범위 → 범위 검사 → 원문 줄 자르기.
+    규칙 범위도 쓸 수 없으면 가린 글 전체를 그대로 쓴다 (지금까지와 같은 동작).
+    붙여넣은 원문은 이 함수 밖으로 나가지 않는다.
+    provider_factory: AI가 필요할 때만(깨끗하지 않은 글) 공급자를 만든다.
+    """
+    masked_text, masked = mask_light(text)
+    lines = number_lines(masked_text)
+    notices: list[str] = []
+    bounds = engine_bounds(lines)
+    by = "engine"
+    if needs_trim(lines, bounds) and provider is None and provider_factory is not None:
+        try:
+            provider = provider_factory()
+        except Exception:  # noqa: BLE001 — 공급자를 못 만들면 규칙으로만 자른다
+            provider = None
+    if needs_trim(lines, bounds) and _is_ai(provider):
+        try:
+            got = enrich.ai_trim_posting(provider, lines, bounds)  # type: ignore[arg-type]
+        except Exception:  # noqa: BLE001 — 정제 실패로 분석을 멈추지 않는다
+            got = enrich.Enriched(bounds, notices=[CRASH_NOTICE.format(step="공고 본문 고르기")])
+        bounds, by = got.value, ("ai" if got.used_ai else "engine")
+        notices += got.notices
+    if check_bounds(lines, bounds) is None:
+        cap = apply_bounds(lines, bounds, masked=masked, by=by)
+    else:
+        cap = Capture(body="\n".join(ln.text for ln in lines), body_lines=len(lines), dropped_lines=0,
+                      masked=masked, trimmed_by="none")
+    posting = parse_posting(cap.body, source_url=source_url, title=cap.title)
+    posting.meta = PostingMeta(
+        company=cap.company, highlights=cap.highlights, tags=cap.tags, body_lines=cap.body_lines,
+        dropped_lines=cap.dropped_lines, masked=cap.masked, trimmed_by=cap.trimmed_by,  # type: ignore[arg-type]
+    )
+    if cap.dropped_lines:
+        notices.append(TRIM_NOTICE.format(dropped=cap.dropped_lines, kept=cap.body_lines))
+    return posting, notices
 
 
 def analyze_text(
