@@ -246,6 +246,10 @@ class Brief(BaseModel):
     gate_count: int = 0
     next_action: str
     next_target: str = Field(description="자세히 볼 카드 id (예: proposals-card)")
+    intros: dict[str, str] = Field(
+        default_factory=dict,
+        description="섹션 머리말: 지원 준비에서 막히는 점 + 이 기능이 하는 일, 결과 숫자를 넣은 문장 (A36)",
+    )
 
 
 class MaterialSource(BaseModel):

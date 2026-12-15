@@ -71,6 +71,37 @@ def _headline(ranked: list[Signal]) -> str:
     return f"{first}{josa(a, '이고', '고')}, '{b}'{josa(b, '과', '와')} '{c}'도 눈에 띄어요."
 
 
+def section_intros(report: Report) -> dict[str, str]:
+    """섹션 머리말을 결과 숫자로 채운다 (DECISION A36). 새 사실 없이 이미 검증된 결과의 개수만 쓴다.
+
+    각 문장은 "지원 준비에서 막히는 점 → 이 기능이 하는 일" 순서다. 개수가 0이라 말이 안 되는 섹션은
+    넣지 않고, 화면·Markdown은 고정 문장(SECTION_INTROS)을 그대로 쓴다.
+    """
+    out: dict[str, str] = {}
+    n_common = sum(1 for j in report.judgements if j.cls == "common")
+    n_signals = len(report.signals)
+    if n_signals:
+        out["brief"] = (f"공고마다 요건이 비슷해 보이면 무엇을 준비할지 정하기 어려워요. 흔한 요건 {n_common}문장은 "
+                        f"걸러 내고, 원문과 맞춰 본 이 공고만의 신호 {n_signals}개만 모았어요.")
+        out["signals"] = (f"이력서에 무엇을 앞세울지는 회사가 따로 강조한 요구에서 정해져요. 신호 {n_signals}개마다 "
+                          "뜻과 할 일을 먼저 보고, 근거 문장은 필요할 때 펼쳐 보세요.")
+    elif n_common:
+        out["brief"] = (f"공고마다 요건이 비슷해 보이면 무엇을 준비할지 정하기 어려워요. 흔한 요건 {n_common}문장을 "
+                        "걸러 보니, 이 공고는 흔한 요건 위주예요.")
+    if report.gates:
+        out["gates"] = (f"자격이 안 맞는 공고에 시간을 쓰지 않도록, 지원을 가르는 조건 {len(report.gates)}개를 "
+                        "먼저 보여 드려요. 원문 문장이 내 상황과 맞는지만 확인하세요.")
+    if report.materials is not None and report.diagnoses:
+        seen = sum(1 for d in report.diagnoses if d.verdict != "missing")
+        out["materials"] = (f"내 자료가 이 회사에 맞는지는 감으로 알기 어려워서, 신호 {len(report.diagnoses)}개마다 "
+                            f"관련 문장이 보이는지 짚었고 {seen}개에서 보였어요. '없음'은 실력이 아니라 자료에 안 "
+                            "적혀 있다는 뜻이니 보강할 곳으로 읽으세요.")
+    if report.proposals:
+        out["proposals"] = (f"어디에나 내는 포트폴리오로는 이 공고의 신호가 드러나지 않아요. 신호를 직접 보여 줄 "
+                            f"프로젝트 {len(report.proposals)}개를 골랐으니, 최소 버전부터 만들고 시간이 되면 확장하세요.")
+    return out
+
+
 def make_brief(report: Report) -> Brief:
     ranked = _rank(list(report.signals))
     verdict = {d.signal_id: d.verdict for d in report.diagnoses}
@@ -113,7 +144,7 @@ def make_brief(report: Report) -> Brief:
             action, target = "공고 원문에서 자격 요건을 직접 확인하세요.", "map-card"
 
     return Brief(headline=headline, points=points, notes=notes, gate_count=len(report.gates),
-                 next_action=action, next_target=target)
+                 next_action=action, next_target=target, intros=section_intros(report))
 
 
-__all__ = ["josa", "make_brief"]
+__all__ = ["josa", "make_brief", "section_intros"]

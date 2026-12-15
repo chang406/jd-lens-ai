@@ -139,7 +139,7 @@
           <h3 id="brief-title" class="brief-kicker">한눈에 보기</h3>
           <button type="button" id="pdf-btn" class="btn btn-small">PDF 한 장으로 저장</button>
         </div>
-        <p class="intro-line">흔한 요건은 걸러 내고 이 공고만의 신호를 원문 근거와 함께 모았어요. 신호를 누르면 근거 문장이 펼쳐져요.</p>
+        <p class="intro-line" data-intro="brief">흔한 요건은 걸러 내고 이 공고만의 신호를 원문 근거와 함께 모았어요. 신호를 누르면 근거 문장이 펼쳐져요.</p>
         <p id="brief-headline" class="brief-headline"></p>
         <div id="dash-badges" class="dash-badges" hidden></div>
 
@@ -176,19 +176,19 @@
 
       <details id="gates-card" class="card fold jump-target" hidden>
         <summary><h3 id="gates-title" tabindex="-1">지원 전에 확인하세요</h3><span id="gates-count" class="fold-count"></span></summary>
-        <p class="intro-line">지원 자격을 가르는 조건이니, 원문 문장이 내 상황과 맞는지만 확인하세요.</p>
+        <p class="intro-line" data-intro="gates">지원 자격을 가르는 조건이니, 원문 문장이 내 상황과 맞는지만 확인하세요.</p>
         <ul id="gates" class="gate-list"></ul>
       </details>
 
       <details class="card fold jump-target" id="signals-card">
         <summary><h3 id="signals-title" tabindex="-1">이 공고만의 신호</h3><span id="signals-count" class="fold-count"></span></summary>
-        <p class="intro-line">이 공고가 특히 강조하는 요구예요. 카드마다 무슨 뜻인지와 할 일을 먼저 보고, 근거 문장은 필요할 때 펼쳐 보세요.</p>
+        <p class="intro-line" data-intro="signals">이 공고가 특히 강조하는 요구예요. 카드마다 무슨 뜻인지와 할 일을 먼저 보고, 근거 문장은 필요할 때 펼쳐 보세요.</p>
         <div id="signals" class="signal-grid"></div>
       </details>
 
       <details class="card fold jump-target" id="materials-card" hidden>
         <summary><h3 id="materials-title" tabindex="-1">내 자료</h3><span id="materials-count" class="fold-count"></span></summary>
-        <p class="intro-line">내 자료에 신호마다 관련 문장이 보이는지 본 결과로, '없음'은 실력이 아니라 자료에 안 적혀 있다는 뜻이니 보강할 곳으로 읽으세요.</p>
+        <p class="intro-line" data-intro="materials">내 자료에 신호마다 관련 문장이 보이는지 본 결과로, '없음'은 실력이 아니라 자료에 안 적혀 있다는 뜻이니 보강할 곳으로 읽으세요.</p>
         <ul id="material-sources" class="material-sources" aria-label="읽은 자료"></ul>
         <div id="diagnosis-block">
           <h4 class="sub-title">신호별 근거</h4>
@@ -203,7 +203,7 @@
         </div>
         <div id="checks-block">
           <h4 class="sub-title">공통 요건이 내 자료에 보이나요</h4>
-          <p class="intro-line">자격 요건의 흔한 항목이 내 자료에 언급되는지만 본 것이니, 안 보이는 항목은 자료에 한 줄 더할지 판단하세요.</p>
+          <p class="intro-line" data-intro="requirements">자격 요건의 흔한 항목이 내 자료에 언급되는지만 본 것이니, 안 보이는 항목은 자료에 한 줄 더할지 판단하세요.</p>
           <p id="checks-empty" class="empty-state" hidden></p>
           <div id="checks" class="checks-grid"></div>
         </div>
@@ -211,19 +211,19 @@
 
       <details class="card fold jump-target" id="proposals-card" hidden>
         <summary><h3 id="proposals-title" tabindex="-1">포트폴리오 제안</h3><span id="proposals-count" class="fold-count"></span></summary>
-        <p class="intro-line">신호를 직접 보여 줄 프로젝트 2개로, 최소 버전부터 만들고 시간이 되면 확장하세요.</p>
+        <p class="intro-line" data-intro="proposals">신호를 직접 보여 줄 프로젝트 2개로, 최소 버전부터 만들고 시간이 되면 확장하세요.</p>
         <div id="proposals" class="proposal-list"></div>
       </details>
 
       <details class="card fold" id="rewrites-card" hidden>
         <summary><h3 id="rewrites-title">이력서 문장 고쳐 쓰기</h3><span id="rewrites-count" class="fold-count"></span></summary>
-        <p class="intro-line">내 자료 문장을 이 공고의 신호에 맞게 고친 예시이니, [채워 넣기]는 실제 사실로만 채우세요.</p>
+        <p class="intro-line" data-intro="rewrites">내 자료 문장을 이 공고의 신호에 맞게 고친 예시이니, [채워 넣기]는 실제 사실로만 채우세요.</p>
         <div id="rewrites"></div>
       </details>
 
       <details class="card fold" id="trends-card" hidden>
         <summary><h3 id="trends-title">회사 최근 동향</h3><span id="trends-count" class="fold-count"></span></summary>
-        <p class="intro-line">최근 회사 소식과 그로부터 짐작한 가설이니, 출처가 있는 사실과 가설을 구분해 면접 준비에 참고하세요.</p>
+        <p class="intro-line" data-intro="trends">최근 회사 소식과 그로부터 짐작한 가설이니, 출처가 있는 사실과 가설을 구분해 면접 준비에 참고하세요.</p>
         <ul id="facts" class="fact-list"></ul>
         <div id="hypotheses-wrap" hidden>
           <h4>가설</h4>
@@ -233,7 +233,7 @@
 
       <details class="card fold jump-target" id="map-card">
         <summary><h3 id="map-title" tabindex="-1">근거 문장 모아 보기</h3><span id="map-count" class="fold-count"></span></summary>
-        <p class="intro-line">신호와 걸림 조건마다 근거가 된 공고 문장만 모았어요. 공고 전체는 맨 아래 '원문 전체 보기'를 펼치면 보여요.</p>
+        <p class="intro-line" data-intro="map">신호와 걸림 조건마다 근거가 된 공고 문장만 모았어요. 공고 전체는 맨 아래 '원문 전체 보기'를 펼치면 보여요.</p>
         <div id="evidence-groups" class="evidence-groups"></div>
         <details id="original-fold" class="sub-fold original-fold">
           <summary>원문 전체 보기</summary>
@@ -243,7 +243,7 @@
 
       <details id="excluded-card" class="card fold" hidden>
         <summary><h3 id="excluded-summary">제외 0건</h3></summary>
-        <p class="intro-line">검증 규칙에 걸려 결과에서 뺀 항목이라 보통은 읽지 않아도 돼요.</p>
+        <p class="intro-line" data-intro="excluded">검증 규칙에 걸려 결과에서 뺀 항목이라 보통은 읽지 않아도 돼요.</p>
         <ul id="excluded"></ul>
       </details>
 
@@ -254,7 +254,7 @@
 
       <section class="card chat jump-target" id="chat-card" aria-labelledby="chat-title">
         <h3 id="chat-title" tabindex="-1">공고와 대화하기</h3>
-        <p class="intro-line">공고에 대해 물으면 근거 문장과 함께 답하고, 공고에 없는 내용은 없다고 답해요.</p>
+        <p class="intro-line" data-intro="chat">공고에 대해 물으면 근거 문장과 함께 답하고, 공고에 없는 내용은 없다고 답해요.</p>
         <div id="chat-log" class="chat-log" aria-live="polite"></div>
         <form id="chat-form" class="chat-form">
           <label for="chat-input" class="visually-hidden">질문</label>

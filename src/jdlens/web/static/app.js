@@ -388,6 +388,16 @@
 
   // ---------------------------------------------------------------- 결과
 
+  // 섹션 머리말: 결과 숫자를 넣은 문장이 있으면 바꾸고, 없으면 고정 문장으로 되돌린다 (A36)
+  function renderIntros(report) {
+    var intros = (report.brief && report.brief.intros) || {};
+    document.querySelectorAll("[data-intro]").forEach(function (p) {
+      if (!p.dataset.base) p.dataset.base = p.textContent;
+      var key = p.getAttribute("data-intro");
+      p.textContent = intros[key] || p.dataset.base;
+    });
+  }
+
   function renderReport(report) {
     state.report = report;
     if (report.mode) setMode(report.mode === "ai" ? "ai" : state.mode);
@@ -397,6 +407,7 @@
     renderGates(report);
     document.querySelectorAll("#results details.fold").forEach(function (d) { d.open = false; });
     renderBrief(report);
+    renderIntros(report);
     renderNotices(restNotices);
     renderSignals(report);
     renderMaterials(report);
