@@ -105,3 +105,28 @@ def test_pipeline_fills_gates_and_verify_drops_bad_ids():
 def test_deterministic():
     p = P(("required", "경력 3년 이상"), ("required", "석사 이상"))
     assert gates_of(p) == gates_of(p)
+
+
+def test_entry_level_range_is_not_a_gate():
+    """신입이 범위에 들거나 '연차 무관·신입 가능'이면 경력 연차는 걸림이 아니다 (A39)."""
+    for text in ("회사 이름∙서울 강남구∙신입-경력 4년", "신입 ~ 3년 경력의 엔지니어", "경력 3년 이상 (신입 지원 가능)",
+                 "작은 서비스라도 직접 출시해 본 분 (연차 무관, 신입 지원 가능)", "경력 무관, 5년 이상 경험이면 더 좋아요"):
+        for sec in ("intro", "required"):
+            exp = [g for g in gates_of(P((sec, text))) if g.kind == "experience"]
+            assert exp == [], (sec, text, exp)
+
+
+def test_posting_wide_entry_ok_drops_experience_gates():
+    p = P(("intro", "회사 이름∙서울∙신입-경력 4년"), ("required", "백엔드 실무 경력 4년 이상"),
+          ("required", "연차 무관, 신입 지원 가능합니다"))
+    assert [g for g in gates_of(p) if g.kind == "experience"] == []
+
+
+def test_range_label_and_max_only():
+    exp = [g for g in gates_of(P(("required", "백엔드 경력 2~5년"))) if g.kind == "experience"]
+    assert [(g.label, g.years) for g in exp] == [("경력 2~5년", 2)]
+    # 상한만 있으면 걸림이 아니다
+    assert [g for g in gates_of(P(("required", "경력 3년 이하의 주니어 엔지니어"))) if g.kind == "experience"] == []
+    # "신입 불가"는 신입 가능이 아니다
+    exp = [g for g in gates_of(P(("required", "경력 3년 이상 (신입 불가)"))) if g.kind == "experience"]
+    assert [g.years for g in exp] == [3]

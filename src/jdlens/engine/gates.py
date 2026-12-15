@@ -4,7 +4,11 @@
 - 대상 문장: 자격 요건(required) 전부, 기타(etc) 전부, 회사·팀 소개(intro)는 경력 연차만
   (소개의 "10년 이상"은 회사 업력일 수 있어 경력·경험 낱말이 함께 있을 때만).
   주요 업무·우대 사항은 보지 않는다. 문장에 "우대"·"plus"·"preferred"가 있으면 건너뛴다.
-- 경력(experience): "N년 이상", "경력 N년", "N+ years", "N~M년" (연차 하한 N을 years 로)
+- 경력(experience): "N년 이상", "경력 N년", "N+ years", "N~M년" (연차 하한 N을 years 로, 이름은 "경력 N~M년")
+  신입이 지원할 수 있으면 걸림이 아니다 (A39): "신입-경력 4년"·"신입~3년"처럼 신입이 범위에 들거나,
+  "연차 무관"·"경력 무관"·"신입 지원 가능"이 같은 문장에 있으면 그 문장에서 경력 조건을 뽑지 않는다.
+  공고의 자격 요건·기타·소개 어디에든 "연차/경력 무관"·"신입 (지원) 가능"이 있으면 경력 조건을 모두 뺀다.
+  "N년 이하/미만"만 있는 문장(상한)도 걸림이 아니다.
 - 학력(education): 학사·석사·박사 이상, 학위 소지, 대졸 이상, Bachelor's/Master's/PhD/degree.
   "학력 무관"은 걸림이 아니다.
 - 그 밖(other): 자격증, 비자·취업 자격, 병역, "~ 가능하신 분/가능자"(근무·출장·입사 조건),
@@ -26,7 +30,7 @@ _PREFERRED = re.compile(r"우대|preferred|nice to have|\bplus\b|\bbonus\b", re.
 _YEARS_PATTERNS = (
     re.compile(r"(?<!\d)(\d{1,2})\s{0,3}(?:년|years?|yrs?)\s{0,3}(?:이상|차\s{0,2}이상|以上)", re.IGNORECASE),
     re.compile(r"경력\s{0,3}(\d{1,2})\s{0,3}년"),
-    re.compile(r"(?<!\d)(\d{1,2})\s{0,3}~\s{0,3}\d{1,2}\s{0,3}년"),
+    re.compile(r"(?<!\d)(\d{1,2})\s{0,3}[~∼〜\-–]\s{0,3}\d{1,2}\s{0,3}년"),
     re.compile(r"(?<!\d)(\d{1,2})\s{0,3}\+\s{0,3}(?:years?|yrs?|년)", re.IGNORECASE),
     re.compile(r"(?:at least|minimum(?: of)?)\s{1,3}(\d{1,2})\s{1,3}(?:years?|yrs?)", re.IGNORECASE),
     re.compile(r"(?<!\d)(\d{1,2})\s{1,3}(?:years?|yrs?)\s{1,3}(?:of\s{1,3})?(?:\w+\s{1,3}){0,3}?experience", re.IGNORECASE),
@@ -34,6 +38,15 @@ _YEARS_PATTERNS = (
 _EXPERIENCE_WORD = re.compile(r"경력|경험|실무|연차|근무|experience", re.IGNORECASE)
 _INTRO_EXPERIENCE_WORD = re.compile(r"경력|실무\s{0,3}경험|experience", re.IGNORECASE)
 _DURATION_ONLY = re.compile(r"(?:\d{1,2}\s{0,3}년\s{0,3}이상\s{0,3}(?:근무\s{0,3}가능|재직))")
+# 신입도 지원 가능: 이 표현이 있으면 경력 연차는 걸림이 아니다 (A39). "신입 불가/제외"는 예외.
+_ENTRY_OK = re.compile(
+    r"신입(?!\s{0,3}(?:불가|제외|은\s{0,3}(?:불가|제외)))|(?:연차|경력|년수|연수)\s{0,3}(?:무관|상관\s{0,3}없|제한\s{0,3}없)|"
+    r"no (?:prior )?experience (?:required|needed)|entry[- ]level|new grad", re.IGNORECASE)
+_ENTRY_OK_POSTING = re.compile(
+    r"(?:연차|경력)\s{0,3}(?:무관|상관\s{0,3}없|제한\s{0,3}없)|신입\s{0,3}(?:지원\s{0,3})?(?:가능|환영)", re.IGNORECASE)
+_MAX_ONLY = re.compile(r"\d{1,2}\s{0,3}(?:년|years?)\s{0,3}(?:이하|미만|以下)|(?:up to|under|less than)\s{1,3}\d{1,2}\s{1,3}years?", re.IGNORECASE)
+_MIN_WORD = re.compile(r"이상|以上|\+|at least|minimum", re.IGNORECASE)
+_RANGE = re.compile(r"(?<!\d)(\d{1,2})\s{0,3}[~∼〜\-–]\s{0,3}(\d{1,2})\s{0,3}년")
 
 _EDU: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"박사|ph\.?\s?d|doctor(?:al|ate)", re.IGNORECASE), "박사 학위"),
@@ -71,6 +84,20 @@ def _years(text: str) -> int | None:
     return best
 
 
+def _experience_label(text: str, years: int) -> str:
+    m = _RANGE.search(text)
+    if m and int(m.group(1)) == years and int(m.group(2)) > years:
+        return f"경력 {years}~{int(m.group(2))}년"
+    return f"경력 {years}년 이상"
+
+
+def _no_experience_gate(text: str) -> bool:
+    """이 문장에서는 경력 조건을 뽑지 않는다: 신입 가능·연차 무관, 또는 상한만 있는 문장 (A39)."""
+    if _ENTRY_OK.search(text):
+        return True
+    return bool(_MAX_ONLY.search(text)) and not _MIN_WORD.search(text)
+
+
 def _add(out: list[Gate], kind: str, label: str, sid: str, years: int | None = None) -> None:
     for g in out:
         if g.kind == kind and g.label == label:
@@ -84,6 +111,8 @@ def find_gates(posting: Posting, judgements: list[SentenceJudgement] | None = No
     """공고에서 지원 걸림 조건을 찾는다 (공고 순서, 최대 MAX_GATES개)."""
     jmap = {j.sent_id: j for j in (judgements or [])}
     out: list[Gate] = []
+    entry_ok = any(_ENTRY_OK_POSTING.search(s.text) for s in posting.sentences
+                   if s.section in ("required", "etc", "intro"))
     for s in posting.sentences:
         if s.section not in ("required", "etc", "intro"):
             continue
@@ -94,12 +123,12 @@ def find_gates(posting: Posting, judgements: list[SentenceJudgement] | None = No
         # 제목 줄("자격 요건", "필수 사항")은 조건이 아니다
         if j is not None and j.cls == "info" and j.reason.startswith("정보: 제목"):
             continue
-        years = _years(text)
+        years = None if entry_ok or _no_experience_gate(text) else _years(text)
         exp_word = _INTRO_EXPERIENCE_WORD if s.section == "intro" else _EXPERIENCE_WORD
         if years is not None and exp_word.search(text) and not _DURATION_ONLY.search(text):
-            _add(out, "experience", f"경력 {years}년 이상", s.sent_id, years)
+            _add(out, "experience", _experience_label(text, years), s.sent_id, years)
         elif years is not None and s.section == "required" and not _DURATION_ONLY.search(text):
-            _add(out, "experience", f"경력 {years}년 이상", s.sent_id, years)
+            _add(out, "experience", _experience_label(text, years), s.sent_id, years)
         if s.section == "intro":
             continue
         if not _EDU_FREE.search(text):
