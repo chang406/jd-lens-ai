@@ -25,6 +25,8 @@ venv
 src/tests
 golden*/
 golden-postings
+local_samples/
+reports
 
 # 문서
 docs

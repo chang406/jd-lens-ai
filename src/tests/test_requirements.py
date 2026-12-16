@@ -102,7 +102,7 @@ def test_generic_keyword_alone_does_not_count_as_found():
     bl = load_baseline()
     checks = check_requirements(posting, classify(posting, bl), load_materials("- 데이터 전처리 스크립트 작성\n- Docker로 배포"), bl)
     by_text = {posting.text_of(c.sent_id): c for c in checks}
-    lifecycle = [c for t, c in by_text.items() if "라이프사이클" in t]
-    assert not lifecycle or lifecycle[0].status == "not_found"
+    versioning = [c for t, c in by_text.items() if "폐기 시점" in t]
+    assert versioning and versioning[0].status == "not_found"
     docker = [c for t, c in by_text.items() if "Docker" in t]
     assert docker and docker[0].status == "found"

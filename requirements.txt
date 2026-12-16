@@ -1,4 +1,4 @@
-# 정확한 버전으로 고정 (재현 가능한 Docker 빌드). 올릴 때는 /work/venv 같은 개발 환경에서
+# 정확한 버전으로 고정 (재현 가능한 Docker 빌드). 올릴 때는 .venv에서
 # 테스트를 통과시킨 뒤 `pip freeze` 값으로 함께 바꾼다.
 fastapi==0.168.0
 uvicorn[standard]==0.56.0

@@ -83,6 +83,8 @@ docker compose up
 ```
 `GET /healthz`가 `{"status":"ok","mode":"basic"|"ai"}`를 돌려줍니다.
 
+웹에 올릴 때 필요한 설정과 주의할 점은 `docs/DEPLOY.md`에 있습니다.
+
 ### 환경 변수
 | 이름 | 기본값 | 뜻 |
 |---|---|---|
@@ -118,7 +120,7 @@ docker compose up
 
 ## 테스트와 평가
 ```bash
-make test                               # pytest: API 키 없이, 외부 네트워크 차단 상태로 568개
+make test                               # pytest: API 키 없이, 외부 네트워크 차단 상태로 604개
 pytest -m e2e                           # 실제 API (키 필요, 비용 발생 — 사용자 승인 후)
 PYTHONPATH=src python -m jdlens.eval --split test --golden-dir ~/Developer/golden-postings
 make eval-compare                       # 초기 프로토타입(git 태그 v1-archive)과 같은 채점기로 비교
@@ -139,6 +141,7 @@ make eval-compare                       # 초기 프로토타입(git 태그 v1-a
 jd-lens/
 ├── PRD.md · DECISION.md · README.md · CLAUDE.md
 ├── docs/PIPELINE.md          # 자율 개발 파이프라인 설계와 실행 기록
+├── docs/DEPLOY.md            # 웹 배포 준비 사항
 ├── Dockerfile · docker-compose.yml · Makefile · requirements*.txt
 └── src/
     ├── jdlens/
@@ -152,7 +155,7 @@ jd-lens/
     │   ├── eval/             # 골든 평가 (python -m jdlens.eval)
     │   ├── web/              # FastAPI 앱, 속도 제한, static/ 화면
     │   └── data/baselines/ai_infra.yaml
-    └── tests/                # 568개 + e2e 1개
+    └── tests/                # 604개 + e2e 16개(실제 API, 기본 실행에서 빠짐)
 ```
 
 ## 한계

@@ -12,7 +12,7 @@ from pathlib import Path
 
 from jdlens.eval.golden import ClassifyFn
 
-DEFAULT_MAIN_DIR = Path("/work/prototype")  # git worktree add /work/prototype v1-archive
+DEFAULT_MAIN_DIR = Path("../jd-lens-prototype")  # git worktree add ../jd-lens-prototype v1-archive
 
 _SCRIPT = r"""
 import sys, json

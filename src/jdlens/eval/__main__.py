@@ -49,7 +49,7 @@ def run(argv: list[str] | None = None) -> int:
     ap.add_argument("--split", choices=["dev", "test", "all"], default="dev")
     ap.add_argument("--system", choices=["ours", "prototype", "both"], default="ours")
     ap.add_argument("--golden-dir", default=None)
-    ap.add_argument("--prototype-dir", default="/work/prototype", help="초기 프로토타입 체크아웃 (git worktree add <dir> v1-archive)")
+    ap.add_argument("--prototype-dir", default="../jd-lens-prototype", help="초기 프로토타입 체크아웃 (git worktree add <dir> v1-archive)")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--verbose", action="store_true", help="오분류 문장 목록 (dev만)")
     ap.add_argument("--show-test-errors", action="store_true", help="test 셋 오분류 목록도 출력")
