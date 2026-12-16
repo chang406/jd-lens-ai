@@ -169,6 +169,8 @@ class _RecordingWeb:
         if isinstance(page, dict) and page.get("text"):
             with self._lock:
                 self.pages[url] = str(page["text"])
+                if page.get("final_url"):  # 다른 주소로 옮겨졌으면 근거에는 옮겨진 주소가 적힌다 (V2)
+                    self.pages[str(page["final_url"])] = str(page["text"])
                 if self.usage is not None:
                     self.usage.pages_fetched += 1
         return page

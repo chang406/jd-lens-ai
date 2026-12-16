@@ -16,6 +16,7 @@ from jdlens.models import AnalyzeOptions, Posting
 from jdlens.pipeline import (
     AI_ONLY_NOTICE,
     NO_COMPANY_NOTICE,
+    _RecordingWeb,
     analyze,
     analyze_text,
     chat,
@@ -93,6 +94,17 @@ def test_basic_mode_is_deterministic():
     b = analyze_text(TEXT_A, materials_text=MATERIALS_A, today=TODAY)
     assert a.model_dump(exclude={"generated_at"}) == b.model_dump(exclude={"generated_at"})
     assert a.generated_at.date() == TODAY
+
+
+def test_moved_page_counts_as_read():
+    """example.com이 www.example.com으로 옮겨지면 근거에는 옮겨진 주소가 적힌다. 읽은 페이지로 쳐야 한다."""
+    class Moved:
+        def fetch_page(self, url):
+            return {"text": "본문", "final_url": "https://www.gana.example/"}
+
+    web = _RecordingWeb(Moved())
+    web.fetch_page("https://gana.example/")
+    assert set(web.snapshot()) == {"https://gana.example/", "https://www.gana.example/"}
 
 
 def test_null_provider_is_basic_mode():
