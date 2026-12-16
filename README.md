@@ -120,7 +120,7 @@ docker compose up
 
 ## 테스트와 평가
 ```bash
-make test                               # pytest: API 키 없이, 외부 네트워크 차단 상태로 632개
+make test                               # pytest: API 키 없이, 외부 네트워크 차단 상태로 633개
 pytest -m e2e                           # 실제 API (키 필요, 비용 발생 — 사용자 승인 후)
 PYTHONPATH=src python -m jdlens.eval --split test --golden-dir ~/Developer/golden-postings
 make eval-compare                       # 초기 프로토타입(git 태그 v1-archive)과 같은 채점기로 비교
@@ -155,7 +155,7 @@ jd-lens/
     │   ├── eval/             # 골든 평가 (python -m jdlens.eval)
     │   ├── web/              # FastAPI 앱, 속도 제한, static/ 화면
     │   └── data/baselines/ai_infra.yaml
-    └── tests/                # 632개 + e2e 16개(실제 API, 기본 실행에서 빠짐)
+    └── tests/                # 633개 + e2e 16개(실제 API, 기본 실행에서 빠짐)
 ```
 
 ## 한계

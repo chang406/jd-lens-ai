@@ -80,6 +80,15 @@ def test_index_and_static(client):
     assert client.get("/static/style.css").status_code == 200
 
 
+def test_browser_never_mixes_old_script_with_new_page(client):
+    """새 index.html에 캐시된 옛 app.js가 붙으면 초기화가 멈춰 '모드 확인 중'에 머문다."""
+    html = client.get("/").text
+    for name in ("app.js", "style.css"):
+        m = re.search(r'"(/static/' + re.escape(name) + r'\?v=[0-9a-f]{12})"', html)
+        assert m and client.get(m.group(1)).headers["cache-control"] == "no-cache"
+    assert client.get("/").headers["cache-control"] == "no-cache"
+
+
 def test_security_headers(client):
     for path in ("/", "/healthz", "/static/app.js"):
         h = client.get(path).headers

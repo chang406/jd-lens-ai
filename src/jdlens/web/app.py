@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -20,7 +21,7 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -300,6 +301,8 @@ def create_app(
         h["Cross-Origin-Opener-Policy"] = "same-origin"
         if request.url.path.startswith("/api/"):
             h["Cache-Control"] = "no-store"
+        else:
+            h["Cache-Control"] = "no-cache"  # 쓸 때마다 바뀌었는지 묻는다 (새 화면에 옛 스크립트가 섞이지 않게)
         # 본문은 남기지 않는다 (내 자료는 개인정보).
         log.info(
             "%s %s %s %.0fms mode=%s", request.method, request.url.path, response.status_code,
@@ -617,8 +620,13 @@ def create_app(
         )
 
     @app.get("/", include_in_schema=False)
-    def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html", media_type="text/html; charset=utf-8")
+    def index() -> Response:
+        # 화면 코드 주소에 내용 해시를 붙인다: 브라우저가 전에 받아 둔 app.js·style.css를 새 화면에 쓰지 않는다.
+        html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        for name in ("app.js", "style.css"):
+            digest = hashlib.sha256((STATIC_DIR / name).read_bytes()).hexdigest()[:12]
+            html = html.replace(f'"/static/{name}"', f'"/static/{name}?v={digest}"')
+        return Response(html, media_type="text/html; charset=utf-8")
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app
