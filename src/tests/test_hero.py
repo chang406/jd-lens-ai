@@ -24,7 +24,7 @@ def test_the_marked_sample_line_is_the_signal():
     cls = {r.posting.text_of(j.sent_id): j.cls for j in r.judgements}
     hit = HERO.select_one("figure mark").get_text()
     other_lines = [line[2:] for line in DEMO.splitlines() if line.startswith("- ") and line[2:] != hit]
-    assert {line.get_text() for line in HERO.select("figure del")} == set(other_lines)
+    assert [line.get_text() for line in HERO.select(".preview-source li")] == [hit, *other_lines]
     assert other_lines and all(cls[line] == "common" for line in other_lines)
     assert cls[hit] == "unique"
     assert [[r.posting.text_of(i) for i in s.sent_ids] for s in r.signals] == [[hit]]
