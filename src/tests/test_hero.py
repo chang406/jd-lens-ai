@@ -44,3 +44,10 @@ def test_guide_memo_comes_from_the_real_guide():
 
 def test_copy_example_is_the_first_crossed_out_line():
     assert _line(HERO.select_one(".paper .cut")) in HERO.select_one(".hero-points").get_text()
+
+
+def test_hero_states_job_scope_while_there_is_one_baseline():
+    """기준선이 하나뿐인 동안은 어느 직무에 맞는지 화면에 적는다. 기준선을 더하면 문구와 이 테스트를 함께 고친다."""
+    baselines = [p.name for p in (Path(web_app.__file__).parents[1] / "data" / "baselines").glob("*.yaml")]
+    assert baselines == ["ai_infra.yaml"]
+    assert "AI 인프라 직무 공고에 가장 잘 맞아요" in HERO.select_one(".disclaimer").get_text()
