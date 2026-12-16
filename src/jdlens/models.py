@@ -296,6 +296,8 @@ class Report(BaseModel):
     notices: list[str] = Field(default_factory=list, description="사용자에게 보일 안내 (폴백, 예산 초과 등)")
     usage: Usage = Field(default_factory=Usage)
     options: AnalyzeOptions = Field(default_factory=AnalyzeOptions)
+    pending: list[str] = Field(
+        default_factory=list, description="아직 만드는 중인 부분: signals, materials, trends, proposals, rewrites. 다 끝난 리포트는 비어 있다 (A46)")
     brief: Brief | None = Field(default=None, description="첫 화면 요약. 검증을 마친 결과로만 만든다")
     material_sources: list[MaterialSource] = Field(default_factory=list, description="내 자료 읽기 상태")
     company: str | None = Field(default=None, max_length=100, description="동향 검색에 쓴 회사 이름 (직접 입력 또는 공고에서 찾음)")

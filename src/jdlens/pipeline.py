@@ -2,20 +2,23 @@
 검증 하네스(verify)를 마지막 관문으로 통과시킨다.
 
 순서
-  classify → build_signals → (AI) 신호 이름 → 내 자료 → diagnose → (AI) 진단 → coverage
-  → (AI) 회사 동향 → propose → (AI) 제안 → (AI) 고쳐 쓰기 → verify + apply → Report
+  규칙(classify · 걸림 조건 · build_signals · 공통 요건) → (AI) 신호 이름
+  → 동시에 [(AI) 진단 | (AI) 회사 동향 | (AI) 고쳐 쓰기] → (AI) 제안 → verify + apply → Report
 
-- AI 단계는 값이 큰 것부터 돈다 (신호 → 진단 → 동향 → 제안 → 고쳐 쓰기). 비용 상한에 닿으면
-  남은 AI 단계는 건너뛰고 안내 1개를 남긴다.
+- 제안은 진단과 동향을 쓰므로 둘을 기다린다. 나머지는 서로 기다리지 않는다 (A46).
+- 단계가 끝날 때마다 `progress`로 그때까지의 리포트를 알린다. 중간 리포트도 검증을 거친다.
+- 비용 상한에 닿으면 남은 AI 단계는 건너뛰고 안내 1개를 남긴다.
 - AI 문제(공급자 오류, 형식 오류, 예산 초과, 예외)로 analyze가 예외를 던지는 일은 없다.
   엔진 결과로 마감한다.
 """
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal, Protocol
 
 from jdlens.ai import enrich
 from jdlens.ai.provider import LLMProvider, NullProvider, WebTools
@@ -54,6 +57,8 @@ from jdlens.models import (
 from jdlens.brief import make_brief
 from jdlens.verify import VerifyContext, apply, verify, verify_chat
 
+AI_PARALLEL = 3  # 한 분석이 동시에 돌리는 AI 단계 수
+PARTS = ("signals", "materials", "trends", "proposals", "rewrites")  # 리포트에서 AI가 채우는 부분
 AI_ONLY_NOTICE = "회사 동향은 AI 모드에서만 제공됩니다."
 NO_COMPANY_NOTICE = "회사 동향: 공고에서 회사 이름을 찾지 못해 건너뛰었어요. 옵션의 '회사 이름'에 적고 다시 분석해 주세요."
 SKIPPED_NOTICE = "비용 상한에 닿아 남은 AI 단계({steps})를 건너뛰고 기본 결과를 썼습니다."
@@ -139,12 +144,14 @@ class _RecordingWeb:
         self.usage = usage
         self.pages: dict[str, str] = {}
         self.searches = 0
+        self._lock = threading.Lock()  # 검색은 여러 개가 함께 돈다 (A46)
 
     def web_search(self, query: str) -> list[dict]:
         res = self.inner.web_search(query)
-        self.searches += 1
-        if self.usage is not None:
-            self.usage.web_searches += 1
+        with self._lock:
+            self.searches += 1
+            if self.usage is not None:
+                self.usage.web_searches += 1
         return res
 
     def fetch_page(self, url: str) -> dict:
@@ -161,13 +168,18 @@ def _is_ai(provider: LLMProvider | None) -> bool:
 
 
 class _AIRunner:
-    """AI 단계 실행기: 예산 확인, 예외 차단, 안내·위반 수집."""
+    """AI 단계 실행기: 예산 확인, 예외 차단, 안내·위반 수집. 여러 단계를 동시에 돌려도 된다 (A46).
+
+    안내·위반은 먼저 끝난 순서가 아니라 ORDER 순서로 모은다 (같은 응답이면 같은 리포트).
+    """
+
+    ORDER = ("name_signals", "diagnose", "trends", "propose", "rewrite")
 
     def __init__(self, provider: LLMProvider) -> None:
         self.provider = provider
-        self.notices: list[str] = []
-        self.violations: list[Violation] = []
-        self.skipped: list[str] = []
+        self._notices: dict[str, list[str]] = {}
+        self._violations: dict[str, list[Violation]] = {}
+        self._skipped: set[str] = set()
 
     @property
     def exhausted(self) -> bool:
@@ -175,23 +187,31 @@ class _AIRunner:
         return bool(usage is not None and usage.budget_exhausted)
 
     def run(self, step: str, fn: Callable[[], enrich.Enriched[Any]], fallback: Any) -> Any:
-        label = enrich.STEP_LABELS.get(step, step)
         if self.exhausted:
-            self.skipped.append(label)
+            self._skipped.add(step)
             return fallback
         try:
             res = fn()
         except Exception:  # noqa: BLE001 — AI 문제로 분석이 멈추지 않는다
-            self.notices.append(CRASH_NOTICE.format(step=label))
+            self._notices[step] = [CRASH_NOTICE.format(step=enrich.STEP_LABELS.get(step, step))]
             return fallback
-        self.notices.extend(res.notices)
-        self.violations.extend(res.violations)
+        finally:
+            release = getattr(getattr(self.provider, "meter", None), "release", None)
+            if release is not None:
+                release()
+        self._notices[step] = list(res.notices)
+        self._violations[step] = list(res.violations)
         return res.value
 
+    @property
+    def violations(self) -> list[Violation]:
+        return [v for step in self.ORDER for v in self._violations.get(step, [])]
+
     def final_notices(self) -> list[str]:
-        out = list(self.notices)
-        if self.skipped:
-            out.append(SKIPPED_NOTICE.format(steps=", ".join(self.skipped)))
+        out = [n for step in self.ORDER for n in self._notices.get(step, [])]
+        skipped = [enrich.STEP_LABELS.get(step, step) for step in self.ORDER if step in self._skipped]
+        if skipped:
+            out.append(SKIPPED_NOTICE.format(steps=", ".join(skipped)))
         return out
 
 
@@ -203,6 +223,16 @@ def _dedupe(items: list[str]) -> list[str]:
 # ---------------------------------------------------------------- analyze
 
 
+class Progress(Protocol):
+    """분석 진행 알림 (A46). 예외를 던지면 분석을 멈춘다 (사용자가 떠난 경우)."""
+
+    def __call__(self, step: str, state: Literal["start", "done"], report: Report | None = None) -> None: ...
+
+
+def _no_progress(step: str, state: str, report: Report | None = None) -> None:
+    return None
+
+
 def analyze(
     posting: Posting,
     materials_text: str | None,
@@ -212,7 +242,10 @@ def analyze(
     today: date | None = None,
     *,
     baseline: Baseline | None = None,
+    progress: Progress = _no_progress,
 ) -> Report:
+    """progress: 단계(rules, signals, materials, trends, rewrites, proposals)가 시작하고 끝날 때 부른다.
+    끝날 때는 그때까지의 리포트를 함께 준다. 중간 리포트도 검증(F9)을 거치고, 아직 없는 부분은 `pending`에 적는다."""
     today = today or date.today()
     baseline = baseline or load_baseline()
     ai_mode = _is_ai(provider)
@@ -220,118 +253,181 @@ def analyze(
     notices: list[str] = []
 
     # F2·F3 엔진
+    progress("rules", "start")
     judgements = classify(posting, baseline)
     is_posting = looks_like_posting(posting, judgements, baseline)
     gates = find_gates(posting, judgements)
     hiring = find_hiring(posting, gates)
     signals = build_signals(posting, judgements, baseline)
-    if runner is not None and signals:
-        signals = runner.run(
-            "name_signals",
-            lambda: enrich.ai_name_signals(
-                provider, posting, judgements, signals,  # type: ignore[arg-type]
-                score_fn=lambda ids: score_group(posting, judgements, ids, baseline),
-            ),
-            signals,
-        )
-    signals = fill_guides(signals, posting)
 
-    # F4 내 자료
+    # F4 내 자료 (공통 요건 확인은 신호와 관계없다)
     materials: Materials | None = None
     if materials_text and materials_text.strip():
         materials = load_materials(materials_text)
         if not materials.lines:
             materials = None
-    diagnoses: list[Diagnosis] = []
     requirement_checks: list[RequirementCheck] = []
-    cov = None
     if materials is not None:
         requirement_checks = check_requirements(posting, judgements, materials, baseline)
-        diagnoses = engine_diagnose(signals, posting, materials, baseline)
-        if runner is not None and signals:
-            diagnoses = runner.run(
-                "diagnose",
-                lambda: enrich.ai_diagnose(provider, signals, posting, materials, diagnoses),  # type: ignore[arg-type]
-                diagnoses,
-            )
-        cov = engine_coverage(signals, diagnoses)
 
-    # F7 회사 동향 (AI 전용) — 제안보다 먼저 돌려 사실을 제안에 넘긴다
+    diagnoses: list[Diagnosis] = []
     proposals: list[Proposal] = []
     facts: list[Fact] = []
     hypotheses: list[Hypothesis] = []
+    rewrites: list[Rewrite] = []
+    company = infer_company(posting, options)
     recorder: _RecordingWeb | None = None
+    want_trends = False
     if options.want_trends:
         if runner is None:
             notices.append(AI_ONLY_NOTICE)
+        elif company is None:
+            notices.append(NO_COMPANY_NOTICE)
         else:
-            company = infer_company(posting, options)
-            if company is None:
-                notices.append(NO_COMPANY_NOTICE)
-            else:
-                recorder = _RecordingWeb(web, getattr(provider, "usage", None)) if web is not None else None
-                trends = runner.run(
-                    "trends",
-                    lambda: enrich.ai_trends(provider, recorder, company, signals, today),  # type: ignore[arg-type]
-                    enrich.Trends(),
-                )
-                facts, hypotheses = list(trends.facts), list(trends.hypotheses)
+            want_trends = True
+            recorder = _RecordingWeb(web, getattr(provider, "usage", None)) if web is not None else None
 
-    # F5 제안 (동향 사실을 알면 함께 넘긴다)
-    if options.want_proposals and signals:
-        proposals = engine_propose(signals, posting, diagnoses, baseline)
-        if runner is not None:
-            proposals = runner.run(
-                "propose",
-                lambda: enrich.ai_propose(
-                    provider, signals, diagnoses, facts, proposals,  # type: ignore[arg-type]
-                    has_materials=materials is not None, posting=posting, materials=materials,
+    def build(pending: Sequence[str] = ()) -> Report:
+        """지금까지의 결과로 리포트를 만들고 검증한다. pending에 든 부분은 비워 둔다."""
+        shown = [] if "signals" in pending else signals
+        diag = [] if "signals" in pending or "materials" in pending else diagnoses
+        report = Report(
+            mode="ai" if ai_mode else "basic",
+            generated_at=datetime.combine(today, datetime.now().time()),
+            posting=posting,
+            judgements=judgements,
+            signals=shown,
+            materials=materials,
+            diagnoses=diag,
+            gates=gates,
+            hiring=hiring,
+            requirement_checks=requirement_checks,
+            looks_like_posting=is_posting,
+            coverage=engine_coverage(shown, diag) if materials is not None and "materials" not in pending else None,
+            proposals=proposals,
+            rewrites=rewrites,
+            facts=facts,
+            hypotheses=hypotheses,
+            options=options,
+            company=company,
+            pending=list(pending),
+        )
+        if runner is not None and not pending:
+            report.excluded = list(runner.violations)
+        # F9 관문: 중간 결과도 검증을 거친 것만 내보낸다
+        ctx = VerifyContext(
+            posting=posting,
+            judgements=judgements,
+            materials=materials,
+            today=today,
+            fetched_pages=dict(recorder.pages) if recorder and "trends" not in pending else {},
+        )
+        report = apply(report, verify(report, ctx))
+        report.brief = make_brief(report)
+        return report
+
+    if runner is None:
+        signals = fill_guides(signals, posting)
+        if materials is not None:
+            diagnoses = engine_diagnose(signals, posting, materials, baseline)
+        if options.want_proposals and signals:
+            proposals = engine_propose(signals, posting, diagnoses, baseline)
+        progress("rules", "done")
+    else:
+        ai = runner
+        pending = ["signals"]
+        if materials is not None:
+            pending.append("materials")
+        if want_trends:
+            pending.append("trends")
+        if options.want_proposals:
+            pending.append("proposals")
+        if materials is not None:
+            pending.append("rewrites")
+        if not signals:  # 신호가 없으면 신호에 기대는 AI 단계는 돌지 않는다
+            pending = [p for p in pending if p == "trends"]
+        progress("rules", "done", build(pending) if pending else None)
+
+        if signals:
+            progress("signals", "start")
+            signals = ai.run(
+                "name_signals",
+                lambda: enrich.ai_name_signals(
+                    provider, posting, judgements, signals,  # type: ignore[arg-type]
+                    score_fn=lambda ids: score_group(posting, judgements, ids, baseline),
                 ),
-                proposals,
+                signals,
+            )
+            signals = fill_guides(signals, posting)
+            pending.remove("signals")
+            if not signals:  # 검증에서 모두 빠졌다: 신호에 기대는 단계는 할 일이 없다
+                pending = [p for p in pending if p == "trends"]
+            progress("signals", "done", build(pending) if pending else None)
+
+        # 신호가 정해지면 내 자료·동향·고쳐 쓰기는 서로 기다릴 일이 없다. 제안만 진단과 동향을 기다린다 (A46)
+        engine_diag = engine_diagnose(signals, posting, materials, baseline) if materials is not None else []
+        jobs: dict[str, Callable[[], Any]] = {}
+        if "materials" in pending:
+            jobs["materials"] = lambda: ai.run(
+                "diagnose",
+                lambda: enrich.ai_diagnose(provider, signals, posting, materials, engine_diag),  # type: ignore[arg-type]
+                engine_diag,
+            )
+        if "trends" in pending:
+            jobs["trends"] = lambda: ai.run(
+                "trends",
+                lambda: enrich.ai_trends(provider, recorder, company, signals, today),  # type: ignore[arg-type]
+                enrich.Trends(),
+            )
+        if "rewrites" in pending:
+            jobs["rewrites"] = lambda: ai.run(
+                "rewrite",
+                lambda: enrich.ai_rewrite(provider, signals, materials),  # type: ignore[arg-type]
+                [],
             )
 
-    # F8 고쳐 쓰기 (AI 전용)
-    rewrites: list[Rewrite] = []
-    if runner is not None and materials is not None and signals:
-        rewrites = runner.run(
-            "rewrite",
-            lambda: enrich.ai_rewrite(provider, signals, materials),  # type: ignore[arg-type]
-            [],
-        )
+        def propose() -> list[Proposal]:
+            base = engine_propose(signals, posting, diagnoses, baseline)
+            return ai.run(
+                "propose",
+                lambda: enrich.ai_propose(
+                    provider, signals, diagnoses, facts, base,  # type: ignore[arg-type]
+                    has_materials=materials is not None, posting=posting, materials=materials,
+                ),
+                base,
+            )
 
-    report = Report(
-        mode="ai" if ai_mode else "basic",
-        generated_at=datetime.combine(today, datetime.now().time()),
-        posting=posting,
-        judgements=judgements,
-        signals=signals,
-        materials=materials,
-        diagnoses=diagnoses,
-        gates=gates,
-        hiring=hiring,
-        requirement_checks=requirement_checks,
-        looks_like_posting=is_posting,
-        coverage=cov,
-        proposals=proposals,
-        rewrites=rewrites,
-        facts=facts,
-        hypotheses=hypotheses,
-        options=options,
-        company=infer_company(posting, options),
-    )
-    if runner is not None:
-        report.excluded = list(runner.violations)
-        notices.extend(runner.final_notices())
+        with ThreadPoolExecutor(max_workers=AI_PARALLEL) as pool:
+            running: dict[Future[Any], str] = {}
 
-    # F9 마지막 관문
-    ctx = VerifyContext(
-        posting=posting,
-        judgements=judgements,
-        materials=materials,
-        today=today,
-        fetched_pages=dict(recorder.pages) if recorder else {},
-    )
-    report = apply(report, verify(report, ctx))
+            def start(step: str, job: Callable[[], Any]) -> None:
+                progress(step, "start")
+                running[pool.submit(job)] = step
+
+            for step, job in jobs.items():
+                start(step, job)
+            while True:
+                if "proposals" in pending and "proposals" not in running.values() \
+                        and not {"materials", "trends"} & set(pending):
+                    start("proposals", propose)
+                if not running:
+                    break
+                done, _ = wait(running, return_when=FIRST_COMPLETED)
+                for fut in sorted(done, key=lambda f: PARTS.index(running[f])):
+                    step, value = running.pop(fut), fut.result()
+                    if step == "materials":
+                        diagnoses = value
+                    elif step == "trends":
+                        facts, hypotheses = list(value.facts), list(value.hypotheses)
+                    elif step == "rewrites":
+                        rewrites = value
+                    else:
+                        proposals = value
+                    pending.remove(step)
+                    progress(step, "done", build(pending) if pending else None)
+        notices.extend(ai.final_notices())
+
+    report = build()
     # 빈 결과에는 이유를 남긴다 (신호가 없으면 V7상 제안도 만들 수 없다: 제안은 신호 ID에 연결돼야 한다)
     if not posting.sentences:
         notices.insert(0, EMPTY_POSTING_NOTICE)
@@ -343,7 +439,6 @@ def analyze(
             lead.append(COMMON_ONLY_NOTICE)
         notices[:0] = lead
     report.notices = _dedupe(notices)
-    report.brief = make_brief(report)
 
     # F11 사용량
     if ai_mode:

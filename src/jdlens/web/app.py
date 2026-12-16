@@ -7,13 +7,16 @@
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import json
 import logging
 import os
 import re
+import threading
 import time
 import unicodedata
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,7 +24,7 @@ from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -95,6 +98,19 @@ class MaterialItem:
     body: str
     note: str | None = None
     read_by: str = "code"
+
+
+NDJSON = "application/x-ndjson"
+STREAM_PING_S = 15.0
+Emit = Callable[[dict], None]
+
+
+def _silent(event: dict) -> None:
+    return None
+
+
+class ClientGone(Exception):
+    """진행 상황을 보던 사용자가 떠났다: 분석을 멈춘다."""
 
 
 class ApiError(Exception):
@@ -347,7 +363,7 @@ def create_app(
         """내부 오류는 종류만 로그에 남기고 사용자에게는 일반 안내만 보낸다."""
         try:
             return fn()
-        except ApiError:
+        except (ApiError, ClientGone):
             raise
         except Exception as e:
             log.error("internal %s", type(e).__name__)
@@ -529,7 +545,8 @@ def create_app(
 
     def _run_analyze(request: Request, posting: Posting, materials: str | None, req: AnalyzeRequest,
                      items: list[MaterialItem] | None = None,
-                     intake_notices: list[str] | None = None, reading: list[Usage] | None = None) -> dict:
+                     intake_notices: list[str] | None = None, reading: list[Usage] | None = None,
+                     emit: Emit = _silent) -> dict:
         from jdlens import pipeline  # 지연 import: 파이프라인 모듈 교체·테스트가 쉽도록
 
         if items is None:
@@ -544,15 +561,24 @@ def create_app(
         provider = make(settings)
         web = provider if (provider is not None and req.want_trends and isinstance(provider, WebTools)) else None
         request.state.mode = "ai" if provider is not None else "basic"
-        report = _guarded(lambda: pipeline.analyze(posting, _clean(materials), options, provider=provider, web=web))
+        read_notices = [AI_READ_MATERIALS.format(names=", ".join(s.name for s in sources if s.read_by == "ai"))] \
+            if any(s.read_by == "ai" for s in sources) else []
+        before = _plain_notices(intake_notices or [], None) + url_notices + read_notices
+
+        def progress(step: str, state: str, partial: Report | None = None) -> None:
+            emit({"event": "step", "step": step, "state": state})
+            if partial is not None:
+                partial.material_sources = sources
+                partial.notices = before
+                emit({"event": "report", "report": partial.model_dump(mode="json")})
+
+        report = _guarded(lambda: pipeline.analyze(
+            posting, _clean(materials), options, provider=provider, web=web, progress=progress))
         report.material_sources = sources
         for u in reading or []:  # 이미지로 된 PDF를 읽은 비용도 이 분석의 사용량이다
             for name in ("llm_calls", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd"):
                 setattr(report.usage, name, getattr(report.usage, name) + getattr(u, name))
-        read_notices = [AI_READ_MATERIALS.format(names=", ".join(s.name for s in sources if s.read_by == "ai"))] \
-            if any(s.read_by == "ai" for s in sources) else []
-        report.notices = (_plain_notices(intake_notices or [], None) + url_notices + read_notices
-                          + _plain_notices(report.notices, SIMPLE_ANALYSIS))
+        report.notices = before + _plain_notices(report.notices, SIMPLE_ANALYSIS)
         return report.model_dump(mode="json")
 
     # ---------------- 경로
@@ -561,11 +587,138 @@ def create_app(
     def healthz() -> dict:
         return {"status": "ok", "mode": _mode_available(), "version": VERSION, "dev": settings.dev_mode}
 
+    def _plan(req: AnalyzeRequest, *, link: bool, posting_file: bool, files: bool, materials: bool) -> list[dict]:
+        """이번 요청이 실제로 밟을 단계 (화면의 진행 목록, A46)."""
+        ai = settings.ai_enabled
+        steps = [("files", "올린 파일에서 글자를 꺼내는 중")] if posting_file or files else []
+        steps.append(("posting", "공고 페이지를 여는 중" if link else "공고를 문장으로 나누는 중"))
+        steps.append(("rules", "같은 직무 공고에 흔한 요건을 걸러 내는 중"))
+        if ai:
+            steps.append(("signals", "이 공고만의 신호와 가이드를 쓰는 중"))
+            if materials:
+                steps.append(("materials", "내 자료에서 신호마다 근거를 찾는 중"))
+            if req.want_trends:
+                steps.append(("trends", "회사 최근 소식을 찾아 읽는 중"))
+            if materials:
+                steps.append(("rewrites", "이력서 문장을 다듬는 중"))
+            if req.want_proposals:
+                steps.append(("proposals", "포트폴리오 제안을 쓰는 중"))
+        return [{"id": k, "label": v} for k, v in steps]
+
+    def _read_upload(name: str, data: bytes, field: str, spent: list[float], reading: list[Usage],
+                     emit: Emit) -> FileText:
+        """파일 하나를 읽는다. 못 읽으면 분석(과 AI 비용)을 시작하기 전에 어느 파일인지 알린다."""
+        left = PDF_TIME_BUDGET_S - spent[0]  # 요청 안 모든 파일이 함께 쓰는 시간 (AI가 읽는 시간은 따로 제한된다)
+        if left <= 0:
+            raise ApiError(413, "파일을 읽는 데 시간이 너무 오래 걸립니다. 내용을 복사해 붙여넣어 주세요.", field=field, file=name)
+        got: FileText | None = None
+        t0 = time.monotonic()
+        try:
+            try:
+                got = read_file(name, data, settings.max_input_chars, time_budget_s=left)
+            except NoTextError:
+                if not settings.ai_enabled:
+                    raise
+            finally:
+                spent[0] += time.monotonic() - t0
+            if got is None or (got.image_based and settings.ai_enabled):
+                emit({"event": "note", "step": "files", "text": f"{name}: 이미지로 된 PDF라 AI가 글자를 읽는 중 (10초 넘게 걸릴 수 있어요)"})
+                try:
+                    got, used = _transcribe(data)
+                    reading.append(used)
+                except FileReadError:
+                    if got is None:  # 글자가 조금이라도 있으면 그것으로 계속한다
+                        raise
+        except FileReadError as e:
+            raise ApiError(e.status, f"{name}: {e.message}", field=field, file=name) from None
+        return got
+
+    def _job(request: Request, req: AnalyzeRequest, pasted: str | None, posting_file: tuple[str, bytes] | None,
+             files: list[tuple[str, bytes]]) -> Callable[[Emit], dict]:
+        """요청 하나의 일 전체 (파일 읽기 → 공고 → 분석). 스레드에서 돈다."""
+
+        def work(emit: Emit) -> dict:
+            link = bool(_clean(req.url)) or bool(req.text and links_only(req.text))
+            emit({"event": "plan", "steps": _plan(
+                req, link=link, posting_file=posting_file is not None, files=bool(files), materials=bool(pasted or files))})
+            spent, reading = [0.0], []
+            items = [MaterialItem("text", "붙여넣은 글", pasted)] if pasted else []
+            got = None
+            if posting_file is not None or files:
+                emit({"event": "step", "step": "files", "state": "start"})
+                if posting_file is not None:
+                    got = posting_file[0], _read_upload(*posting_file, "posting", spent, reading, emit)
+                for name, data in files:
+                    text = _read_upload(name, data, "materials", spent, reading, emit)
+                    items.append(MaterialItem("file", name, text.text, text.note, text.read_by))
+                emit({"event": "step", "step": "files", "state": "done"})
+            emit({"event": "step", "step": "posting", "state": "start"})
+            posting, intake_notices = _posting_from(req.url, req.text, got)
+            emit({"event": "step", "step": "posting", "state": "done"})
+            return _run_analyze(request, posting, None, req, items, intake_notices, reading, emit)
+
+        return work
+
+    async def _respond(request: Request, work: Callable[[Emit], dict]) -> Response:
+        """Accept가 application/x-ndjson이면 진행 상황과 중간 리포트를 한 줄에 하나씩 흘려 보낸다 (A46).
+        아니면 다 끝난 리포트 하나를 JSON으로 돌려준다."""
+        if NDJSON not in request.headers.get("accept", ""):
+            return JSONResponse(await run_in_threadpool(work, _silent))
+        loop = asyncio.get_running_loop()
+        events: asyncio.Queue[dict | None] = asyncio.Queue()
+        gone = threading.Event()
+        t0 = time.perf_counter()
+
+        def push(event: dict | None) -> None:
+            try:
+                loop.call_soon_threadsafe(events.put_nowait, event)
+            except RuntimeError:  # 서버가 내려가는 중
+                gone.set()
+
+        def emit(event: dict) -> None:
+            if gone.is_set():  # 보는 사람이 떠났다: 다음 AI 단계(비용)를 시작하지 않는다
+                raise ClientGone
+            push(event)
+
+        def run() -> None:
+            outcome = "ok"
+            try:
+                push({"event": "done", "report": work(emit)})
+            except ClientGone:
+                outcome = "client gone"
+            except ApiError as e:
+                outcome = str(e.status)
+                push({"event": "error", "status": e.status, "body": {"error": e.message, **e.extra}})
+            except Exception as e:  # noqa: BLE001 — 내용은 남기지 않는다
+                outcome = type(e).__name__
+                log.error("internal %s", outcome)
+                push({"event": "error", "status": 500, "body": {"error": MSG["server"]}})
+            finally:
+                log.info("analyze stream %s %.0fms mode=%s", outcome, (time.perf_counter() - t0) * 1000,
+                         getattr(request.state, "mode", "-"))
+                push(None)
+
+        async def lines() -> AsyncIterator[str]:
+            threading.Thread(target=run, daemon=True).start()
+            try:
+                while True:
+                    try:
+                        event = await asyncio.wait_for(events.get(), STREAM_PING_S)
+                    except asyncio.TimeoutError:
+                        yield "\n"  # 중간 프록시가 조용한 연결을 끊지 않게
+                        continue
+                    if event is None:
+                        return
+                    yield json.dumps(event, ensure_ascii=False) + "\n"
+            finally:
+                gone.set()
+
+        return StreamingResponse(lines(), media_type=NDJSON, headers={"X-Accel-Buffering": "no"})
+
     @app.post("/api/analyze")
-    def analyze(req: AnalyzeRequest, request: Request) -> JSONResponse:
+    async def analyze(req: AnalyzeRequest, request: Request) -> Response:
         _check_len(req.materials, "내 자료")
-        posting, intake_notices = _posting_from(req.url, req.text)
-        return JSONResponse(_run_analyze(request, posting, req.materials, req, intake_notices=intake_notices))
+        return await _respond(request, _job(request, req, _clean(req.materials), None, []))
 
     @app.post("/api/analyze/upload")
     async def analyze_upload(
@@ -578,59 +731,18 @@ def create_app(
         company: str | None = Form(default=None, max_length=100),
         posting_file: UploadFile | None = File(default=None),
         files: list[UploadFile] | None = File(default=None),
-    ) -> JSONResponse:
+    ) -> Response:
         files = [f for f in (files or []) if f.filename]
         if len(files) > MAX_FILES:
             raise ApiError(400, f"파일은 {MAX_FILES}개까지 올릴 수 있습니다.", field="materials")
         pasted = _clean(materials)
         _check_len(pasted, "내 자료")
-        spent = 0.0  # 코드로 파일을 읽은 시간 (AI가 읽는 시간은 조각마다 따로 제한된다)
-        reading: list[Usage] = []
-
-        async def read(f: UploadFile, field: str) -> tuple[str, FileText]:
-            """파일 하나를 읽는다. 못 읽으면 분석(과 AI 비용)을 시작하기 전에 어느 파일인지 알린다."""
-            nonlocal spent
-            name = _safe_name(f.filename)
-            data = await f.read()
-            left = PDF_TIME_BUDGET_S - spent  # 요청 안 모든 파일이 함께 쓰는 시간
-            if left <= 0:
-                raise ApiError(413, "파일을 읽는 데 시간이 너무 오래 걸립니다. 내용을 복사해 붙여넣어 주세요.", field=field, file=name)
-            got: FileText | None = None
-            t0 = time.monotonic()
-            try:
-                try:
-                    got = await run_in_threadpool(
-                        read_file, name, data, settings.max_input_chars, time_budget_s=left)
-                except NoTextError:
-                    if not settings.ai_enabled:
-                        raise
-                finally:
-                    spent += time.monotonic() - t0
-                if got is None or (got.image_based and settings.ai_enabled):
-                    try:
-                        got, used = await run_in_threadpool(_transcribe, data)
-                        reading.append(used)
-                    except FileReadError:
-                        if got is None:  # 글자가 조금이라도 있으면 그것으로 계속한다
-                            raise
-            except FileReadError as e:
-                raise ApiError(e.status, f"{name}: {e.message}", field=field, file=name) from None
-            return name, got
-
-        posting_got = None
-        if posting_file is not None and posting_file.filename:
-            posting_got = await read(posting_file, "posting")
-        items: list[MaterialItem] = [MaterialItem("text", "붙여넣은 글", pasted)] if pasted else []
-        for f in files:
-            name, got = await read(f, "materials")
-            items.append(MaterialItem("file", name, got.text, got.note, got.read_by))
-        req = AnalyzeRequest(
-            want_proposals=want_proposals, want_trends=want_trends, company=company
-        )
-        # 공고 정제(AI 호출 가능)와 파이프라인은 동기 함수: 이벤트 루프를 막지 않도록 스레드에서 돌린다.
-        posting, intake_notices = await run_in_threadpool(_posting_from, url, text, posting_got)
-        result = await run_in_threadpool(_run_analyze, request, posting, None, req, items, intake_notices, reading)
-        return JSONResponse(result)
+        # 응답을 흘려 보내는 동안에는 올린 파일이 이미 닫혀 있다: 지금 메모리로 읽어 둔다
+        posting_data = (_safe_name(posting_file.filename), await posting_file.read()) \
+            if posting_file is not None and posting_file.filename else None
+        data = [(_safe_name(f.filename), await f.read()) for f in files]
+        req = AnalyzeRequest(url=url, text=text, want_proposals=want_proposals, want_trends=want_trends, company=company)
+        return await _respond(request, _job(request, req, pasted, posting_data, data))
 
     @app.post("/api/chat")
     def chat(req: ChatRequest, request: Request) -> JSONResponse:

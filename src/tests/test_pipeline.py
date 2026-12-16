@@ -140,7 +140,10 @@ def test_ai_mode_end_to_end():
     provider, web = _provider(), _web()
     r = _run_ai(provider, web)
     assert r.mode == "ai"
-    assert provider.tasks_called() == AI_TASKS  # 값이 큰 단계부터
+    called = provider.tasks_called()
+    assert sorted(called) == sorted(AI_TASKS) and called[0] == "name_signals"
+    # 제안은 진단과 동향이 끝난 뒤에 쓴다. 나머지는 동시에 돌아 순서가 정해져 있지 않다 (A46)
+    assert called.index("propose") > max(called.index("diagnose"), called.index("trends"))
 
     # 신호: AI 이름, 점수는 코드가 계산, V4 걸린 묶음은 제외
     assert [s.name for s in r.signals] == ["장애를 자동화·표준화로 잇기", "장애 대응 문서화"]

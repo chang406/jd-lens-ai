@@ -30,7 +30,7 @@
 
   // 체험용 합성 공고·이력서 (실제 회사·인물과 관계없음)
 
-  var state = { dev: false, mode: "basic", report: null, files: { posting: [], materials: [] }, busy: false, chatVisible: false };
+  var state = { dev: false, mode: "basic", report: null, files: { posting: [], materials: [] }, job: null, busy: false, chatVisible: false };
 
   // ---------------------------------------------------------------- DOM 도우미
 
@@ -173,13 +173,35 @@
     return (err && err.message) || fallback;
   }
 
-  function postJSON(url, payload) {
-    return fetch(url, {
+  var NDJSON = "application/x-ndjson";
+
+  /** 한 줄에 하나씩 오는 JSON을 받는 대로 onEvent에 넘긴다. 다 받으면 끝난다. */
+  function readEvents(res, onEvent) {
+    var reader = res.body.getReader();
+    var decoder = new TextDecoder();
+    var rest = "";
+    function take(text) {
+      var lines = (rest + text).split("\n");
+      rest = lines.pop();
+      lines.forEach(function (ln) { if (ln.trim()) onEvent(JSON.parse(ln)); });
+    }
+    function next() {
+      return reader.read().then(function (r) {
+        if (r.done) { take(decoder.decode() + "\n"); return; }
+        take(decoder.decode(r.value, { stream: true }));
+        return next();
+      });
+    }
+    return next();
+  }
+
+  function postJSON(url, payload, extra) {
+    return fetch(url, Object.assign({
       method: "POST",
-      headers: { "Content-Type": "application/json", "Accept": "application/json" },
+      headers: { "Content-Type": "application/json", "Accept": (extra && extra.accept) || "application/json" },
       body: JSON.stringify(payload),
       credentials: "same-origin"
-    }).then(function (res) { return res.ok ? res : readError(res); });
+    }, extra && extra.signal ? { signal: extra.signal } : {})).then(function (res) { return res.ok ? res : readError(res); });
   }
 
   // ---------------------------------------------------------------- 모드
@@ -382,38 +404,51 @@
     btn.setAttribute("aria-busy", on ? "true" : "false");
     btn.textContent = on ? "읽는 중…" : "분석하기";
     $("form-status").textContent = msg || "";
-    if (!on) stopProgress();
+    if (!on) stopProgress(!!msg);
   }
 
-  // 분석 중 단계 표시: 서버가 실제로 밟는 순서를 시간에 맞춰 넘긴다(정확한 진행률은 아님).
+  // 분석 중 진행 표시 (A46): 서버가 보낸 단계 목록을 그리고, 서버가 시작·끝을 알릴 때만 바꾼다.
+  // 여러 단계가 함께 돌면 여러 줄이 함께 진행 중으로 보인다.
   var progressTimer = null;
-  function startProgress(firstStep, hasMaterials) {
-    var steps = [firstStep,
-      "같은 직무 공고에 흔한 요건을 걸러 내는 중",
-      "이 회사만 강조하는 신호를 고르는 중"];
-    if (hasMaterials) steps.push("내 자료에서 근거를 찾는 중" + (state.mode === "ai" && state.files.materials.length ? " · 이미지로 된 PDF는 10초쯤 더 걸려요" : ""));
-    steps.push("인용을 원문과 한 줄씩 맞춰 보는 중");
-    if (state.mode === "ai") steps.push("AI 정리를 다듬는 중 · 20~30초쯤 걸려요");
+  function startProgress() {
+    var t0 = Date.now();
+    clear($("progress"));
+    $("progress-title").textContent = "분석하고 있어요";
+    $("progress-lead").textContent = "";
+    $("progress-time").textContent = "";
+    show($("progress-card"), true);
+    progressTimer = setInterval(function () {
+      $("progress-time").textContent = Math.round((Date.now() - t0) / 1000) + "초";
+    }, 1000);
+    scrollAndFocus($("progress-card"), $("progress-title"), "nearest");
+  }
+  function planProgress(steps) {
     var ol = $("progress");
     clear(ol);
-    steps.forEach(function (t) { ol.appendChild(el("li", null, t)); });
-    ol.hidden = false;
-    var i = 0;
-    var items = ol.children;
-    function tick() {
-      for (var k = 0; k < items.length; k++) {
-        items[k].className = k < i ? "done" : (k === i ? "now" : "");
-      }
-      if (i < items.length - 1) i += 1;
-    }
-    tick();
-    var gap = state.mode === "ai" ? 3200 : 700;
-    progressTimer = setInterval(tick, gap);
+    (steps || []).forEach(function (st) { ol.appendChild(el("li", { dataset: { step: st.id } }, el("span", null, st.label))); });
   }
-  function stopProgress() {
+  function progressItem(id) {
+    return Array.prototype.filter.call($("progress").children, function (li) { return li.dataset.step === id; })[0] || null;
+  }
+  function markProgress(id, mark) {
+    var li = progressItem(id);
+    if (!li) return;
+    li.className = mark === "done" ? "done" : "now";
+    if (mark === "done") li.setAttribute("aria-label", li.textContent + " 끝"); else li.removeAttribute("aria-label");
+  }
+  function noteProgress(id, text) {
+    var li = progressItem(id);
+    if (li) li.firstChild.textContent = text;
+  }
+  function stopProgress(finished) {
     if (progressTimer) { clearInterval(progressTimer); progressTimer = null; }
-    var ol = $("progress");
-    if (ol) ol.hidden = true;
+    // 이미 아래로 내려가 읽는 중이면 위의 카드를 지우지 않는다: 지우면 읽던 자리가 밀린다
+    if (finished && $("progress-card").getBoundingClientRect().bottom < 0) {
+      $("progress-title").textContent = "분석을 마쳤어요";
+      $("progress-lead").textContent = "";
+      return;
+    }
+    show($("progress-card"), false);
   }
 
   function showFormError(msg) {
@@ -466,6 +501,12 @@
 
   /** 새로 분석: 입력과 결과를 모두 비우고 처음 화면으로. */
   function resetAll() {
+    if (state.job) {
+      var job = state.job;
+      state.job = null;
+      job.abort();
+      setBusy(false, "");
+    }
     state.report = null;
     clear($("chat-log"));
     show($("results"), false);
@@ -518,6 +559,8 @@
     var materials = $("materials-text").value.trim();
     var files = state.files.materials;
     var req;
+    var job = new AbortController();  // "새로 분석"을 누르면 서버도 남은 일을 멈춘다
+    state.job = job;
     if (file || files.length) {
       var fd = new FormData();
       if (file) fd.append("posting_file", file, file.name); else fd.append("text", text);
@@ -526,23 +569,70 @@
       fd.append("want_trends", opts.want_trends ? "true" : "false");
       if (opts.company) fd.append("company", opts.company);
       files.forEach(function (f) { fd.append("files", f, f.name); });
-      req = fetch("/api/analyze/upload", { method: "POST", body: fd, credentials: "same-origin" })
+      req = fetch("/api/analyze/upload", {
+        method: "POST", body: fd, credentials: "same-origin", headers: { "Accept": NDJSON }, signal: job.signal
+      })
         .then(function (res) { return res.ok ? res : readError(res); });
     } else {
-      req = postJSON("/api/analyze", Object.assign({}, opts, { text: text, materials: materials || null }));
+      req = postJSON("/api/analyze", Object.assign({}, opts, { text: text, materials: materials || null }), { accept: NDJSON, signal: job.signal });
     }
 
     setBusy(true, "");
-    startProgress(link ? "공고 페이지를 여는 중" : file ? "공고 파일을 읽는 중" + (state.mode === "ai" ? " · 이미지로 된 PDF는 10초쯤 더 걸려요" : "") : "공고를 문장으로 나누는 중", !!(materials || files.length));
-    req.then(function (res) { return res.json(); })
-      .then(function (report) {
-        setBusy(false, "다 읽었어요. 아래에서 결과를 보세요.");
+    show($("results"), false);
+    startProgress();
+    var shown = false;  // 중간 결과를 이미 보여 줬는가
+    var finished = false;
+
+    function onReport(report) {
+      if (!shown) {
         collapseForm(inputSummaryText(link, file, text, report));
-        renderReport(report);
+        shown = true;
+        renderReport(report, true);
+        $("progress-lead").textContent = report.pending.length
+          ? "먼저 나온 결과를 아래에 보여 드려요. 나머지는 끝나는 대로 채워져요." : "";
+      } else {
+        renderReport(report, false);
+      }
+    }
+
+    function onEvent(ev) {
+      if (state.job !== job) return;
+      if (ev.event === "plan") planProgress(ev.steps);
+      else if (ev.event === "step") markProgress(ev.step, ev.state);
+      else if (ev.event === "note") noteProgress(ev.step, ev.text);
+      else if (ev.event === "report") onReport(ev.report);
+      else if (ev.event === "done") { finished = true; onReport(ev.report); }
+      else if (ev.event === "error") {
+        var err = new Error((ev.body && ev.body.error) || "요청을 처리하지 못했습니다.");
+        err.status = ev.status;
+        err.body = ev.body || {};
+        throw err;
+      }
+    }
+
+    req.then(function (res) { return readEvents(res, onEvent); })
+      .then(function () {
+        if (state.job !== job) return;
+        if (!finished) throw new Error("연결이 끊겨 분석을 마치지 못했어요. 다시 분석해 주세요.");
+        state.job = null;
+        setBusy(false, "다 읽었어요. 아래에서 결과를 보세요.");
+        // 처음부터 다 끝난 결과면 결과로 옮겨 준다. 읽는 중이었다면 자리를 지킨다.
+        if (!$("results").contains(document.activeElement) && window.scrollY < $("results").offsetTop) {
+          scrollAndFocus($("results"), $("results-title"));
+        }
       })
       .catch(function (err) {
+        if (state.job !== job) return;  // 새로 분석을 눌러 멈춘 요청
+        state.job = null;
         setBusy(false, "");
-        var msg = errorText(err, "요청을 처리하지 못했습니다.");
+        if (err && !err.status && window.console) console.error(err);
+        var msg = errorText(err && err.name === "TypeError" ? null : err, "서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.");
+        if (shown) {  // 반쯤 채워진 결과를 완성본처럼 남기지 않는다
+          show($("results"), false);
+          state.report = null;
+          updateFab();
+          expandForm();
+        }
         var field = err && err.body && err.body.field;
         if (field === "posting" || field === "materials") {
           // 어느 칸의 어느 파일이 문제인지 그 상자 바로 아래에 보여 준다
@@ -552,6 +642,7 @@
           return;
         }
         showFormError(msg);
+        scrollAndFocus($("form-error"), null, "center");
       });
   }
 
@@ -563,33 +654,50 @@
     document.querySelectorAll("[data-intro]").forEach(function (p) {
       if (!p.dataset.base) p.dataset.base = p.textContent;
       var key = p.getAttribute("data-intro");
-      p.textContent = intros[key] || p.dataset.base;
+      var early = key === "brief" && isPending(report, "signals");  // 신호 수가 아직 없다
+      p.textContent = (!early && intros[key]) || p.dataset.base;
     });
   }
 
-  function renderReport(report) {
+  function isPending(report, part) { return (report.pending || []).indexOf(part) >= 0; }
+
+  /** first: 새 분석의 첫 결과. 그 뒤에 오는 결과는 바뀐 곳만 다시 그려 펼친 카드와 읽던 자리를 지킨다 (A46). */
+  function renderReport(report, first) {
+    var before = first ? null : state.report;
+    function landed(part) { return !before || isPending(before, part) !== isPending(report, part); }
+    var last = !(report.pending || []).length;
     state.report = report;
     if (report.mode) setMode(report.mode === "ai" ? "ai" : state.mode);
     show($("dl-error"), false);
+    ["dl-md", "dl-json", "pdf-btn"].forEach(function (id) { $(id).disabled = !last; });
     renderMeta(report);
     var restNotices = renderPostingWarning(report);
-    renderGates(report);
-    document.querySelectorAll("#results details.fold").forEach(function (d) { d.open = false; });
+    if (first) {
+      document.querySelectorAll("#results details.fold").forEach(function (d) { d.open = false; });
+      renderGates(report);
+      clear($("chat-log"));
+    }
     renderBrief(report);
     renderIntros(report);
     renderNotices(restNotices);
-    renderSignals(report);
-    renderMaterials(report);
-    renderProposals(report);
-    renderRewrites(report);
-    renderTrends(report);
-    renderMap(report);
-    renderExcluded(report);
-    renderUsage(report);
-    clear($("chat-log"));
+    if (landed("signals")) { renderSignals(report); renderMap(report); }
+    if (landed("materials") || landed("signals")) renderMaterials(report);
+    if (landed("proposals")) renderProposals(report);
+    if (landed("rewrites")) renderRewrites(report);
+    if (landed("trends")) renderTrends(report);
+    if (last) { renderExcluded(report); renderUsage(report); }
+    else { show($("excluded-card"), false); show($("usage-card"), false); }
     show($("results"), true);
     updateFab();
-    scrollAndFocus($("results"), $("results-title"));
+    if (first) scrollAndFocus(last ? $("results") : $("progress-card"), last ? $("results-title") : $("progress-title"));
+  }
+
+  /** 아직 만드는 중인 카드: 제목 옆에 "쓰는 중…"만 보이고 안에는 한 줄을 둔다. */
+  function renderWaiting(cardId, countId, box, text) {
+    show($(cardId), true);
+    setCount(countId, "쓰는 중…");
+    clear(box);
+    box.appendChild(el(box.tagName === "UL" ? "li" : "p", { className: "waiting" }, text));
   }
 
   function fmtDate(iso) {
@@ -775,9 +883,10 @@
   /** 첫 화면: 걸림 조건 배지, 흔한 것 → 이 공고만의 것 도식, 다른 점, 지금 할 일. (문장 구성은 막대 대신 숫자 세 칸, A38) */
   function renderBrief(report) {
     var b = report.brief || { headline: "", points: [], notes: [], gate_count: 0, next_action: "", next_target: "map-card" };
+    var wait = isPending(report, "signals");
     var hl = $("brief-headline");
     clear(hl);
-    append(hl, markedHeadline(b.headline || "", b.points));
+    append(hl, wait ? el("span", { className: "waiting" }, "이 공고가 가장 강조하는 것을 찾고 있어요") : markedHeadline(b.headline || "", b.points));
 
     var badges = $("dash-badges");
     clear(badges);
@@ -796,10 +905,19 @@
     if (!common.length) cbox.appendChild(el("span", { className: "muted" }, "흔한 요건이 거의 없어요"));
     if (common.length > 10) cbox.appendChild(el("span", { className: "muted" }, "외 " + (common.length - 10) + "개"));
 
+    // 다시 그려도 펼쳐 둔 신호와 키보드 자리는 그대로 둔다
     var ol = $("brief-points");
+    var heads = Array.prototype.slice.call(ol.querySelectorAll(".tile-head"));
+    var opened = heads.map(function (h) { return h.getAttribute("aria-expanded") === "true"; });
+    var focused = heads.indexOf(document.activeElement);
     clear(ol);
     (b.points || []).forEach(function (pt) { ol.appendChild(signalTile(report, pt)); });
-    if (!(b.points || []).length) ol.appendChild(el("li", { className: "muted" }, "뚜렷한 신호를 찾지 못했어요"));
+    Array.prototype.forEach.call(ol.querySelectorAll(".tile-head"), function (h, i) {
+      if (opened[i]) h.click();
+      if (i === focused) h.focus({ preventScroll: true });
+    });
+    if (wait) ol.appendChild(el("li", { className: "waiting" }, "신호 이름과 할 일을 쓰고 있어요"));
+    else if (!(b.points || []).length) ol.appendChild(el("li", { className: "muted" }, "뚜렷한 신호를 찾지 못했어요"));
 
 
     var trust = $("dash-trust");
@@ -816,7 +934,7 @@
     var isPosting = report.looks_like_posting !== false && ((report.posting && report.posting.sentences) || []).length > 0;
     show($("dash-compare"), isPosting);
     show($("dash-comp"), renderComposition(report) && isPosting);
-    show($("dash-trust"), isPosting);
+    show($("dash-trust"), isPosting && !wait);
 
     var notes = $("brief-notes");
     clear(notes);
@@ -826,8 +944,9 @@
     });
     show(notes, notes.childNodes.length > 0);
     var a = $("brief-action");
-    a.textContent = b.next_action || "";
-    a.setAttribute("href", "#" + (b.next_target || "map-card"));
+    var deciding = wait || isPending(report, "proposals") || isPending(report, "materials");
+    a.textContent = deciding ? "결과가 모이면 가장 먼저 할 일을 골라 드릴게요" : b.next_action || "";
+    a.setAttribute("href", deciding ? "#progress-card" : "#" + (b.next_target || "map-card"));
   }
 
   // ---------------------------------------------------------------- PDF 한 장 (인쇄)
@@ -888,6 +1007,7 @@
 
   function renderSignals(report) {
     var box = $("signals");
+    if (isPending(report, "signals")) { renderWaiting("signals-card", "signals-count", box, "이 공고만의 신호와 가이드를 쓰고 있어요."); return; }
     clear(box);
     var sigs = report.signals || [];
     var cnt = $("signals-count");
@@ -1082,7 +1202,8 @@
     var card = $("materials-card");
     show(card, !!report.materials);
     if (!report.materials) return;
-    setCount("materials-count", (report.diagnoses || []).length ? coverageText(report.coverage) : "");
+    var waiting = isPending(report, "materials");
+    setCount("materials-count", waiting ? "근거 찾는 중…" : (report.diagnoses || []).length ? coverageText(report.coverage) : "");
     renderMaterialSources(report);
 
     // 신호별 근거
@@ -1091,7 +1212,7 @@
     show($("coverage"), hasDiag);
     show($("diagnosis-wrap"), hasDiag);
     show($("diagnosis-empty"), !hasDiag);
-    $("diagnosis-empty").textContent = (report.signals || []).length
+    $("diagnosis-empty").textContent = waiting ? "신호마다 내 자료에서 근거를 찾고 있어요. 아래 공통 요건은 먼저 볼 수 있어요." : (report.signals || []).length
       ? "신호별 근거를 확인하지 못했습니다. 아래 공통 요건과 위 안내를 참고해 주세요."
       : "이 공고에서 두드러지는 신호를 찾지 못해 신호별 근거 확인은 건너뛰었습니다. 아래 공통 요건 확인과 위 안내를 참고해 주세요.";
     $("coverage").textContent = hasDiag ? coverageText(report.coverage) : "";
@@ -1135,6 +1256,7 @@
   function renderProposals(report) {
     var card = $("proposals-card");
     var box = $("proposals");
+    if (isPending(report, "proposals")) { renderWaiting("proposals-card", "proposals-count", box, "신호를 보여 줄 프로젝트를 고르고 있어요."); return; }
     clear(box);
     var props = report.proposals || [];
     show(card, props.length > 0);
@@ -1167,6 +1289,7 @@
   function renderRewrites(report) {
     var card = $("rewrites-card");
     var box = $("rewrites");
+    if (isPending(report, "rewrites")) { renderWaiting("rewrites-card", "rewrites-count", box, "내 자료 문장을 다듬고 있어요."); return; }
     clear(box);
     var list = report.rewrites || [];
     show(card, list.length > 0);
@@ -1180,6 +1303,11 @@
   }
 
   function renderTrends(report) {
+    if (isPending(report, "trends")) {
+      show($("hypotheses-wrap"), false);
+      renderWaiting("trends-card", "trends-count", $("facts"), "공개된 최근 소식을 찾아 읽고 있어요.");
+      return;
+    }
     var facts = report.facts || [];
     var hyps = report.hypotheses || [];
     show($("trends-card"), facts.length > 0 || hyps.length > 0);

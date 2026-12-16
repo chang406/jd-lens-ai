@@ -125,10 +125,19 @@
             <button type="submit" id="analyze-btn" class="btn btn-primary">분석하기</button>
             <span id="form-status" class="status" role="status" aria-live="polite"></span>
           </div>
-          <ol id="progress" class="progress-steps" hidden aria-hidden="true"></ol>
           <div id="form-error" class="alert alert-error" role="alert" hidden></div>
         </form>
       </div>
+    </section>
+
+    <!-- 분석 중 진행: 서버가 단계를 시작하고 끝낼 때만 바뀐다 (A46) -->
+    <section id="progress-card" class="card progress-card" aria-labelledby="progress-title" hidden>
+      <div class="progress-head">
+        <h2 id="progress-title" tabindex="-1">분석하고 있어요</h2>
+        <span id="progress-time" class="muted" aria-hidden="true"></span>
+      </div>
+      <p id="progress-lead" class="hint" role="status"></p>
+      <ol id="progress" class="progress-steps"></ol>
     </section>
 
     <section id="results" class="results" hidden aria-labelledby="results-title">

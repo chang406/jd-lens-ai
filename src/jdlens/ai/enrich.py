@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Generic, Literal, TypeVar
@@ -802,17 +803,23 @@ def ai_trends(
                   f"## 회사\n{company}\n\n## 공고 신호\n{sig_text}", QueriesDraft, max_tokens=300)
         queries = [s.strip() for s in _dedupe(q.queries) if s.strip()][:MAX_QUERIES]
 
-        results: dict[str, dict] = {}
-        for query in queries:
+        def search(query: str) -> list[dict] | BudgetExceeded:
             try:
-                for r in web.web_search(query):
+                return web.web_search(query)
+            except BudgetExceeded as e:
+                return e
+            except Exception:  # noqa: BLE001 — 검색 하나 실패는 건너뛴다
+                return []
+
+        results: dict[str, dict] = {}
+        with ThreadPoolExecutor(max_workers=max(1, len(queries))) as pool:  # 검색끼리는 기다릴 일이 없다 (A46)
+            for found in pool.map(search, queries):  # 결과 순서는 검색어 순서 그대로
+                if isinstance(found, BudgetExceeded):
+                    raise _Fallback(BUDGET_NOTICE.format(step=label)) from None
+                for r in found:
                     url = str(r.get("url") or "")
                     if url and url not in results:
                         results[url] = r
-            except BudgetExceeded:
-                raise _Fallback(BUDGET_NOTICE.format(step=label)) from None
-            except Exception:  # noqa: BLE001 — 검색 하나 실패는 건너뛴다
-                continue
         if not results:
             return Enriched(Trends(), notices=[f"{label}: 검색 결과가 없어 건너뛰었습니다."])
 

@@ -117,12 +117,13 @@ docker compose up
 | GET | `/healthz` | 상태와 모드 |
 | POST | `/api/analyze` | `{text(글 또는 링크) \| url, materials?, want_proposals, want_trends, company?}` → 리포트 JSON |
 | POST | `/api/analyze/upload` | multipart (`posting_file` \| `text` \| `url`, 자료 `files` 최대 5개, 합계 20MB) → 리포트 JSON |
+| | 위 두 주소에 `Accept: application/x-ndjson` | 진행 단계와 중간 결과를 한 줄에 하나씩 보낸다 (A46) |
 | POST | `/api/chat` | `{posting, question}` → 근거 문장 ID가 달린 답 |
 | POST | `/api/report.md` | `{report}` → 다시 검증한 뒤 Markdown 파일 |
 
 ## 테스트와 평가
 ```bash
-make test                               # pytest: API 키 없이, 외부 네트워크 차단 상태로 666개
+make test                               # pytest: API 키 없이, 외부 네트워크 차단 상태로 678개
 pytest -m e2e                           # 실제 API (키 필요, 비용 발생 — 사용자 승인 후)
 PYTHONPATH=src python -m jdlens.eval --split test --golden-dir ~/Developer/golden-postings
 make eval-compare                       # 초기 프로토타입(git 태그 v1-archive)과 같은 채점기로 비교
@@ -157,7 +158,7 @@ jd-lens/
     │   ├── eval/             # 골든 평가 (python -m jdlens.eval)
     │   ├── web/              # FastAPI 앱, 속도 제한, static/ 화면
     │   └── data/baselines/ai_infra.yaml
-    └── tests/                # 666개 + e2e 16개(실제 API, 기본 실행에서 빠짐)
+    └── tests/                # 678개 + e2e 16개(실제 API, 기본 실행에서 빠짐)
 ```
 
 ## 한계

@@ -118,6 +118,8 @@ class CostMeter:
     """토큰을 누적하고 USD로 환산한다. `usage`(models.Usage)를 직접 갱신한다.
 
     daily·daily_cap_usd가 있으면 프로세스 전체 하루 지출 상한도 함께 본다 (F11).
+    여러 스레드가 한 계산기를 함께 쓸 수 있다 (A46): check~record 사이의 추정 비용을 스레드마다 잡아 두고,
+    다른 스레드가 쓰는 중인 몫까지 뺀 나머지로 실행당 상한을 본다.
     """
 
     def __init__(
@@ -134,8 +136,8 @@ class CostMeter:
         self.usage.budget_usd = budget_usd
         self.daily = daily
         self.daily_cap_usd = daily_cap_usd
-        self._reserved = 0.0
-        self._reserved_day: date | None = None
+        self._lock = threading.Lock()
+        self._inflight: dict[int, tuple[float, date | None]] = {}  # 스레드 → (추정 비용, 예약한 날)
 
     @property
     def remaining(self) -> float:
@@ -160,21 +162,28 @@ class CostMeter:
         max_tokens는 **실제로 요청에 보낼 값**(생각 토큰 여유 포함)을 넘긴다.
         """
         est = self.estimate(chars, max_tokens, extra_usd, extra_input_tokens)
-        if est > self.remaining + 1e-12:
-            self.usage.budget_exhausted = True
-            raise BudgetExceeded(
-                f"비용 상한 초과 예상: 추정 ${est:.4f} > 남은 ${max(self.remaining, 0):.4f}"
-            )
-        if self.daily is not None and self.daily_cap_usd is not None:
-            # 지난 호출이 record 없이(예외로) 끝났다면 그 예약은 남겨 둔다 (지출을 많게 세는 쪽이 안전)
-            self._reserved, self._reserved_day = 0.0, None
-            day = self.daily.reserve(est, self.daily_cap_usd)
-            if day is None:
+        me = threading.get_ident()
+        with self._lock:
+            # 지난 호출이 record 없이(예외로) 끝났다면 하루 누계의 예약은 남겨 둔다 (지출을 많게 세는 쪽이 안전)
+            self._inflight.pop(me, None)
+            left = self.remaining - sum(e for e, _ in self._inflight.values())
+            if est > left + 1e-12:
                 self.usage.budget_exhausted = True
-                raise BudgetExceeded(
-                    f"하루 비용 상한(${self.daily_cap_usd:.2f}) 초과 예상: 오늘 누계 ${self.daily.spent:.4f}"
-                )
-            self._reserved, self._reserved_day = est, day
+                raise BudgetExceeded(f"비용 상한 초과 예상: 추정 ${est:.4f} > 남은 ${max(left, 0):.4f}")
+            day: date | None = None
+            if self.daily is not None and self.daily_cap_usd is not None:
+                day = self.daily.reserve(est, self.daily_cap_usd)
+                if day is None:
+                    self.usage.budget_exhausted = True
+                    raise BudgetExceeded(
+                        f"하루 비용 상한(${self.daily_cap_usd:.2f}) 초과 예상: 오늘 누계 ${self.daily.spent:.4f}"
+                    )
+            self._inflight[me] = (est, day)
+
+    def release(self) -> None:
+        """이 스레드의 단계가 끝났다: 예외로 끝난 호출의 실행당 예약을 푼다."""
+        with self._lock:
+            self._inflight.pop(threading.get_ident(), None)
 
     def record(
         self,
@@ -184,18 +193,19 @@ class CostMeter:
         cache_write: int = 0,
         web_searches: int = 0,
     ) -> None:
-        u = self.usage
-        u.llm_calls += 1
-        u.input_tokens += input_tokens
-        u.cache_write_tokens += cache_write
-        u.output_tokens += output_tokens
-        u.cache_read_tokens += cache_read
         # 검색·페이지 '횟수'는 웹 도구 래퍼(pipeline._RecordingWeb)가 센다. 여기서는 비용만.
         cost = self.cost_of(input_tokens, output_tokens, cache_read, cache_write) + web_searches * WEB_SEARCH_USD
-        u.cost_usd += cost
-        if self.daily is not None:
-            self.daily.settle(self._reserved, self._reserved_day, cost)
-            self._reserved, self._reserved_day = 0.0, None
+        with self._lock:
+            u = self.usage
+            u.llm_calls += 1
+            u.input_tokens += input_tokens
+            u.cache_write_tokens += cache_write
+            u.output_tokens += output_tokens
+            u.cache_read_tokens += cache_read
+            u.cost_usd += cost
+            reserved, day = self._inflight.pop(threading.get_ident(), (0.0, None))
+            if self.daily is not None:
+                self.daily.settle(reserved, day, cost)
 
 
 # ---------------------------------------------------------------- 프로토콜
@@ -617,6 +627,12 @@ class AnthropicProvider:
         return results
 
     def web_search(self, query: str) -> list[dict]:
+        try:
+            return self._web_search(query)
+        finally:
+            self.meter.release()  # 검색은 따로 만든 스레드에서 돈다: 실패한 검색의 예약이 남지 않게 (A46)
+
+    def _web_search(self, query: str) -> list[dict]:
         """웹 검색 1회 → [{title, url, page_age}]. pause_turn이면 최대 MAX_PAUSE_CONTINUATIONS번 이어 받는다."""
         params = self._base_params(1024)
         tools = [{"type": WEB_SEARCH_TOOL_TYPE, "name": "web_search", "max_uses": 1}]
