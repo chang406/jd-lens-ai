@@ -375,12 +375,13 @@ def test_upload_without_files_url(client):
 
 def test_upload_rejects_other_types(client):
     r = client.post("/api/analyze/upload", data={"text": TEXT_A},
-                    files=[("files", ("x.docx", b"PK..", "application/octet-stream"))])
+                    files=[("files", ("x.hwp", b"HWP..", "application/octet-stream"))])
     assert r.status_code == 415
+    assert r.json()["field"] == "materials" and r.json()["file"] == "x.hwp" and "PDF로 저장" in r.json()["error"]
 
 
 def test_upload_pdf_unavailable(client, monkeypatch):
-    monkeypatch.setattr(web_app, "_pdf_available", lambda: False)
+    monkeypatch.setattr("jdlens.intake.files.pdf_available", lambda: False)
     r = client.post("/api/analyze/upload", data={"text": TEXT_A},
                     files=[("files", ("cv.pdf", b"%PDF-1.4", "application/pdf"))])
     assert r.status_code == 415 and "PDF" in r.json()["error"]
@@ -516,16 +517,21 @@ def test_report_md_download_filename(client):
     assert cd.isascii()
 
 
-def test_index_defaults_to_paste_tab_without_sample():
-    """A34: 공고 페이지 전체 붙여넣기가 기본이고, 주소 탭은 숨긴다."""
+def test_index_has_one_box_for_text_link_and_file():
+    """A41: 공고와 내 자료 모두 상자 하나로 글·링크·파일을 받는다. 방식을 고르는 탭은 없다."""
     html = (STATIC / "index.html").read_text(encoding="utf-8")
-    assert html.index('id="tab-text"') < html.index('id="tab-url"')
-    assert re.search(r'id="tab-text"[^>]*aria-selected="true"', html)
-    assert re.search(r'id="tab-url"[^>]*hidden', html)
-    assert re.search(r'id="panel-url"[^>]*hidden', html)
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert 'role="tab"' not in html
+    for which in ("posting", "materials"):
+        for part in ("box", "text", "files", "pick", "input", "error", "kind"):
+            assert f'id="{which}-{part}"' in html, (which, part)
+        assert f'setupBox("{which}")' in js
+        # 브라우저 기본 파일 칸은 보이지 않게 두고 버튼·끌어다 놓기로 연다
+        assert re.search(r'<input type="file" id="' + which + r'-input" class="visually-hidden"', html)
+    for ev in ('"dragover"', '"drop"', '"paste"'):
+        assert ev in js
     assert "Ctrl+A" in html
     assert 'id="sample-btn"' not in html
-    assert 'id="url-error"' in html
     assert 'id="gates-card"' in html and "지원 전에 확인하세요" in html
     assert 'id="brief-card"' in html and 'id="chat-fab"' in html
 
@@ -569,8 +575,9 @@ def test_clear_and_new_analysis_controls_exist():
     assert 'id="new-btn"' in html and "새로 분석" in html
     assert '$("clear-btn").addEventListener("click", clearInputs)' in js
     assert '$("new-btn").addEventListener("click", resetAll)' in js
-    for field in ("posting-text", "posting-url", "materials-text", "materials-files"):
+    for field in ("posting-text", "materials-text"):
         assert f'$("{field}").value = ""' in js
+    assert "state.files = { posting: [], materials: [] };" in js
 
 
 def test_section_intros_match_markdown_and_no_weeks_selector():

@@ -29,7 +29,7 @@
 
   // 체험용 합성 공고·이력서 (실제 회사·인물과 관계없음)
 
-  var state = { dev: false, mode: "basic", report: null, inputTab: "url", busy: false, chatVisible: false };
+  var state = { dev: false, mode: "basic", report: null, files: { posting: [], materials: [] }, busy: false, chatVisible: false };
 
   // ---------------------------------------------------------------- DOM 도우미
 
@@ -205,18 +205,169 @@
 
   // ---------------------------------------------------------------- 입력 폼
 
-  var TABS = [["url", "tab-url", "panel-url"], ["text", "tab-text", "panel-text"]];
+  // 공고와 내 자료가 같은 입력 상자를 쓴다: 글·링크는 칸에, 파일은 끌어다 놓거나 고르기 (DECISION A41).
+  // 링크인지 글인지는 서버(intake/source.py)가 정한다. 여기 정규식은 "링크로 읽을게요" 안내용이다.
+  var FILE_EXTS = [".pdf", ".docx", ".txt", ".md"];
+  var MAX_FILES = { posting: 1, materials: 5 };
+  var MAX_TOTAL_BYTES = 20 * 1024 * 1024 - 256 * 1024;  // 서버 상한에서 글 칸 몫을 남긴다
+  var MAX_LINKS = 3;
+  var LINK_RE = /https?:\/\/[^\s<>"'“”]{3,2048}/gi;
+  var BARE_LINK_RE = /^(?:[A-Za-z0-9-]{1,63}\.){1,5}[A-Za-z]{2,24}\/\S{0,2000}$|^www\.(?:[A-Za-z0-9-]{1,63}\.){1,5}[A-Za-z]{2,24}$/;
+  var LINK_LINE_RE = /^\s*(?:(?:[-*•·]\s{0,3})?[^\s:：\/][^:：\/\n]{0,19}[:：]\s{0,3})?<?https?:\/\/[^\s<>]{4,2000}>?\s*$/i;
 
-  function selectTab(name, focus) {
-    state.inputTab = name;
-    TABS.forEach(function (t) {
-      var on = t[0] === name;
-      var tab = $(t[1]);
-      tab.setAttribute("aria-selected", on ? "true" : "false");
-      tab.tabIndex = on ? 0 : -1;
-      $(t[2]).hidden = !on;
-      if (on && focus) tab.focus();
+  /** 공고 칸의 글이 사실상 링크 하나뿐이면 그 주소, 아니면 null. */
+  function postingLink() {
+    var t = $("posting-text").value.trim();
+    if (!t || t.length > 8192) return null;
+    if (BARE_LINK_RE.test(t)) return "https://" + t;
+    var m = t.match(LINK_RE);
+    return m && m.length === 1 && t.replace(LINK_RE, "").trim().length <= 150 ? m[0] : null;
+  }
+
+  function hostOf(url) {
+    try { return new URL(url).host; } catch (e) { return url; }
+  }
+
+  function setKindLine(which, text) {
+    var p = $(which + "-kind");
+    if (p.textContent !== text) p.textContent = text;
+    p.hidden = !text;
+  }
+
+  function updateKinds() {
+    var link = state.files.posting.length ? null : postingLink();
+    setKindLine("posting", link ? "링크네요. " + hostOf(link) + " 페이지를 열어서 읽을게요." : "");
+    show($("posting-count-wrap"), !link && !state.files.posting.length);
+    var n = $("materials-text").value.split("\n").filter(function (ln) { return LINK_LINE_RE.test(ln); }).length;
+    setKindLine("materials", !n ? "" : n > MAX_LINKS
+      ? "링크가 " + n + "개예요. 앞의 " + MAX_LINKS + "개만 열어서 읽을게요."
+      : "링크 " + n + "개를 열어서 읽을게요.");
+  }
+
+  function fileExt(name) {
+    var m = /\.[A-Za-z0-9]{1,8}$/.exec(name || "");
+    return m ? m[0].toLowerCase() : "";
+  }
+
+  function fileSize(n) {
+    return n >= 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + "MB" : Math.max(1, Math.round(n / 1024)) + "KB";
+  }
+
+  /** 올리기 전에 알 수 있는 문제는 바로 알려 준다. 괜찮으면 null. */
+  function fileProblem(file) {
+    var ext = fileExt(file.name);
+    if (FILE_EXTS.indexOf(ext) < 0) {
+      if (/^\.(png|jpe?g|webp|gif|heic)$/.test(ext)) return "이미지 속 글자는 아직 읽지 못해요. 내용을 글로 붙여넣어 주세요.";
+      if (/^\.(hwpx?|doc|pptx?|key|pages)$/.test(ext)) return "이 형식은 아직 바로 읽지 못해요. PDF로 저장해서 올려 주세요.";
+      return "PDF, Word(.docx), txt, md 파일만 읽을 수 있어요.";
+    }
+    if (!file.size) return "빈 파일이에요.";
+    return null;
+  }
+
+  function addFiles(which, list) {
+    var problems = [];
+    var next = which === "posting" ? [] : state.files[which].slice();
+    Array.prototype.forEach.call(list, function (f) {
+      var bad = fileProblem(f);
+      if (bad) { problems.push(f.name + ": " + bad); return; }
+      if (next.some(function (g) { return g.name === f.name && g.size === f.size && g.lastModified === f.lastModified; })) return;
+      if (next.length >= MAX_FILES[which]) {
+        problems.push(f.name + ": " + (which === "posting" ? "공고 파일은 하나만 올릴 수 있어요." : "파일은 " + MAX_FILES[which] + "개까지 올릴 수 있어요."));
+        return;
+      }
+      var other = state.files[which === "posting" ? "materials" : "posting"];
+      var total = next.concat(other, [f]).reduce(function (sum, g) { return sum + g.size; }, 0);
+      if (total > MAX_TOTAL_BYTES) { problems.push(f.name + ": 파일 합계가 20MB를 넘어요."); return; }
+      next.push(f);
     });
+    if (next.length) state.files[which] = next;
+    renderFiles(which);
+    setFieldError(which, problems.join("\n"));
+  }
+
+  function removeFile(which, file) {
+    state.files[which] = state.files[which].filter(function (f) { return f !== file; });
+    setFieldError(which, "");
+    renderFiles(which);
+    (which === "posting" ? $("posting-text") : $(which + "-pick")).focus();
+  }
+
+  function renderFiles(which, badName) {
+    var ul = $(which + "-files");
+    var files = state.files[which];
+    clear(ul);
+    files.forEach(function (f) {
+      ul.appendChild(el("li", { className: "file-chip" + (f.name === badName ? " file-bad" : "") },
+        el("span", { className: "file-ext", "aria-hidden": "true" }, fileExt(f.name).slice(1).toUpperCase()),
+        el("span", { className: "file-name" }, f.name),
+        el("span", { className: "file-size" }, fileSize(f.size)),
+        el("button", { type: "button", className: "file-remove", "aria-label": f.name + " 빼기", onclick: function () { removeFile(which, f); } }, "빼기")));
+    });
+    show(ul, files.length > 0);
+    if (which === "posting") {
+      // 공고는 하나만 분석한다: 파일이 있으면 글 칸을 접어 둔다 (쓴 글은 지우지 않는다)
+      show($("posting-text"), !files.length);
+      $("posting-pick").textContent = files.length ? "다른 파일로 바꾸기" : "파일 고르기";
+    }
+    updateKinds();
+  }
+
+  function hasFiles(ev) {
+    var types = ev.dataTransfer && ev.dataTransfer.types;
+    return !!types && Array.prototype.indexOf.call(types, "Files") >= 0;
+  }
+
+  function setupBox(which) {
+    var box = $(which + "-box");
+    var input = $(which + "-input");
+    $(which + "-pick").addEventListener("click", function () { input.click(); });
+    input.addEventListener("change", function () {
+      var picked = Array.prototype.slice.call(input.files);
+      input.value = "";  // 같은 파일을 뺐다가 다시 골라도 change가 온다
+      if (picked.length) addFiles(which, picked);
+    });
+    box.addEventListener("dragover", function (ev) {
+      if (!hasFiles(ev)) return;
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = state.busy ? "none" : "copy";
+      if (!state.busy) box.classList.add("over");
+    });
+    box.addEventListener("dragleave", function (ev) {
+      if (!ev.relatedTarget || !box.contains(ev.relatedTarget)) box.classList.remove("over");
+    });
+    box.addEventListener("drop", function (ev) {
+      box.classList.remove("over");
+      if (!hasFiles(ev)) return;
+      ev.preventDefault();
+      if (!state.busy && ev.dataTransfer.files.length) addFiles(which, ev.dataTransfer.files);
+    });
+    // 파일을 복사해 칸에 붙여넣기 (글이 함께 있으면 글이 먼저다)
+    $(which + "-text").addEventListener("paste", function (ev) {
+      var cb = ev.clipboardData;
+      if (!cb || !cb.files || !cb.files.length || cb.getData("text/plain")) return;
+      ev.preventDefault();
+      addFiles(which, cb.files);
+    });
+    $(which + "-text").addEventListener("input", function () {
+      setFieldError(which, "");
+      updateCount();
+      updateKinds();
+    });
+  }
+
+  /** 상자 밖에 떨어뜨려도 브라우저가 파일을 열며 화면을 떠나지 않게 한다. */
+  function guardWindowDrop() {
+    var depth = 0;
+    function mark(on) { document.body.classList.toggle("dragging-file", on); }
+    window.addEventListener("dragenter", function (ev) { if (hasFiles(ev)) { depth += 1; mark(true); } });
+    window.addEventListener("dragleave", function (ev) { if (hasFiles(ev)) { depth = Math.max(0, depth - 1); mark(depth > 0); } });
+    window.addEventListener("dragover", function (ev) {
+      if (!hasFiles(ev) || ev.defaultPrevented) return;
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = "none";
+    });
+    window.addEventListener("drop", function (ev) { depth = 0; mark(false); if (hasFiles(ev)) ev.preventDefault(); });
   }
 
   function syncOptionRows() {
@@ -235,8 +386,8 @@
 
   // 분석 중 단계 표시: 서버가 실제로 밟는 순서를 시간에 맞춰 넘긴다(정확한 진행률은 아님).
   var progressTimer = null;
-  function startProgress(useUrl, hasMaterials) {
-    var steps = [useUrl ? "공고 페이지를 여는 중" : "공고를 문장으로 나누는 중",
+  function startProgress(firstStep, hasMaterials) {
+    var steps = [firstStep,
       "같은 직무 공고에 흔한 요건을 걸러 내는 중",
       "이 회사만 강조하는 신호를 고르는 중"];
     if (hasMaterials) steps.push("내 자료에서 근거를 찾는 중");
@@ -270,20 +421,19 @@
     box.hidden = !msg;
   }
 
-  /** 입력 칸 바로 아래 오류. which: "text" | "url" */
+  /** 입력 상자 바로 아래 오류. which: "posting" | "materials" */
   function setFieldError(which, msg) {
-    var input = which === "url" ? $("posting-url") : $("posting-text");
     var box = $(which + "-error");
-    if (which === "url") $("url-error-text").textContent = msg || "";
-    else box.textContent = msg || "";
+    box.textContent = msg || "";
     box.hidden = !msg;
-    if (msg) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
+    if (msg) $(which + "-text").setAttribute("aria-invalid", "true"); else $(which + "-text").removeAttribute("aria-invalid");
+    $(which + "-box").classList.toggle("has-error", !!msg);
   }
 
   function clearErrors() {
     showFormError("");
-    setFieldError("text", "");
-    setFieldError("url", "");
+    setFieldError("posting", "");
+    setFieldError("materials", "");
   }
 
   function collectOptions() {
@@ -299,17 +449,17 @@
   }
 
 
-  /** 입력 칸(공고 텍스트·URL·내 자료·파일·회사 이름)과 오류를 비운다. 결과는 그대로 둔다. */
+  /** 입력 칸(공고·내 자료의 글과 파일, 회사 이름)과 오류를 비운다. 결과는 그대로 둔다. */
   function clearInputs() {
     clearErrors();
     $("posting-text").value = "";
-    $("posting-url").value = "";
     $("materials-text").value = "";
-    $("materials-files").value = "";
+    state.files = { posting: [], materials: [] };
+    renderFiles("posting");
+    renderFiles("materials");
     $("opt-company").value = "";
     updateCount();
     $("sample-status").textContent = "입력을 모두 지웠어요.";
-    selectTab("text", false);
     $("posting-text").focus();
   }
 
@@ -328,15 +478,9 @@
     scrollAndFocus($("input-card"), $("posting-text"));
   }
 
-  function inputSummaryText(useUrl, url, text, report) {
-    var parts = [];
-    if (useUrl) {
-      var host = url;
-      try { host = new URL(url).host; } catch (e) { /* 그대로 */ }
-      parts.push("공고 URL " + host);
-    } else {
-      parts.push("공고 텍스트 " + text.length.toLocaleString("ko-KR") + "자");
-    }
+  function inputSummaryText(link, file, text, report) {
+    var parts = [file ? "공고 파일 " + file.name : link ? "공고 링크 " + hostOf(link)
+      : "공고 글 " + text.length.toLocaleString("ko-KR") + "자"];
     var n = report.materials && report.materials.lines ? report.materials.lines.length : 0;
     parts.push(n ? "내 자료 " + n + "줄" : "내 자료 없음");
     return parts.join(" · ");
@@ -360,47 +504,50 @@
     ev.preventDefault();
     if (state.busy) return;
     clearErrors();
-    var url = $("posting-url").value.trim();
     var text = $("posting-text").value.trim();
-    var useUrl = state.inputTab === "url";
-    if (useUrl && !url) { setFieldError("url", "공고 주소를 넣어 주세요."); $("posting-url").focus(); return; }
-    if (!useUrl && !text) { setFieldError("text", "공고 내용을 붙여넣어 주세요."); $("posting-text").focus(); return; }
+    var file = state.files.posting[0] || null;
+    var link = file ? null : postingLink();
+    if (!file && !text) {
+      setFieldError("posting", "공고 링크나 글을 붙여넣거나 파일을 올려 주세요.");
+      $("posting-text").focus();
+      return;
+    }
 
     var opts = collectOptions();
     var materials = $("materials-text").value.trim();
-    var files = $("materials-files").files;
+    var files = state.files.materials;
     var req;
-    if (files && files.length) {
+    if (file || files.length) {
       var fd = new FormData();
-      if (useUrl) fd.append("url", url); else fd.append("text", text);
+      if (file) fd.append("posting_file", file, file.name); else fd.append("text", text);
       if (materials) fd.append("materials", materials);
       fd.append("want_proposals", opts.want_proposals ? "true" : "false");
       fd.append("want_trends", opts.want_trends ? "true" : "false");
       if (opts.company) fd.append("company", opts.company);
-      for (var i = 0; i < files.length; i++) fd.append("files", files[i], files[i].name);
+      files.forEach(function (f) { fd.append("files", f, f.name); });
       req = fetch("/api/analyze/upload", { method: "POST", body: fd, credentials: "same-origin" })
         .then(function (res) { return res.ok ? res : readError(res); });
     } else {
-      var payload = Object.assign({}, opts, { materials: materials || null });
-      if (useUrl) payload.url = url; else payload.text = text;
-      req = postJSON("/api/analyze", payload);
+      req = postJSON("/api/analyze", Object.assign({}, opts, { text: text, materials: materials || null }));
     }
 
     setBusy(true, "");
-    startProgress(useUrl, !!(materials || (files && files.length)));
+    startProgress(link ? "공고 페이지를 여는 중" : file ? "공고 파일을 읽는 중" : "공고를 문장으로 나누는 중", !!(materials || files.length));
     req.then(function (res) { return res.json(); })
       .then(function (report) {
         setBusy(false, "다 읽었어요. 아래에서 결과를 보세요.");
-        collapseForm(inputSummaryText(useUrl, url, text, report));
+        collapseForm(inputSummaryText(link, file, text, report));
         renderReport(report);
       })
       .catch(function (err) {
         setBusy(false, "");
         var msg = errorText(err, "요청을 처리하지 못했습니다.");
-        if (useUrl && err && err.body && err.body.need_text) {
-          // 오류는 URL 칸 바로 아래에, 텍스트 탭으로 바꾸는 버튼과 함께
-          setFieldError("url", msg);
-          $("posting-url").focus();
+        var field = err && err.body && err.body.field;
+        if (field === "posting" || field === "materials") {
+          // 어느 칸의 어느 파일이 문제인지 그 상자 바로 아래에 보여 준다
+          if (err.body.file) renderFiles(field, err.body.file);
+          setFieldError(field, msg);
+          scrollAndFocus($(field + "-box"), $(field + "-text").hidden ? $(field + "-pick") : $(field + "-text"), "center");
           return;
         }
         showFormError(msg);
@@ -1190,28 +1337,12 @@
     $("brief-action").addEventListener("click", onJumpLink);
     $("pdf-btn").addEventListener("click", onPdf);
     window.addEventListener("afterprint", function () { document.body.classList.remove("print-onepager"); });
-    $("tab-url").addEventListener("click", function () { selectTab("url", false); });
-    $("tab-text").addEventListener("click", function () { selectTab("text", false); });
-    document.querySelector(".tabs").addEventListener("keydown", function (ev) {
-      if (ev.key === "ArrowRight" || ev.key === "ArrowLeft" || ev.key === "Home" || ev.key === "End") {
-        ev.preventDefault();
-        // 주소 탭은 숨겼다 (A34): 보이는 탭만 오간다
-        var next = state.inputTab === "url" ? "text" : "url";
-        if (ev.key === "Home") next = "text";
-        if (ev.key === "End") next = "text";
-        if ($(next === "url" ? "tab-url" : "tab-text").hidden) next = "text";
-        selectTab(next, true);
-      }
-    });
-    $("url-to-text").addEventListener("click", function () {
-      setFieldError("url", "");
-      selectTab("text", false);
-      $("posting-text").focus();
-    });
+    setupBox("posting");
+    setupBox("materials");
+    guardWindowDrop();
     $("clear-btn").addEventListener("click", clearInputs);
     $("new-btn").addEventListener("click", resetAll);
     $("reopen-btn").addEventListener("click", expandForm);
-    $("posting-text").addEventListener("input", updateCount);
     $("opt-proposals").addEventListener("change", syncOptionRows);
     $("opt-trends").addEventListener("change", syncOptionRows);
     $("analyze-form").addEventListener("submit", onSubmit);
@@ -1219,7 +1350,8 @@
     $("dl-md").addEventListener("click", onDownloadMd);
     $("dl-json").addEventListener("click", onDownloadJson);
     $("chat-fab").addEventListener("click", onJumpLink);
-    selectTab("text", false);
+    renderFiles("posting");
+    renderFiles("materials");
     syncOptionRows();
     updateCount();
     watchChat();

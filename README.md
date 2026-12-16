@@ -103,8 +103,8 @@ docker compose up
 | `JDLENS_DEV_MODE` | `false` | `true`면 화면·Markdown에 사용량(토큰·비용) 표를 보인다 (개발자용) |
 
 ## 사용 방법
-1. 공고 페이지에서 Ctrl+A(⌘A)로 전체 선택해 복사한 글을 그대로 붙여넣습니다. 메뉴·추천 공고·푸터는 걸러 내고(A34), 추천 문구 앞 이름과 연락처는 가립니다(A35).
-2. (선택) 이력서·포폴 설명을 붙여넣거나 txt·md·pdf 파일을 올립니다. 전화번호·이메일은 가려지고, 서버에 저장되지 않습니다.
+1. 공고를 편한 방법으로 넣습니다: 링크 붙여넣기, 공고 페이지에서 Ctrl+A(⌘A)로 복사한 글 붙여넣기, PDF·Word(.docx)·txt·md 파일 끌어다 놓기(A41). 링크나 파일을 못 읽으면 분석 전에 다른 방법을 안내합니다. 메뉴·추천 공고·푸터는 걸러 내고(A34), 추천 문구 앞 이름과 연락처는 가립니다(A35).
+2. (선택) 이력서·포폴도 글, 링크(3개까지), 파일(5개, 합계 20MB까지)을 섞어서 넣을 수 있습니다. 전화번호·이메일은 가려지고, 서버에 저장되지 않습니다.
 3. **분석하기** → 맨 위 "한눈에 보기"에서 핵심과 지금 할 일을 보고, 궁금한 카드만 펼칩니다. 카드마다 맨 위 한 문장이 읽는 법을 알려 줍니다.
 4. 포트폴리오 제안은 2개이고, 각각 "최소 버전"과 "확장" 완료 기준이 있습니다. 기간은 직접 정하세요.
 5. **공고와 대화하기**에서 질문하고, 결과를 Markdown·JSON으로 내려받습니다.
@@ -113,14 +113,14 @@ docker compose up
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | GET | `/healthz` | 상태와 모드 |
-| POST | `/api/analyze` | `{url \| text, materials?, want_proposals, want_trends, company?}` → 리포트 JSON |
-| POST | `/api/analyze/upload` | multipart (자료 파일 최대 5개) → 리포트 JSON |
+| POST | `/api/analyze` | `{text(글 또는 링크) \| url, materials?, want_proposals, want_trends, company?}` → 리포트 JSON |
+| POST | `/api/analyze/upload` | multipart (`posting_file` \| `text` \| `url`, 자료 `files` 최대 5개, 합계 20MB) → 리포트 JSON |
 | POST | `/api/chat` | `{posting, question}` → 근거 문장 ID가 달린 답 |
 | POST | `/api/report.md` | `{report}` → 다시 검증한 뒤 Markdown 파일 |
 
 ## 테스트와 평가
 ```bash
-make test                               # pytest: API 키 없이, 외부 네트워크 차단 상태로 604개
+make test                               # pytest: API 키 없이, 외부 네트워크 차단 상태로 632개
 pytest -m e2e                           # 실제 API (키 필요, 비용 발생 — 사용자 승인 후)
 PYTHONPATH=src python -m jdlens.eval --split test --golden-dir ~/Developer/golden-postings
 make eval-compare                       # 초기 프로토타입(git 태그 v1-archive)과 같은 채점기로 비교
@@ -155,7 +155,7 @@ jd-lens/
     │   ├── eval/             # 골든 평가 (python -m jdlens.eval)
     │   ├── web/              # FastAPI 앱, 속도 제한, static/ 화면
     │   └── data/baselines/ai_infra.yaml
-    └── tests/                # 604개 + e2e 16개(실제 API, 기본 실행에서 빠짐)
+    └── tests/                # 632개 + e2e 16개(실제 API, 기본 실행에서 빠짐)
 ```
 
 ## 한계

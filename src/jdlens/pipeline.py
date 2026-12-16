@@ -350,12 +350,25 @@ def analyze(
     return report
 
 
-TRIM_NOTICE = "붙여넣은 글에서 메뉴·추천 공고 등 {dropped}줄을 빼고 공고 본문 {kept}줄로 분석했어요."
+TRIM_NOTICE = "{origin}에서 메뉴·추천 공고 등 {dropped}줄을 빼고 공고 본문 {kept}줄로 분석했어요."
 NO_BODY_HINT = (
     "공고 본문(주요 업무·자격 요건)을 찾지 못했어요. 일부 채용 사이트는 본문이 따로 떨어진 칸에 있어 페이지 전체 복사에 안 담겨요. "
     "공고 본문 글자 위를 한 번 클릭한 뒤 Ctrl+A(맥은 ⌘A)로 다시 복사해 붙여넣어 주세요. "
     "본문이 통째로 이미지인 공고는 아직 읽지 못해요(이미지 올리기는 준비 중이에요)."
 )
+
+
+# 같은 상황을 입력 방식에 맞게 말한다 (A41)
+ORIGIN_LABEL = {"paste": "붙여넣은 글", "url": "공고 페이지", "file": "올린 파일"}
+NO_BODY_HINT_FILE = (
+    "올린 파일에서 공고 본문(주요 업무·자격 요건)을 찾지 못했어요. 본문이 이미지로 들어 있거나 일부만 저장된 파일일 수 있어요. "
+    "결과가 이상하면 공고 내용을 복사해 붙여넣어 주세요."
+)
+NO_BODY_HINT_URL = (
+    "이 주소에서 공고 본문(주요 업무·자격 요건)을 찾지 못했어요. 본문이 따로 떨어진 칸에 있거나 이미지로 된 공고일 수 있어요. "
+    "공고 본문 글자 위를 한 번 클릭한 뒤 Ctrl+A(맥은 ⌘A)로 복사해 붙여넣거나, PDF로 저장해 올려 주세요."
+)
+_NO_BODY = {"paste": NO_BODY_HINT, "url": NO_BODY_HINT_URL, "file": NO_BODY_HINT_FILE}
 
 
 SUMMARY_VALUE_CHARS = 12  # 요약 칸 값("경력", "5년 이상", "대졸")의 길이. 실제 자격 요건 문장은 보통 20자를 넘는다
@@ -378,6 +391,8 @@ def intake_paste(
     source_url: str | None = None,
     *,
     provider_factory: Callable[[], LLMProvider | None] | None = None,
+    origin: str = "paste",
+    title: str | None = None,
 ) -> tuple[Posting, list[str]]:
     """공고 페이지 전체 복붙 → 정제 → 문장 (A34). (공고, 안내)를 돌려준다. 예외를 던지지 않는다.
 
@@ -385,6 +400,8 @@ def intake_paste(
     규칙 범위도 쓸 수 없으면 가린 글 전체를 그대로 쓴다 (지금까지와 같은 동작).
     붙여넣은 원문은 이 함수 밖으로 나가지 않는다.
     provider_factory: AI가 필요할 때만(깨끗하지 않은 글) 공급자를 만든다.
+    origin: "paste" | "url" | "file". 링크로 읽은 페이지와 올린 파일도 같은 정제를 거친다 (A41). 안내 문구만 다르다.
+    title: 페이지·파일에서 알아낸 제목. 있으면 본문에서 고른 제목 줄보다 먼저 쓴다.
     """
     masked_text, masked = mask_light(normalize_paste(text))
     lines = number_lines(masked_text)
@@ -408,16 +425,26 @@ def intake_paste(
     else:
         cap = Capture(body="\n".join(ln.text for ln in lines), body_lines=len(lines), dropped_lines=0,
                       masked=masked, trimmed_by="none")
-    posting = parse_posting(cap.body, source_url=source_url, title=cap.title)
+    posting = parse_posting(cap.body, source_url=source_url, title=title or cap.title)
     posting.meta = PostingMeta(
         company=cap.company, highlights=cap.highlights, tags=cap.tags, body_lines=cap.body_lines,
         dropped_lines=cap.dropped_lines, masked=cap.masked, trimmed_by=cap.trimmed_by,  # type: ignore[arg-type]
     )
     if cap.dropped_lines:
-        notices.append(TRIM_NOTICE.format(dropped=cap.dropped_lines, kept=cap.body_lines))
+        notices.append(TRIM_NOTICE.format(origin=ORIGIN_LABEL[origin], dropped=cap.dropped_lines, kept=cap.body_lines))
     if _missing_body(posting, cap):
-        notices.append(NO_BODY_HINT)  # A37: 본문이 iframe·이미지라 복사에 안 담긴 경우
+        notices.append(_NO_BODY[origin])  # A37: 본문이 iframe·이미지라 복사에 안 담긴 경우
     return posting, notices
+
+
+def page_lacks_posting(posting: Posting, notices: list[str]) -> bool:
+    """링크로 연 페이지에 공고 본문이 없다고 볼까 (A41). 제목 없이 글만 있는 공고는 본문이 있는 것으로 본다."""
+    if NO_BODY_HINT_URL not in notices:
+        return False
+    if any(sn.section != "intro" for sn in posting.sentences):
+        return True  # 요약 칸(경력·학력)만 있고 본문은 없는 페이지
+    baseline = load_baseline()
+    return not looks_like_posting(posting, classify(posting, baseline), baseline)
 
 
 def analyze_text(

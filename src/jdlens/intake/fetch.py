@@ -5,6 +5,7 @@
 - DNS 리바인딩 방어: 연결은 `PinnedTransport`가 그 자리에서 해석·검사한 IP로만 연다
   (URL 호스트를 IP로 바꾸고 Host 헤더·TLS SNI는 원래 호스트 이름). robots.txt·리다이렉트 모든 홉에 적용.
 - 제한: 10초, 본문 2MB(스트리밍 중 중단), text/html·text/plain만.
+  사용자가 준 링크(`allow_pdf=True`)는 PDF도 10MB까지 읽는다 (A41).
 - robots.txt (JDLensBot): 가져오기 실패(네트워크/404)면 허용.
 - 예외를 던지지 않고 FetchResult.error에 사유를 담는다.
 """
@@ -24,11 +25,16 @@ import httpx
 from bs4 import BeautifulSoup, Tag
 from pydantic import BaseModel
 
+from jdlens.intake.files import FileReadError, read_pdf
+
 USER_AGENT = "JDLensBot"
 MAX_BYTES = 2 * 1024 * 1024
 TIMEOUT_S = 10.0
 MAX_REDIRECTS = 5
 ALLOWED_TYPES = ("text/html", "text/plain")
+PDF_TYPE = "application/pdf"
+MAX_PDF_BYTES = 10 * 1024 * 1024
+MAX_PDF_CHARS = 50_000
 
 Resolver = Callable[[str], list[str]]
 
@@ -153,14 +159,15 @@ def _get_limited(
             ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
             if ctype not in (types or ALLOWED_TYPES):
                 raise _Blocked(f"허용되지 않는 콘텐츠 유형: {ctype or '(없음)'}")
+            cap = MAX_PDF_BYTES if ctype == PDF_TYPE else MAX_BYTES
             declared = resp.headers.get("content-length")
-            if declared and declared.isdigit() and int(declared) > MAX_BYTES:
-                raise _Blocked("본문이 2MB를 넘음")
+            if declared and declared.isdigit() and int(declared) > cap:
+                raise _Blocked(f"본문이 {cap // (1024 * 1024)}MB를 넘음")
             buf = bytearray()
             for chunk in resp.iter_bytes():
                 buf.extend(chunk)
-                if len(buf) > MAX_BYTES:
-                    raise _Blocked("본문이 2MB를 넘음")
+                if len(buf) > cap:
+                    raise _Blocked(f"본문이 {cap // (1024 * 1024)}MB를 넘음")
             return resp, bytes(buf), current
     raise _Blocked("리다이렉트가 너무 많음")
 
@@ -497,8 +504,16 @@ def html_to_text(html: str) -> tuple[str, str | None, date | None]:
     return text, title, published
 
 
+_META_CHARSET_RE = re.compile(rb"charset\s{0,3}=\s{0,3}[\"']?([A-Za-z0-9_\-]{2,20})", re.IGNORECASE)
+
+
 def _decode(resp: httpx.Response, body: bytes) -> str:
-    enc = resp.charset_encoding or "utf-8"
+    enc = resp.charset_encoding
+    if not enc:  # 헤더에 없으면 HTML 앞부분의 meta charset (오래된 국내 사이트의 euc-kr)
+        m = _META_CHARSET_RE.search(body[:2048])
+        enc = m.group(1).decode("ascii") if m else "utf-8"
+    if enc.lower() in ("euc-kr", "ks_c_5601-1987", "ksc5601"):
+        enc = "cp949"  # 브라우저처럼 확장 완성형까지 읽는다
     try:
         return body.decode(enc)
     except (UnicodeDecodeError, LookupError):
@@ -595,9 +610,11 @@ def _bundle_text(cl: httpx.Client, html: str, page_url: str, res: Resolver) -> s
 
 
 def fetch_url(
-    url: str, *, resolver: Resolver | None = None, transport: httpx.BaseTransport | None = None
+    url: str, *, resolver: Resolver | None = None, transport: httpx.BaseTransport | None = None,
+    allow_pdf: bool = False,
 ) -> FetchResult:
-    """transport: PinnedTransport 안쪽에 둘 전송 계층 (테스트용 MockTransport 등). 모든 홉이 IP 고정을 거친다."""
+    """allow_pdf: 사용자가 준 링크가 PDF 파일이면 글자를 꺼낸다 (동향 페이지 읽기에는 쓰지 않는다).
+    transport: PinnedTransport 안쪽에 둘 전송 계층 (테스트용 MockTransport 등). 모든 홉이 IP 고정을 거친다."""
     now = datetime.now(timezone.utc)
     res = resolver or default_resolver
     # transport를 직접 주면 httpx는 환경 변수 프록시를 쓰지 않는다 (프록시가 다시 해석하면 고정이 무의미).
@@ -606,9 +623,19 @@ def fetch_url(
         check_url(url, res)
         if not _robots_allows(cl, url, res):
             return FetchResult(url=url, fetched_at=now, error="robots.txt가 수집을 허용하지 않음")
-        resp, body, final = _get_limited(cl, url, res)
-        text_raw = _decode(resp, body)
+        if allow_pdf:
+            resp, body, final = _get_limited(
+                cl, url, res, types={*ALLOWED_TYPES, PDF_TYPE}, accept=f"text/html,text/plain,{PDF_TYPE}")
+        else:
+            resp, body, final = _get_limited(cl, url, res)
         ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
+        if ctype == PDF_TYPE:
+            try:
+                got = read_pdf(body, MAX_PDF_CHARS)
+            except FileReadError as e:
+                return FetchResult(url=url, fetched_at=now, error=f"PDF 읽기 실패: {e.status}")
+            return FetchResult(url=url, final_url=final, fetched_at=now, title=got.title, text=got.text)
+        text_raw = _decode(resp, body)
         if ctype == "text/html":
             text, title, pub = html_to_text(text_raw)
             if len(text) < THIN_PAGE_CHARS:

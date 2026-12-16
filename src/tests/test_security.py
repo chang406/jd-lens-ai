@@ -18,6 +18,7 @@ from jdlens.engine import classify as cl
 from jdlens.engine.materials import EMAIL_MASK, load_materials, mask_text
 from jdlens.intake.fetch import FetchResult
 from jdlens.intake.posting import MAX_SENTENCE_CHARS, parse_posting
+from jdlens.intake.files import PDF_MAX_PAGES, FileReadError, read_pdf
 from jdlens.web import app as web_app
 from jdlens.web.app import create_app
 from jdlens.web.ratelimit import SlidingWindowLimiter, client_key
@@ -158,16 +159,20 @@ def _upload(pdf: bytes):
 
 def test_pdf_normal_still_works():
     pytest.importorskip("pypdf")
-    assert "Python batch automation" in web_app._pdf_text(_pdf(2, LINE), 50_000)
+    assert "Python batch automation" in read_pdf(_pdf(2, LINE), 50_000).text
     assert _upload(_pdf(2, LINE)).status_code == 200
 
 
-def test_pdf_too_many_pages_rejected_fast():
+def test_pdf_too_many_pages_read_up_to_cap():
+    """긴 포트폴리오는 거절하지 않고 앞쪽만 읽고 알린다. 읽는 양은 쪽 수 상한으로 묶인다 (A41)."""
     pytest.importorskip("pypdf")
     t0 = time.perf_counter()
-    r = _upload(_pdf(web_app.PDF_MAX_PAGES + 1, LINE))
-    assert r.status_code == 413 and "쪽" in r.json()["error"]
-    assert time.perf_counter() - t0 < 2.0
+    r = _upload(_pdf(PDF_MAX_PAGES + 40, LINE))
+    assert r.status_code == 200
+    src = r.json()["material_sources"][0]
+    assert src["status"] == "read" and f"앞쪽 {PDF_MAX_PAGES}쪽까지만" in src["reason"]
+    assert read_pdf(_pdf(PDF_MAX_PAGES + 40, LINE), 50_000).text.count("Python") == PDF_MAX_PAGES
+    assert time.perf_counter() - t0 < 3.0
 
 
 def test_pdf_decompression_bomb_rejected_fast():
@@ -183,15 +188,17 @@ def test_pdf_decompression_bomb_rejected_fast():
 
 def test_pdf_time_budget_and_char_cap():
     pytest.importorskip("pypdf")
-    from jdlens.web.app import ApiError
-
-    ticks = iter(range(100))
-    with pytest.raises(ApiError) as e:  # 쪽마다 2초씩 흐르는 시계 → 5초 예산 초과
-        web_app._pdf_text(_pdf(10, LINE), 50_000, clock=lambda: 2.0 * next(ticks))
+    ticks = iter(range(100))  # 쪽마다 2초씩 흐르는 시계 → 5초 예산에서 멈추고 읽은 데까지 쓴다
+    got = read_pdf(_pdf(10, LINE), 50_000, clock=lambda: 2.0 * next(ticks))
+    assert got.text.count("Python") == 2 and "10쪽 중 앞쪽 2쪽" in got.note
+    slow = iter([0.0, 9.0, 9.0])  # 한 쪽도 못 읽고 시간이 다 되면 거절
+    with pytest.raises(FileReadError) as e:
+        read_pdf(_pdf(10, LINE), 50_000, clock=lambda: next(slow))
     assert e.value.status == 413 and "시간" in e.value.message
     # 글자 상한을 넘으면 더 읽지 않는다
-    text = web_app._pdf_text(_pdf(20, LINE * 10), 500)
-    assert 500 < len(text) < 2 * len(web_app._pdf_text(_pdf(1, LINE * 10), 50_000)) + 500
+    one = read_pdf(_pdf(1, LINE * 10), 50_000).text
+    got = read_pdf(_pdf(20, LINE * 10), 500)
+    assert 500 < len(got.text) < 2 * len(one) + 500 and got.note
 
 
 # ---------------------------------------------------------------- 문장 수·길이 상한 (웹)
