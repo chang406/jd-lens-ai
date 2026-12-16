@@ -25,6 +25,7 @@ from jdlens.engine.diagnose import coverage as engine_coverage
 from jdlens.engine.diagnose import diagnose as engine_diagnose
 from jdlens.engine.gates import find_gates
 from jdlens.engine.guide import fill_guides
+from jdlens.engine.hiring import find_hiring
 from jdlens.engine.materials import load_materials
 from jdlens.engine.propose import propose as engine_propose
 from jdlens.engine.requirements import check_requirements
@@ -222,6 +223,7 @@ def analyze(
     judgements = classify(posting, baseline)
     is_posting = looks_like_posting(posting, judgements, baseline)
     gates = find_gates(posting, judgements)
+    hiring = find_hiring(posting, gates)
     signals = build_signals(posting, judgements, baseline)
     if runner is not None and signals:
         signals = runner.run(
@@ -306,6 +308,7 @@ def analyze(
         materials=materials,
         diagnoses=diagnoses,
         gates=gates,
+        hiring=hiring,
         requirement_checks=requirement_checks,
         looks_like_posting=is_posting,
         coverage=cov,

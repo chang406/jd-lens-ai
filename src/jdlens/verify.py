@@ -39,6 +39,7 @@ P_FACT = "동향:"
 P_HYP = "가설:"
 P_GATE = "걸림조건:"
 P_REQ = "요건확인:"
+P_HIRING = "채용안내:"
 CHAT_ITEM = "대화"
 
 
@@ -231,6 +232,12 @@ def _v1_v5_gates_requirements(report: Report, ctx: VerifyContext) -> list[Violat
         unknown = [s for s in g.sent_ids if s not in known]
         if unknown:
             out.append(Violation(rule="V1", item_id=f"{P_GATE}{k}", reason=f"공고에 없는 문장 ID: {', '.join(unknown)}"))
+    for k, h in enumerate(report.hiring):
+        unknown = [s for s in h.sent_ids if s not in known]
+        if unknown:
+            out.append(Violation(rule="V1", item_id=f"{P_HIRING}{k}", reason=f"공고에 없는 문장 ID: {', '.join(unknown)}"))
+        elif not h.sent_ids and not (h.from_title and ctx.posting.title):
+            out.append(Violation(rule="V1", item_id=f"{P_HIRING}{k}", reason="근거 문장도 제목 근거도 없음"))
     line_ids = {ln.line_id for ln in ctx.materials.lines} if ctx.materials else set()
     for c in report.requirement_checks:
         item = P_REQ + c.sent_id
@@ -355,6 +362,9 @@ def apply(report: Report, violations: list[Violation]) -> Report:
     bad_gate = _ids(violations, P_GATE)
     if bad_gate:
         r.gates = [g for k, g in enumerate(r.gates) if str(k) not in bad_gate]
+    bad_hiring = _ids(violations, P_HIRING)
+    if bad_hiring:
+        r.hiring = [h for k, h in enumerate(r.hiring) if str(k) not in bad_hiring]
     bad_req = _ids(violations, P_REQ)
     if bad_req:
         r.requirement_checks = [c for c in r.requirement_checks if c.sent_id not in bad_req]

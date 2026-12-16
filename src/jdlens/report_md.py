@@ -26,6 +26,8 @@ RULE_LABELS = {
     "V7": "연결·완료 기준",
 }
 # 섹션마다 한 문장 소개: 무엇을 다루고 어떻게 읽으면 되는지 (DECISION A18). 웹 화면(app.js)과 같은 문장이다.
+HIRING_KIND_LABELS = {"entry": "지원 자격", "employment": "고용 형태"}
+
 SECTION_INTROS = {
     "brief": "흔한 요건은 걸러 내고 이 공고만의 신호를 원문 근거와 함께 모았어요. 신호를 누르면 근거 문장이 펼쳐져요.",
     "gates": "지원 자격을 가르는 조건이니, 원문 문장이 내 상황과 맞는지만 확인하세요.",
@@ -146,7 +148,7 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
     w("")
 
     # ---- 지원 걸림 조건 (맨 위)
-    if report.gates:
+    if report.gates or report.hiring:
         w("## 지원 전에 확인할 조건")
         w("")
         w(_intro(b, "gates"))
@@ -154,6 +156,14 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
         for g in report.gates:
             w(f"- **{_esc(g.label)}** ({GATE_KIND_LABELS.get(g.kind, g.kind)})")
             for sid in g.sent_ids:
+                q = _quote_sent(report, sid)
+                if q:
+                    w(f"  {q}")
+        for h in report.hiring:
+            w(f"- **{_esc(h.label)}** ({HIRING_KIND_LABELS.get(h.kind, h.kind)}) — {_esc(h.action)}")
+            if h.from_title and report.posting.title:
+                w(f"  > {_esc(report.posting.title)} `[공고 제목]`")
+            for sid in h.sent_ids:
                 q = _quote_sent(report, sid)
                 if q:
                     w(f"  {q}")

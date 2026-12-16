@@ -139,6 +139,16 @@ class Gate(BaseModel):
     years: int | None = None
 
 
+class HiringNote(BaseModel):
+    """지원 자격·고용 형태 안내: "신입 지원 가능", "인턴 6개월 · 전환형" (A42). 걸림 조건도 신호도 아니다."""
+
+    kind: Literal["entry", "employment"]
+    label: str = Field(max_length=60)
+    sent_ids: list[str] = Field(default_factory=list, description="근거 문장 ID")
+    from_title: bool = Field(default=False, description="공고 제목도 근거다. 문장 ID가 없으면 반드시 True")
+    action: str = Field(default="", max_length=200, description="지원자가 할 일 (한두 문장)")
+
+
 class RequirementCheck(BaseModel):
     """공통 요건(자격 요건의 흔한 문장)을 내 자료가 언급하는지. 판정이 아니라 '자료에 보이는가'다."""
 
@@ -273,6 +283,7 @@ class Report(BaseModel):
     )
     diagnoses: list[Diagnosis] = Field(default_factory=list)
     gates: list[Gate] = Field(default_factory=list, description="지원 걸림 조건 (맨 위 경고)")
+    hiring: list[HiringNote] = Field(default_factory=list, description="신입 지원 가능·고용 형태 (A42)")
     requirement_checks: list[RequirementCheck] = Field(default_factory=list, description="공통 요건이 내 자료에 보이는가")
     looks_like_posting: bool = Field(default=True, description="입력이 채용공고처럼 보이는가")
     coverage: Coverage | None = None

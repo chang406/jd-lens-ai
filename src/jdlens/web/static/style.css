@@ -777,6 +777,13 @@ details.fold[open] > *:not(summary) { animation: rise .3s var(--ease) both; }
 .gate-head strong, .gate-head b { color: var(--redpen); }
 #gates-title::before { content: "!"; display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 8px; border: 2px solid var(--redpen); color: var(--redpen); border-radius: 50%; font-size: .85rem; vertical-align: 2px; }
 
+/* 신입 지원 가능·고용 형태 (A42): 막는 조건이 아니라서 빨간 펜 대신 남색 꼬리표 */
+.hiring-badge { display: inline-block; padding: 4px 13px; border: 2px solid var(--primary); border-radius: 6px; background: var(--primary-soft); color: var(--primary); font-weight: 700; font-size: .9rem; text-decoration: none; }
+.badge-hiring { background: var(--primary-soft); color: var(--primary); }
+.gate.hiring .gate-head strong { color: var(--primary); }
+.hiring-action { margin: 6px 0 0; font-weight: 650; }
+#gates-card.no-gates #gates-title::before { content: "i"; border-color: var(--primary); color: var(--primary); }
+
 /* 신호 카드(자세히): 오려 둔 쪽지 */
 .signal { background: var(--paper); }
 .signal.level-strong, .signal.level-medium { box-shadow: var(--shadow); }
@@ -834,6 +841,7 @@ input:focus, textarea:focus { border-color: var(--ink); }
   .op-headline { background: none; }
   .op-sig strong { background: linear-gradient(transparent 58%, #fff07a 58%); }
   .op-sig blockquote { border-left-color: #1f2433; }
+  .op-badges .hiring-badge { color: #1f3a8a; border: 1.5pt solid #1f3a8a; background: #fff; }
   .op-badges .gate-badge { color: #c0392b; border: 1.5pt solid #c0392b; background: #fff; transform: none; }
   .op-common p { text-decoration: line-through; text-decoration-color: #999; }
   .op-col h2, .op-props h2 { border-bottom: 1.5pt solid #1f2433; }

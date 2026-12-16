@@ -10,6 +10,7 @@
   var CLS = { unique: "고유", common: "공통", info: "정보" };
   // 판정은 "자료에 근거 문장이 보이는가"만 본다: 실력 평가처럼 읽히지 않게 '근거 있음'으로 쓴다
   var VERDICT = { proven: "근거 있음", partial: "일부", missing: "없음" };
+  var HIRING_KIND = { entry: "지원 자격", employment: "고용 형태" };
   var GATE_KIND = { experience: "경력", education: "학력", other: "조건" };
   var SECTION = { intro: "회사·팀 소개", duties: "주요 업무", required: "자격 요건", preferred: "우대 사항", etc: "기타" };
   var SECTION_ORDER = ["intro", "duties", "required", "preferred", "etc"];
@@ -630,8 +631,11 @@
     var gates = report.gates || [];
     var ul = $("gates");
     clear(ul);
-    show($("gates-card"), gates.length > 0);
-    setCount("gates-count", gates.length ? gates.length + "건" : "");
+    var hiring = report.hiring || [];
+    var total = gates.length + hiring.length;
+    show($("gates-card"), total > 0);
+    $("gates-card").classList.toggle("no-gates", !gates.length);
+    setCount("gates-count", total ? total + "건" : "");
     gates.forEach(function (g) {
       var quotes = el("ul", { className: "evidence" });
       (g.sent_ids || []).forEach(function (sid) {
@@ -642,6 +646,25 @@
         el("div", { className: "gate-head" },
           el("span", { className: "badge badge-gate" }, GATE_KIND[g.kind] || "조건"),
           el("strong", null, g.label)),
+        quotes.childNodes.length ? quotes : null));
+    });
+    // 신입 지원 가능·고용 형태 (A42): 걸림이 아니므로 빨간색을 쓰지 않는다
+    hiring.forEach(function (h) {
+      var quotes = el("ul", { className: "evidence" });
+      if (h.from_title && report.posting && report.posting.title) {
+        quotes.appendChild(el("li", { className: "src-quote" },
+          el("span", { className: "quote-src" }, el("span", { className: "verified" }, "공고 원문"), " · ", el("span", { className: "section-tag" }, "제목")),
+          el("q", { className: "quote-text" }, report.posting.title)));
+      }
+      (h.sent_ids || []).forEach(function (sid) {
+        var q = postingQuote(report, sid);
+        if (q) quotes.appendChild(el("li", { className: "src-quote" }, q));
+      });
+      ul.appendChild(el("li", { className: "gate hiring" },
+        el("div", { className: "gate-head" },
+          el("span", { className: "badge badge-hiring" }, HIRING_KIND[h.kind] || "안내"),
+          el("strong", null, h.label)),
+        h.action ? el("p", { className: "hiring-action" }, h.action) : null,
         quotes.childNodes.length ? quotes : null));
     });
   }
@@ -760,7 +783,10 @@
     (report.gates || []).forEach(function (g) {
       badges.appendChild(el("a", { href: "#gates-card", className: "gate-badge", onclick: onJumpLink }, g.label));
     });
-    show(badges, (report.gates || []).length > 0);
+    (report.hiring || []).forEach(function (h) {
+      badges.appendChild(el("a", { href: "#gates-card", className: "hiring-badge", onclick: onJumpLink }, h.label));
+    });
+    show(badges, badges.childNodes.length > 0);
 
     var common = commonItems(report);
     var cbox = $("dash-common");
@@ -814,8 +840,10 @@
       el("h1", null, "JD-Lens 한 장 요약"),
       el("p", null, [p.title, "기준일 " + fmtDate(report.generated_at)].filter(function (x) { return x; }).join(" · "))));
     box.appendChild(el("p", { className: "op-headline" }, markedHeadline(b.headline || "", b.points)));
-    if ((report.gates || []).length) {
-      box.appendChild(el("div", { className: "op-badges" }, report.gates.map(function (g) { return el("span", { className: "gate-badge" }, g.label); })));
+    if ((report.gates || []).length || (report.hiring || []).length) {
+      box.appendChild(el("div", { className: "op-badges" },
+        (report.gates || []).map(function (g) { return el("span", { className: "gate-badge" }, g.label); }),
+        (report.hiring || []).map(function (h) { return el("span", { className: "hiring-badge" }, h.label); })));
     }
     var sigs = el("div", { className: "op-col" }, el("h2", null, "이 공고만의 신호"));
     (b.points || []).forEach(function (pt) {
@@ -971,6 +999,7 @@
     clear(box);
     var groups = [];
     (report.gates || []).forEach(function (g) { groups.push({ title: "걸림 조건 · " + g.label, cls: "grp-gate", ids: g.sent_ids || [] }); });
+    (report.hiring || []).forEach(function (h) { groups.push({ title: (HIRING_KIND[h.kind] || "안내") + " · " + h.label, cls: "grp-hiring", ids: h.sent_ids || [] }); });
     var b = report.brief || { points: [] };
     var order = (b.points || []).map(function (p) { return p.signal_id; });
     var sigs = (report.signals || []).slice().sort(function (x, y) {
@@ -1009,7 +1038,7 @@
     var marks = {};
     function mark(sid) { marks[sid] = true; }
     (report.signals || []).forEach(function (s) { (s.sent_ids || []).forEach(mark); });
-    (report.gates || []).forEach(function (g) { (g.sent_ids || []).forEach(mark); });
+    (report.gates || []).concat(report.hiring || []).forEach(function (g) { (g.sent_ids || []).forEach(mark); });
     var bySection = {};
     ((report.posting && report.posting.sentences) || []).forEach(function (s) {
       (bySection[s.section] = bySection[s.section] || []).push(s);

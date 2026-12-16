@@ -91,6 +91,9 @@ def section_intros(report: Report) -> dict[str, str]:
     if report.gates:
         out["gates"] = (f"자격이 안 맞는 공고에 시간을 쓰지 않도록, 지원을 가르는 조건 {len(report.gates)}개를 "
                         "먼저 보여 드려요. 원문 문장이 내 상황과 맞는지만 확인하세요.")
+    elif report.hiring:
+        out["gates"] = ("지원해도 되는 자리인지 망설이기 쉬워요. 누가 지원할 수 있고 어떤 형태로 일하는지 "
+                        "공고에 적힌 것만 모았으니, 원문 문장이 내 상황과 맞는지 확인하세요.")
     if report.materials is not None and report.diagnoses:
         seen = sum(1 for d in report.diagnoses if d.verdict != "missing")
         out["materials"] = (f"내 자료가 이 회사에 맞는지는 감으로 알기 어려워서, 신호 {len(report.diagnoses)}개마다 "

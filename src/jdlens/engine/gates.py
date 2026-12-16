@@ -8,7 +8,8 @@
   신입이 지원할 수 있으면 걸림이 아니다 (A39): "신입-경력 4년"·"신입~3년"처럼 신입이 범위에 들거나,
   "연차 무관"·"경력 무관"·"신입 지원 가능"이 같은 문장에 있으면 그 문장에서 경력 조건을 뽑지 않는다.
   공고의 자격 요건·기타·소개 어디에든 "연차/경력 무관"·"신입 (지원) 가능"이 있으면 경력 조건을 모두 뺀다.
-  "N년 이하/미만"만 있는 문장(상한)도 걸림이 아니다.
+  "신입도 지원할 수 있습니다" 같은 문장형 표현과 공고 제목도 본다 (A42).
+  "N년 이하/미만"만 있는 문장(상한)과 "N년 안팎/내외/정도"(어림)도 걸림이 아니다.
 - 학력(education): 학사·석사·박사 이상, 학위 소지, 대졸 이상, Bachelor's/Master's/PhD/degree.
   "학력 무관"은 걸림이 아니다.
 - 그 밖(other): 자격증, 비자·취업 자격, 병역, "~ 가능하신 분/가능자"(근무·출장·입사 조건),
@@ -42,8 +43,14 @@ _DURATION_ONLY = re.compile(r"(?:\d{1,2}\s{0,3}년\s{0,3}이상\s{0,3}(?:근무\
 _ENTRY_OK = re.compile(
     r"신입(?!\s{0,3}(?:불가|제외|은\s{0,3}(?:불가|제외)))|(?:연차|경력|년수|연수)\s{0,3}(?:무관|상관\s{0,3}없|제한\s{0,3}없)|"
     r"no (?:prior )?experience (?:required|needed)|entry[- ]level|new grad", re.IGNORECASE)
-_ENTRY_OK_POSTING = re.compile(
-    r"(?:연차|경력)\s{0,3}(?:무관|상관\s{0,3}없|제한\s{0,3}없)|신입\s{0,3}(?:지원\s{0,3})?(?:가능|환영)", re.IGNORECASE)
+# 공고 전체에 걸리는 표현 (A39·A42). 문장형도 본다: "신입도 지원할 수 있습니다", "신입분들의 지원을 환영합니다".
+ENTRY_EXPLICIT = re.compile(
+    r"신입\S{0,4}\s{0,3}(?:(?:지원|합류|입사|도전)\S{0,2}\s{0,3})?"
+    r"(?:(?:가능|환영)(?!\S{0,3}\s{0,3}(?:않|아니|아닙))|할\s{0,3}수\s{0,3}있)|new grads?\s{1,3}(?:are\s{1,3})?welcome", re.IGNORECASE)
+ANY_YEARS = re.compile(r"(?:연차|경력)\s{0,3}(?:무관|상관\s{0,3}없|제한\s{0,3}없)")
+# "2년 안팎", "3년 내외": 어림한 연차는 최소 조건이 아니다 (A42). "최소 3년 정도"처럼 하한 말이 있으면 조건으로 본다.
+_APPROX = re.compile(r"\d{1,2}\s{0,3}년\s{0,3}(?:차\s{0,3})?(?:안팎|내외|정도|전후|가량)")
+_FLOOR = re.compile(r"이상|최소|적어도|以上|\d\s{0,3}\+|at least|minimum", re.IGNORECASE)
 _MAX_ONLY = re.compile(r"\d{1,2}\s{0,3}(?:년|years?)\s{0,3}(?:이하|미만|以下)|(?:up to|under|less than)\s{1,3}\d{1,2}\s{1,3}years?", re.IGNORECASE)
 _MIN_WORD = re.compile(r"이상|以上|\+|at least|minimum", re.IGNORECASE)
 _RANGE = re.compile(r"(?<!\d)(\d{1,2})\s{0,3}[~∼〜\-–]\s{0,3}(\d{1,2})\s{0,3}년")
@@ -92,8 +99,8 @@ def _experience_label(text: str, years: int) -> str:
 
 
 def _no_experience_gate(text: str) -> bool:
-    """이 문장에서는 경력 조건을 뽑지 않는다: 신입 가능·연차 무관, 또는 상한만 있는 문장 (A39)."""
-    if _ENTRY_OK.search(text):
+    """이 문장에서는 경력 조건을 뽑지 않는다: 신입 가능·연차 무관, 상한만 있는 문장(A39), 어림한 연차(A42)."""
+    if _ENTRY_OK.search(text) or (_APPROX.search(text) and not _FLOOR.search(text)):
         return True
     return bool(_MAX_ONLY.search(text)) and not _MIN_WORD.search(text)
 
@@ -111,8 +118,8 @@ def find_gates(posting: Posting, judgements: list[SentenceJudgement] | None = No
     """공고에서 지원 걸림 조건을 찾는다 (공고 순서, 최대 MAX_GATES개)."""
     jmap = {j.sent_id: j for j in (judgements or [])}
     out: list[Gate] = []
-    entry_ok = any(_ENTRY_OK_POSTING.search(s.text) for s in posting.sentences
-                   if s.section in ("required", "etc", "intro"))
+    entry_ok = any(ENTRY_EXPLICIT.search(t) or ANY_YEARS.search(t) for t in [
+        posting.title or "", *(s.text for s in posting.sentences if s.section in ("required", "etc", "intro"))])
     for s in posting.sentences:
         if s.section not in ("required", "etc", "intro"):
             continue
