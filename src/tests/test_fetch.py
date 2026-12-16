@@ -3,7 +3,7 @@ from datetime import date
 import httpx
 import pytest
 
-from jdlens.intake.fetch import MAX_BYTES, fetch_url, html_to_text
+from jdlens.intake.fetch import MAX_BYTES, _url_date, fetch_url, html_to_text
 
 PUBLIC = "93.184.216.34"
 
@@ -43,6 +43,14 @@ def test_html_to_text():
     assert title == "한빛 ML 엔지니어"
     assert pub == date(2026, 11, 30)
     assert text.split("\n") == ["주요업무", "도구 개발", "배포 자동화", "자격요건", "Python 경험", "Docker 경험"]
+
+
+def test_url_date():
+    assert _url_date("https://n.example/2026/08/18/263081/") == date(2026, 8, 18)
+    assert _url_date("https://n.example/page/view/2026042909503622727") == date(2026, 4, 29)
+    for u in ("https://n.example/1123105", "https://n.example/20261399000000", "https://n.example/?d=/2026/08/18/",
+              "https://n.example/2026/08/report"):
+        assert _url_date(u) is None
 
 
 def test_published_fallbacks():

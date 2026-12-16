@@ -440,8 +440,8 @@ class _ReplayAI(ReplayProvider):
         super().__init__(copy.deepcopy(HAPPY))
         self._web = ReplayWebTools.from_fixture(copy.deepcopy(HAPPY))
 
-    def web_search(self, query: str) -> list[dict]:
-        return self._web.web_search(query)
+    def web_search(self, query: str, domains=None) -> list[dict]:
+        return self._web.web_search(query, domains)
 
     def fetch_page(self, url: str) -> dict:
         return self._web.fetch_page(url)

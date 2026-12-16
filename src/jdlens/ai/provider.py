@@ -13,7 +13,7 @@ import base64
 import copy
 import json
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
@@ -31,12 +31,16 @@ PRICES: dict[str, tuple[float, float, float]] = {
     "claude-haiku-5-5": (0.10, 0.50, 0.01),
     "claude-opus-5-5": (4.00, 20.00, 0.20),
 }
-CACHE_WRITE_MULTIPLIER = 1.25  # 5분 캐시 쓰기 = 입력 단가 × 1.25 (확인 필요)
-WEB_SEARCH_USD = 0.01  # 검색 1회 = $10 / 1,000회 (확인 필요)
+CACHE_WRITE_MULTIPLIER = 1.25  # 5분 캐시 쓰기 = 입력 단가 × 1.25 (2026-12-16 가격표 확인)
+WEB_SEARCH_USD = 0.01  # 검색 1회 = $10 / 1,000회 (2026-12-16 가격표 확인)
 CHARS_PER_TOKEN = 2  # 한국어 보수 추정: 2글자 ≈ 1토큰
 
 # 검색 결과가 다음 요청 입력에 주입되는 토큰의 보수 추정 (web_search 사전 예산 검사용).
-WEB_RESULT_INPUT_TOKENS = 3000
+# 실측 1회 16,000~17,500 토큰 (2026-12-16, A48).
+WEB_RESULT_INPUT_TOKENS = 20_000
+
+# 동향의 검색어·기사 고르기는 값싼 모델(settings.news_model)로 돈다 (A48). 사실 요약은 기본 모델.
+NEWS_MODEL_TASKS = frozenset({"trends_queries", "trends_pick"})
 
 # 서버 측 웹 검색 도구 타입 (한 곳에서만 바꾼다).
 # 동향(F7)은 "검색 결과 URL 목록"만 필요하다. 동적 필터링판(web_search_20260209 이후)은 코드 실행으로
@@ -143,8 +147,10 @@ class CostMeter:
     def remaining(self) -> float:
         return self.usage.budget_usd - self.usage.cost_usd
 
-    def cost_of(self, input_tokens: int, output_tokens: int, cache_read: int = 0, cache_write: int = 0) -> float:
-        p_in, p_out, p_cache = _price(self.model)
+    def cost_of(self, input_tokens: int, output_tokens: int, cache_read: int = 0, cache_write: int = 0,
+                model: str | None = None) -> float:
+        """model: 이 호출에 쓴 모델. 없으면 계산기의 기본 모델."""
+        p_in, p_out, p_cache = _price(model or self.model)
         return (
             input_tokens * p_in
             + output_tokens * p_out
@@ -152,16 +158,18 @@ class CostMeter:
             + cache_write * p_in * CACHE_WRITE_MULTIPLIER
         ) / 1_000_000
 
-    def estimate(self, chars: int, max_tokens: int, extra_usd: float = 0.0, extra_input_tokens: int = 0) -> float:
+    def estimate(self, chars: int, max_tokens: int, extra_usd: float = 0.0, extra_input_tokens: int = 0,
+                 model: str | None = None) -> float:
         input_tokens = max(1, chars // CHARS_PER_TOKEN) + max(0, extra_input_tokens)
-        return self.cost_of(input_tokens, max_tokens) + extra_usd
+        return self.cost_of(input_tokens, max_tokens, model=model) + extra_usd
 
-    def check(self, *, chars: int, max_tokens: int, extra_usd: float = 0.0, extra_input_tokens: int = 0) -> None:
+    def check(self, *, chars: int, max_tokens: int, extra_usd: float = 0.0, extra_input_tokens: int = 0,
+              model: str | None = None) -> None:
         """호출 전에 부른다. 실행당 상한 또는 하루 상한을 넘으면 BudgetExceeded (usage.budget_exhausted=True).
 
         max_tokens는 **실제로 요청에 보낼 값**(생각 토큰 여유 포함)을 넘긴다.
         """
-        est = self.estimate(chars, max_tokens, extra_usd, extra_input_tokens)
+        est = self.estimate(chars, max_tokens, extra_usd, extra_input_tokens, model)
         me = threading.get_ident()
         with self._lock:
             # 지난 호출이 record 없이(예외로) 끝났다면 하루 누계의 예약은 남겨 둔다 (지출을 많게 세는 쪽이 안전)
@@ -192,9 +200,10 @@ class CostMeter:
         cache_read: int = 0,
         cache_write: int = 0,
         web_searches: int = 0,
+        model: str | None = None,
     ) -> None:
         # 검색·페이지 '횟수'는 웹 도구 래퍼(pipeline._RecordingWeb)가 센다. 여기서는 비용만.
-        cost = self.cost_of(input_tokens, output_tokens, cache_read, cache_write) + web_searches * WEB_SEARCH_USD
+        cost = self.cost_of(input_tokens, output_tokens, cache_read, cache_write, model) + web_searches * WEB_SEARCH_USD
         with self._lock:
             u = self.usage
             u.llm_calls += 1
@@ -224,8 +233,9 @@ class LLMProvider(Protocol):
 
 @runtime_checkable
 class WebTools(Protocol):
-    def web_search(self, query: str) -> list[dict]:
-        """[{title, url, page_age?, snippet?}]  (page_age: 날짜 문자열, snippet: 요약. 둘 다 없을 수 있다)"""
+    def web_search(self, query: str, domains: Sequence[str] | None = None) -> list[dict]:
+        """[{title, url, page_age?, snippet?}]  (page_age: 날짜 문자열, snippet: 요약. 둘 다 없을 수 있다)
+        domains: 이 사이트(하위 도메인 포함)에서만 찾는다. 없으면 전체 웹."""
         ...
 
     def fetch_page(self, url: str) -> dict:
@@ -331,6 +341,7 @@ class ReplayWebTools:
         self._search = search
         self._pages = dict(pages)
         self.searches: list[str] = []
+        self.domains: list[tuple[str, ...] | None] = []
         self.fetched: list[str] = []
 
     @classmethod
@@ -339,8 +350,9 @@ class ReplayWebTools:
         web = d.get("_web", d)
         return cls(web.get("search", []), web.get("pages", {}))
 
-    def web_search(self, query: str) -> list[dict]:
+    def web_search(self, query: str, domains: Sequence[str] | None = None) -> list[dict]:
         self.searches.append(query)
+        self.domains.append(tuple(domains) if domains else None)
         if isinstance(self._search, Mapping):
             return [dict(r) for r in self._search.get(query, [])]
         return [dict(r) for r in self._search]
@@ -505,10 +517,10 @@ class AnthropicProvider:
         self._client = client
 
     # -- 공통 --
-    def _record(self, response: Any) -> None:
+    def _record(self, response: Any, model: str) -> None:
         u = _get(response, "usage")
         if u is None:
-            self.meter.record(0, 0)
+            self.meter.record(0, 0, model=model)
             return
         stu = _get(u, "server_tool_use")
         searches = int(_get(stu, "web_search_requests", 0) or 0) if stu is not None else 0
@@ -518,21 +530,23 @@ class AnthropicProvider:
             cache_read=int(_get(u, "cache_read_input_tokens", 0) or 0),
             cache_write=int(_get(u, "cache_creation_input_tokens", 0) or 0),
             web_searches=searches,
+            model=model,
         )
 
-    def _base_params(self, max_tokens: int) -> dict[str, Any]:
+    def _base_params(self, max_tokens: int, model: str) -> dict[str, Any]:
         """model·max_tokens(답 + 생각 토큰 여유)·모델별 thinking/effort. 예산 검사는 이 max_tokens로 한다."""
-        total = max_tokens + (0 if self.model in THINKING_OFF_MODELS else THINKING_HEADROOM_TOKENS)
-        params: dict[str, Any] = {"model": self.model, "max_tokens": total}
-        params.update(copy.deepcopy(MODEL_EXTRA_PARAMS.get(self.model, {})))
+        total = max_tokens + (0 if model in THINKING_OFF_MODELS else THINKING_HEADROOM_TOKENS)
+        params: dict[str, Any] = {"model": model, "max_tokens": total}
+        params.update(copy.deepcopy(MODEL_EXTRA_PARAMS.get(model, {})))
         return params
 
     # -- LLMProvider --
     def complete_json(self, *, task: str, system: str, user: str, schema: dict, max_tokens: int = 2000,
                       pdf: bytes | None = None) -> dict:
-        params = self._base_params(max_tokens)
+        model = self.settings.news_model if task in NEWS_MODEL_TASKS else self.model
+        params = self._base_params(max_tokens, model)
         self.meter.check(chars=len(system) + len(user), max_tokens=params["max_tokens"],
-                         extra_input_tokens=PDF_INPUT_TOKENS if pdf else 0)
+                         extra_input_tokens=PDF_INPUT_TOKENS if pdf else 0, model=model)
         content: Any = user
         if pdf:
             content = [
@@ -540,7 +554,7 @@ class AnthropicProvider:
                                                 "data": base64.standard_b64encode(pdf).decode("ascii")}},
                 {"type": "text", "text": user},
             ]
-        if self.model in STRUCTURED_OUTPUT_MODELS:
+        if model in STRUCTURED_OUTPUT_MODELS:
             return self._complete_structured(task, system, content, schema, params)
         return self._complete_with_tool(task, system, content, schema, params)
 
@@ -553,7 +567,7 @@ class AnthropicProvider:
             system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             messages=[{"role": "user", "content": user}],
         )
-        self._record(response)
+        self._record(response, params["model"])
         stop = _get(response, "stop_reason")
         if stop == "refusal":
             raise ProviderError(f"{task}: 모델이 요청을 거절했습니다")
@@ -577,7 +591,7 @@ class AnthropicProvider:
             "description": f"'{task}' 작업 결과를 JSON으로 제출한다. 답은 반드시 이 도구 호출 하나로만 낸다.",
             "input_schema": schema,
         }
-        if self.model in FORCED_TOOL_CHOICE_OK and self.model not in NO_FORCED_TOOL_CHOICE:
+        if params["model"] in FORCED_TOOL_CHOICE_OK and params["model"] not in NO_FORCED_TOOL_CHOICE:
             tool_choice: dict[str, Any] = {"type": "tool", "name": SUBMIT_TOOL_NAME}
         else:
             tool_choice = {"type": "auto"}
@@ -589,7 +603,7 @@ class AnthropicProvider:
             tools=[tool],
             tool_choice=tool_choice,
         )
-        self._record(response)
+        self._record(response, params["model"])
         stop = _get(response, "stop_reason")
         if stop == "refusal":
             raise ProviderError(f"{task}: 모델이 요청을 거절했습니다")
@@ -626,25 +640,29 @@ class AnthropicProvider:
                 })
         return results
 
-    def web_search(self, query: str) -> list[dict]:
+    def web_search(self, query: str, domains: Sequence[str] | None = None) -> list[dict]:
         try:
-            return self._web_search(query)
+            return self._web_search(query, domains)
         finally:
             self.meter.release()  # 검색은 따로 만든 스레드에서 돈다: 실패한 검색의 예약이 남지 않게 (A46)
 
-    def _web_search(self, query: str) -> list[dict]:
-        """웹 검색 1회 → [{title, url, page_age}]. pause_turn이면 최대 MAX_PAUSE_CONTINUATIONS번 이어 받는다."""
-        params = self._base_params(1024)
-        tools = [{"type": WEB_SEARCH_TOOL_TYPE, "name": "web_search", "max_uses": 1}]
+    def _web_search(self, query: str, domains: Sequence[str] | None) -> list[dict]:
+        """웹 검색 1회 (값싼 모델, A48) → [{title, url, page_age}]. pause_turn이면 최대 MAX_PAUSE_CONTINUATIONS번 이어 받는다."""
+        model = self.settings.news_model
+        params = self._base_params(1024, model)
+        tool: dict[str, Any] = {"type": WEB_SEARCH_TOOL_TYPE, "name": "web_search", "max_uses": 1}
+        if domains:
+            tool["allowed_domains"] = list(domains)
+        tools = [tool]
         messages: list[dict[str, Any]] = [{
             "role": "user",
             "content": f"다음 검색어로 웹 검색을 한 번만 하세요. 요약은 필요 없습니다.\n검색어: {query}",
         }]
         chars = len(query) + 200
         self.meter.check(chars=chars, max_tokens=params["max_tokens"], extra_usd=WEB_SEARCH_USD,
-                         extra_input_tokens=WEB_RESULT_INPUT_TOKENS)
+                         extra_input_tokens=WEB_RESULT_INPUT_TOKENS, model=model)
         response = self._client.messages.create(**params, messages=list(messages), tools=tools)
-        self._record(response)
+        self._record(response, model)
         results = self._search_results(response)
         container_id = _get(_get(response, "container"), "id")
         for _ in range(MAX_PAUSE_CONTINUATIONS):
@@ -654,10 +672,10 @@ class AnthropicProvider:
             messages.append({"role": "assistant", "content": _get(response, "content", []) or []})
             # 이어 받는 요청에는 이미 주입된 결과가 다시 입력으로 들어간다 → 결과 토큰을 한 번 더 잡는다
             self.meter.check(chars=chars, max_tokens=params["max_tokens"], extra_usd=WEB_SEARCH_USD,
-                             extra_input_tokens=2 * WEB_RESULT_INPUT_TOKENS)
+                             extra_input_tokens=2 * WEB_RESULT_INPUT_TOKENS, model=model)
             extra: dict[str, Any] = {"container": container_id} if container_id else {}
             response = self._client.messages.create(**params, messages=list(messages), tools=tools, **extra)
-            self._record(response)
+            self._record(response, model)
             container_id = _get(_get(response, "container"), "id") or container_id
             seen = {r["url"] for r in results}
             results.extend(r for r in self._search_results(response) if r["url"] not in seen)

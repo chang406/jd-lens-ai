@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from jdlens.ai.news import NewsCache
 from jdlens.ai.provider import NullProvider, ReplayProvider, ReplayWebTools
 from jdlens.intake.posting import parse_posting
 from jdlens.models import AnalyzeOptions, Posting
@@ -162,7 +163,7 @@ def test_ai_mode_end_to_end():
     assert [rw.line_id for rw in r.rewrites] == [3]
 
     rules = sorted(v.rule for v in r.excluded)
-    assert rules == ["V1", "V3", "V4", "V6", "V7"]
+    assert rules == ["V1", "V2", "V4", "V6", "V7"]  # V2: 요약 전에 뺀 오래된 기사를 모델이 쓴 경우 (A48)
     assert not any("비용 상한" in n for n in r.notices)
 
     # 사용량은 공급자 값을 복사
@@ -182,6 +183,20 @@ def test_ai_trends_not_fetched_page_removed_by_final_gate():
     provider, web = _provider(), _web()
     r = _run_ai(provider, web)
     assert all(f.url in web.fetched for f in r.facts)
+
+
+def test_reused_articles_pass_final_gate():
+    """하루 재사용한 기사도 본문과 대조하고(V2), 검색·연 페이지 수에는 세지 않는다 (A48)."""
+    cache = NewsCache()
+    opts = AnalyzeOptions(want_trends=True)
+    first = analyze(parse_posting(TEXT_A, title="[한빛AI] ML 플랫폼 엔지니어"), None, opts, _provider(), _web(),
+                    TODAY, news_cache=cache)
+    web = _web()
+    again = analyze(parse_posting(TEXT_A, title="[한빛AI] ML 플랫폼 엔지니어"), None, opts, _provider(), web,
+                    TODAY, news_cache=cache)
+    assert web.searches == [] and web.fetched == []
+    assert again.facts and [f.url for f in again.facts] == [f.url for f in first.facts]
+    assert again.usage.web_searches == 0 and again.usage.pages_fetched == 0
 
 
 def test_ai_without_web_skips_trends_with_notice():
@@ -261,7 +276,7 @@ def test_unexpected_provider_error_never_raises():
 
 
 class _BadWeb:
-    def web_search(self, query):
+    def web_search(self, query, domains=None):
         raise RuntimeError("down")
 
     def fetch_page(self, url):

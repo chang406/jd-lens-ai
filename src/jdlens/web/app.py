@@ -31,6 +31,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.formparsers import MultiPartParser
 
+from jdlens.ai.news import NewsCache
 from jdlens.ai.provider import WebTools, make_provider
 from jdlens.ai.transcribe import transcribe_pdf
 from jdlens.config import Settings
@@ -250,6 +251,7 @@ def create_app(
     trust_proxy = os.environ.get("JDLENS_TRUST_PROXY", "").strip().lower() in {"1", "true", "yes", "on"}
     limiter = SlidingWindowLimiter(settings.rate_limit_per_min, 60.0)
     chat_limiter = SlidingWindowLimiter(settings.rate_limit_per_min * CHAT_RATE_MULTIPLIER, 60.0)
+    news_cache = NewsCache()  # 회사 동향 기사: 같은 회사면 하루 동안 다시 쓴다 (A48)
 
     app = FastAPI(title="JD-Lens", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
@@ -573,7 +575,7 @@ def create_app(
                 emit({"event": "report", "report": partial.model_dump(mode="json")})
 
         report = _guarded(lambda: pipeline.analyze(
-            posting, _clean(materials), options, provider=provider, web=web, progress=progress))
+            posting, _clean(materials), options, provider=provider, web=web, progress=progress, news_cache=news_cache))
         report.material_sources = sources
         for u in reading or []:  # 이미지로 된 PDF를 읽은 비용도 이 분석의 사용량이다
             for name in ("llm_calls", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd"):

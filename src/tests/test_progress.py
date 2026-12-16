@@ -46,8 +46,8 @@ class Fake(ReplayProvider):
             with self._n:
                 self.active -= 1
 
-    def web_search(self, query):
-        return self._web.web_search(query)
+    def web_search(self, query, domains=None):
+        return self._web.web_search(query, domains)
 
     def fetch_page(self, url):
         return self._web.fetch_page(url)

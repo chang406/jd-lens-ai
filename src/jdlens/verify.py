@@ -129,7 +129,7 @@ def _v2_v3_facts(report: Report, ctx: VerifyContext) -> list[Violation]:
         item = P_FACT + f.fact_id
         page = ctx.fetched_pages.get(f.url)
         if page is None:
-            out.append(Violation(rule="V2", item_id=item, reason="이번 실행에서 연 페이지가 아님"))
+            out.append(Violation(rule="V2", item_id=item, reason="이번 분석에서 읽은 페이지가 아님"))
             continue
         quote = normalize_ws(f.quote)
         if len(quote) < MIN_QUOTE_CHARS:

@@ -9,6 +9,8 @@ from pathlib import Path
 import pytest
 
 from jdlens.ai.enrich import (
+    TrendsDraft,
+    _check_trends,
     ai_chat,
     ai_diagnose,
     ai_name_signals,
@@ -17,6 +19,7 @@ from jdlens.ai.enrich import (
     ai_trends,
     invented_tokens,
 )
+from jdlens.ai.news import NEWS_SITES, NewsCache, is_about, parse_page_age
 from jdlens.ai.provider import ReplayProvider, ReplayWebTools
 from jdlens.models import (
     ChatAnswer,
@@ -357,7 +360,7 @@ def test_trends_full_path(engine_signals):
     web = ReplayWebTools.from_fixture(HAPPY)
     r = ai_trends(p, web, "한빛AI", engine_signals, TODAY)
     assert p.tasks_called() == ["trends_queries", "trends_pick", "trends"]
-    assert len(web.searches) == 2
+    assert web.domains == [NEWS_SITES]  # 정해 둔 사이트에서 충분히 찾으면 검색은 한 번 (A48)
     assert "https://not-in-results.example/x" not in web.fetched  # 검색 결과에 없던 URL은 열지 않음
 
     facts = r.value.facts
@@ -369,8 +372,10 @@ def test_trends_full_path(engine_signals):
     assert t1.quote == "ML 플랫폼팀은 지난달 GPU 작업 스케줄러를 사내 표준으로 전환했습니다."
 
     v = {x.item_id: x for x in r.violations}
-    assert v["동향:F3"].rule == "V3" and "12개월" in v["동향:F3"].reason
-    assert v["동향:F4"].rule == "V3" and "날짜 없음" in v["동향:F4"].reason
+    # 12개월 초과·날짜 없는 기사는 요약에 보내지 않는다. 그래도 모델이 사실로 쓰면 V2가 막는다 (A48)
+    sent = p.calls[-1]["user"]
+    assert "2025-retro" not in sent and "undated" not in sent
+    assert v["동향:F3"].rule == "V2" and v["동향:F4"].rule == "V2"
 
     hyps = r.value.hypotheses
     assert len(hyps) == 1 and hyps[0].based_on == ["T1", "S1"] and hyps[0].hypothesis_id == "H1"
@@ -387,13 +392,13 @@ def test_trends_v2_quote_and_url(engine_signals):
     assert r.value.facts == [] and r.value.hypotheses == []
     reasons = [(x.rule, x.reason) for x in r.violations]
     assert ("V2", "인용이 페이지 본문에 없음") in reasons
-    assert ("V2", "이번 실행에서 연 페이지가 아님") in reasons
+    assert ("V2", "이번 분석에서 읽은 페이지가 아님") in reasons
     assert ("V2", "인용이 10자 미만") in reasons
     assert any(rule == "V1" for rule, _ in reasons)
 
 
 def test_trends_caps_at_three_newest(engine_signals):
-    pages = {f"https://ex.example/{i}": {"text": f"소식 번호 {i} 의 본문 문장입니다.", "published_at": f"2026-1{i % 3}-0{i}"}
+    pages = {f"https://ex.example/{i}": {"text": f"회사 소식 번호 {i} 의 본문 문장입니다. 회사 이야기입니다.", "published_at": f"2026-1{i % 3}-0{i}"}
              for i in range(1, 6)}
     search = [{"title": str(i), "url": u, "snippet": ""} for i, u in enumerate(pages)]
     facts = [{"url": u, "summary": "요약", "quote": p["text"]} for u, p in pages.items()]
@@ -401,6 +406,135 @@ def test_trends_caps_at_three_newest(engine_signals):
     r = ai_trends(p, ReplayWebTools(search, pages), "회사", engine_signals, TODAY)
     dates = [f.published_at for f in r.value.facts]
     assert len(dates) == 3 and dates == sorted(dates, reverse=True)
+
+
+def test_trends_date_gate_still_checks_facts(engine_signals):
+    """기사를 먼저 거르더라도 V3는 사실마다 다시 본다."""
+    draft = TrendsDraft.model_validate({"facts": [
+        {"url": "https://a/old", "summary": "s", "quote": "오래된 기사의 본문 문장입니다."},
+        {"url": "https://a/none", "summary": "s", "quote": "날짜가 없는 본문 문장입니다."},
+    ]})
+    pages = {"https://a/old": {"text": "오래된 기사의 본문 문장입니다.", "published_at": date(2025, 10, 1)},
+             "https://a/none": {"text": "날짜가 없는 본문 문장입니다.", "published_at": None}}
+    r = _check_trends(draft, pages, engine_signals, TODAY)
+    assert r.value.facts == [] and [v.rule for v in r.violations] == ["V3", "V3"]
+
+
+# ---------------- 정해 둔 사이트 → 전체 웹, 하루 재사용 (A48)
+
+def _article(n: int, day: str = "2026-11-01") -> dict:
+    return {"text": f"회사 소식 번호 {n} 의 본문 문장입니다. 이 회사는 새 제품을 냈습니다.", "published_at": day}
+
+
+class _TwoStageWeb(ReplayWebTools):
+    """정해 둔 사이트와 전체 웹의 검색 결과가 다르다."""
+
+    def __init__(self, listed: list[str], whole: list[str], pages: dict) -> None:
+        super().__init__([], pages)
+        self.listed, self.whole = listed, whole
+
+    def web_search(self, query, domains=None):
+        super().web_search(query, domains)
+        return [{"title": u, "url": u} for u in (self.listed if domains else self.whole)]
+
+
+def _trends(*urls: str) -> dict:
+    return {"facts": [{"url": u, "summary": "요약", "quote": _article(int(u[-1]))["text"]} for u in urls], "hypotheses": []}
+
+
+def test_trends_falls_back_to_whole_web_when_few(engine_signals):
+    web = _TwoStageWeb(["https://n/1", "https://n/9"], ["https://n/1", "https://w/2"],
+                       {"https://n/1": _article(1), "https://n/9": _article(9, "2020-01-01"), "https://w/2": _article(2)})
+    p = replay(trends_queries={"queries": ["기사용", "웹용"]},
+               trends_pick=[{"urls": ["https://n/1", "https://n/9"]}, {"urls": ["https://w/2"]}],
+               trends=_trends("https://n/1", "https://w/2"))
+    r = ai_trends(p, web, "회사", engine_signals, TODAY)
+    assert web.searches == ["기사용", "웹용"] and web.domains == [NEWS_SITES, None]
+    assert web.fetched.count("https://n/1") == 1  # 이미 본 URL은 다시 고르지 않는다
+    assert "https://n/1" not in p.calls[2]["user"]
+    assert {f.url for f in r.value.facts} == {"https://n/1", "https://w/2"}
+
+
+def test_trends_listed_search_failure_uses_whole_web(engine_signals):
+    class Web(_TwoStageWeb):
+        def web_search(self, query, domains=None):
+            if domains:
+                raise RuntimeError("막힌 사이트")
+            return super().web_search(query, domains)
+
+    web = Web([], ["https://w/2"], {"https://w/2": _article(2)})
+    r = ai_trends(replay(trends_pick={"urls": ["https://w/2"]}, trends=_trends("https://w/2")), web, "회사",
+                  engine_signals, TODAY)
+    assert [f.url for f in r.value.facts] == ["https://w/2"]
+
+
+def test_trends_nothing_found_skips_summary(engine_signals):
+    web = _TwoStageWeb(["https://n/1"], [], {"https://n/1": _article(1, "2024-01-01")})
+    p = replay(trends_pick={"urls": ["https://n/1"]})
+    r = ai_trends(p, web, "회사", engine_signals, TODAY)
+    assert "trends" not in p.tasks_called() and "찾지 못했습니다" in r.notices[0]
+
+
+def test_trends_sends_at_most_three_articles(engine_signals):
+    pages = {f"https://n/{i}": _article(i) for i in range(1, 6)}
+    p = replay(trends_pick={"urls": list(pages)}, trends=_trends("https://n/1"))
+    ai_trends(p, _TwoStageWeb(list(pages), [], pages), "회사", engine_signals, TODAY)
+    assert p.calls[-1]["user"].count("### URL: ") == 3
+
+
+def test_trends_old_page_age_is_not_listed(engine_signals):
+    class Web(ReplayWebTools):
+        def web_search(self, query, domains=None):
+            return [{"title": "옛", "url": "https://n/1", "page_age": "April 30, 2024"},
+                    {"title": "새", "url": "https://n/2", "page_age": "44 days ago"},
+                    {"title": "모름", "url": "https://n/3", "page_age": "어제"}]
+
+    pages = {f"https://n/{i}": _article(i) for i in (1, 2, 3)}
+    p = replay(trends_pick={"urls": list(pages)}, trends=_trends("https://n/2"))
+    web = Web([], pages)
+    ai_trends(p, web, "회사", engine_signals, TODAY)
+    assert "https://n/1" not in p.calls[1]["user"] and "2026-10-30" in p.calls[1]["user"]
+    assert sorted(web.fetched) == ["https://n/2", "https://n/3"]
+
+
+def test_trends_reuses_articles_for_same_company_same_day(engine_signals):
+    cache = NewsCache()
+    ai_trends(replay(), ReplayWebTools.from_fixture(HAPPY), "한빛AI", engine_signals, TODAY, cache=cache)
+    web, p = ReplayWebTools.from_fixture(HAPPY), replay()
+    r = ai_trends(p, web, " 한빛ai ", engine_signals, TODAY, cache=cache)
+    assert web.searches == [] and web.fetched == [] and p.tasks_called() == ["trends"]
+    assert [f.fact_id for f in r.value.facts] == ["T1", "T2"]
+    # 다음 날과 다른 회사는 새로 찾는다
+    for company, day in (("한빛AI", date(2026, 12, 14)), ("다른회사", TODAY)):
+        web = ReplayWebTools.from_fixture(HAPPY)
+        ai_trends(replay(), web, company, engine_signals, day, cache=cache)
+        assert web.searches
+
+
+def test_article_must_be_about_the_company(engine_signals):
+    """검색이 이름이 비슷한 다른 회사의 기사를 돌려줘도 요약에 보내지 않는다."""
+    assert is_about("가나(GANA)", "", "Gana는 오늘 … GANA 관계자는") and is_about("(주) 한빛 AI", "", "한빛AI가 … 한빛 AI는")
+    assert not is_about("한빛AI", "한빛소프트 소식", "한빛소프트는 … 한빛소프트 관계자는") and not is_about("한빛AI", "", "여러 회사 중 한빛AI도 참가했다")
+    assert is_about("한빛AI", "한빛AI, 새 제품 출시", "")
+    web = _TwoStageWeb(["https://n/1"], [], {"https://n/1": _article(1)})
+    p = replay(trends_pick={"urls": ["https://n/1"]})
+    assert ai_trends(p, web, "회산", engine_signals, TODAY).value.facts == []
+    assert "trends" not in p.tasks_called()
+
+
+def test_parse_page_age():
+    for text, want in (("490 days ago", date(2025, 8, 10)), ("1 week ago", date(2026, 12, 6)), ("3 hours ago", TODAY),
+                       ("April 30, 2025", date(2025, 4, 30)), ("2025-04-30", date(2025, 4, 30)), ("어제", None), (None, None)):
+        assert parse_page_age(text, TODAY) == want
+
+
+def test_news_cache_is_bounded_and_skips_empty():
+    cache = NewsCache(max_companies=2)
+    cache.put("빈", TODAY, {})
+    assert cache.get("빈", TODAY) is None
+    for name in ("가", "나", "다"):
+        cache.put(name, TODAY, {"https://n/1": _article(1)})
+    assert cache.get("가", TODAY) is None and cache.get("다", TODAY)
 
 
 def test_trends_without_web_tools(engine_signals):

@@ -231,6 +231,20 @@ def _parse_date(s: str | None) -> date | None:
         return None
 
 
+_URL_DATE_RE = re.compile(r"/(20\d{2})(?:/(\d{2})/(\d{2})(?=/)|(\d{2})(\d{2})\d{6,14}(?=$|[/?]))")
+
+
+def _url_date(url: str) -> date | None:
+    """주소에 든 게시일: /2026/08/18/… 또는 /20260429095036…(날짜+시각이 이어진 기사 번호)."""
+    m = _URL_DATE_RE.search(urlsplit(url).path[:500])
+    if not m:
+        return None
+    try:
+        return date(int(m[1]), int(m[2] or m[4]), int(m[3] or m[5]))
+    except ValueError:
+        return None
+
+
 def _jsonld_date(soup: BeautifulSoup) -> date | None:
     def walk(o):
         if isinstance(o, dict):
@@ -638,6 +652,7 @@ def fetch_url(
         text_raw = _decode(resp, body)
         if ctype == "text/html":
             text, title, pub = html_to_text(text_raw)
+            pub = pub or _url_date(final)  # 페이지에 날짜 표시가 없을 때만
             if len(text) < THIN_PAGE_CHARS:
                 extra = _bundle_text(cl, text_raw, final, res)
                 if extra:

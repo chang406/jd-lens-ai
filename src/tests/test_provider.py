@@ -325,7 +325,8 @@ def test_anthropic_web_search_parses_results():
     assert tools == [{"type": WEB_SEARCH_TOOL_TYPE, "name": "web_search", "max_uses": 1}]
     assert WEB_SEARCH_TOOL_TYPE == "web_search_20250305"  # 목록만 필요: 기본판 (동적 필터링 없음)
     assert p.usage.web_searches == 0  # 횟수는 pipeline 래퍼가 센다 (비용만 여기서)
-    assert p.usage.cost_usd == pytest.approx((500 * 2 + 50 * 10) / 1_000_000 + 0.01)
+    assert client.messages.kwargs[0]["model"] == "claude-haiku-5-5"  # 검색은 값싼 모델 (A48)
+    assert p.usage.cost_usd == pytest.approx((500 * 0.1 + 50 * 0.5) / 1_000_000 + 0.01)
 
 
 def test_anthropic_web_search_pause_turn_bounded():
@@ -342,9 +343,25 @@ def test_anthropic_web_search_pause_turn_bounded():
     assert len(client.messages.kwargs[2]["messages"]) == 3  # 사용자 + 멈춘 응답 2개 (추가 "계속" 메시지 없음)
 
 
+def test_anthropic_web_search_limits_domains():
+    p, client = _prov(SETTINGS, NS(stop_reason="end_turn", content=[], usage=_usage()))
+    p.web_search("q", ("a.example", "b.example"))
+    assert client.messages.kwargs[0]["tools"][0]["allowed_domains"] == ["a.example", "b.example"]
+
+
+def test_anthropic_news_tasks_use_cheap_model():
+    """동향의 검색어·고르기만 값싼 모델로 돌고, 비용도 그 모델 단가로 센다 (A48)."""
+    p, client = _prov(SETTINGS, _json_response({}, inp=10_000, out=0), _json_response({}, inp=1000, out=0))
+    p.complete_json(task="trends_pick", system="s", user="u", schema={}, max_tokens=100)
+    assert p.usage.cost_usd == pytest.approx(0.001)
+    p.complete_json(task="trends", system="s", user="u", schema={}, max_tokens=100)
+    assert p.usage.cost_usd == pytest.approx(0.001 + 0.002)
+    assert [k["model"] for k in client.messages.kwargs] == ["claude-haiku-5-5", "claude-sonnet-5-5"]
+
+
 def test_anthropic_web_search_budget_counts_injected_results():
-    # 출력 1024 × $10/M ≈ 0.0102 + 검색 0.01 = 0.0202 → 결과 주입 추정(3000 × $2/M = 0.006)까지 더하면 0.026
-    p, client = _prov(Settings(anthropic_api_key="k", max_cost_usd=0.024), _json_response({}))
+    # Haiku: 출력 (1024+2048) × $0.5/M ≈ 0.0015 + 검색 0.01 = 0.0115 → 결과 주입 추정(20000 × $0.1/M = 0.002)까지 더하면 0.0135
+    p, client = _prov(Settings(anthropic_api_key="k", max_cost_usd=0.0125), _json_response({}))
     with pytest.raises(BudgetExceeded):
         p.web_search("q")
     assert client.messages.kwargs == []

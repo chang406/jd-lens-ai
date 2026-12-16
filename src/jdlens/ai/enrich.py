@@ -22,6 +22,7 @@ from typing import Any, Generic, Literal, TypeVar
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from jdlens.ai import prompts
+from jdlens.ai.news import NEWS_SITES, NewsCache, is_about, recent_results, usable
 from jdlens.ai.provider import BudgetExceeded, LLMProvider, WebTools, _to_date
 from jdlens.engine.materials import is_label_line
 from jdlens.engine.propose import PROPOSAL_COUNT
@@ -810,11 +811,59 @@ def ai_chat(
 
 # ================================================================ F7 동향 (V2·V3)
 
-MAX_QUERIES = 3
-MAX_PAGES = 5
+MAX_QUERIES = 2  # 첫째는 정해 둔 사이트에서, 둘째는 모자랄 때 전체 웹에서
+MAX_OPEN = 5  # 한 번 찾을 때 여는 페이지 (여는 데는 비용이 들지 않는다)
+MAX_ARTICLES = 3  # 요약에 보내는 기사 (화면에 보이는 사실도 3개)
+ENOUGH_ARTICLES = 2  # 이보다 적게 찾으면 전체 웹에서 한 번 더 찾는다
 MAX_FACTS = 3
 MIN_QUOTE_CHARS = 10
 PAGE_CHARS_FOR_LLM = 6000
+
+
+def _find_articles(
+    provider: LLMProvider,
+    web: WebTools,
+    query: str,
+    company: str,
+    today: date,
+    *,
+    domains: Sequence[str] | None,
+    seen: set[str],
+) -> dict[str, dict]:
+    """검색 1회 → 고르기 → 열기 → 요약에 쓸 수 있는 기사만. 본 URL은 seen에 더한다.
+
+    여러 곳에서 동시에 불러도 되는 것은 web.fetch_page뿐이라, 페이지 열기만 함께 한다."""
+    label = STEP_LABELS["trends"]
+    try:
+        found = web.web_search(query, domains)
+    except BudgetExceeded:
+        raise _Fallback(BUDGET_NOTICE.format(step=label)) from None
+    except Exception:  # noqa: BLE001 — 검색 실패는 못 찾은 것으로 본다
+        return {}
+    results: dict[str, dict] = {}
+    for r in recent_results(found, today):
+        url = str(r.get("url") or "")
+        if url and url not in seen and url not in results:
+            results[url] = r
+    seen.update(results)
+    if not results:
+        return {}
+
+    listing = "\n".join(_result_line(u, r) for u, r in results.items())
+    pick = _call(provider, "trends_pick", "trends", f"## 회사\n{company}\n\n## 검색 결과\n{listing}",
+                 PickDraft, max_tokens=500)
+    urls = [u for u in _dedupe(pick.urls) if u in results][:MAX_OPEN]
+
+    def fetch(url: str) -> dict:
+        try:
+            return web.fetch_page(url)
+        except Exception:  # noqa: BLE001 — 못 연 페이지는 건너뛴다
+            return {}
+
+    with ThreadPoolExecutor(max_workers=MAX_OPEN) as pool:
+        pages = dict(zip(urls, pool.map(fetch, urls)))
+    return {u: p for u, p in pages.items()
+            if usable(p, today) and is_about(company, str(results[u].get("title") or ""), p["text"])}
 
 
 def ai_trends(
@@ -823,59 +872,45 @@ def ai_trends(
     company: str | None,
     signals: Sequence[Signal],
     today: date,
+    *,
+    cache: NewsCache | None = None,
 ) -> Enriched[Trends]:
-    """AI 전용 단계: 검색어 → 검색 → 페이지 고르기 → 열기 → 사실 추출 → V2·V3 검사."""
+    """AI 전용 단계 (A48): 검색어 → 정해 둔 사이트에서 찾기(모자라면 전체 웹) → 사실 추출 → V2·V3 검사.
+
+    cache가 있으면 같은 회사의 기사를 그날 동안 다시 쓴다. 사실과 가설은 공고마다 새로 쓴다."""
     label = STEP_LABELS["trends"]
     if web is None or not company:
         reason = "웹 도구 없음" if web is None else "회사 이름 없음"
         return Enriched(Trends(), notices=[f"{label}: {reason}으로 건너뛰었습니다."])
     sig_text = _signals_block(signals) or "(없음)"
     try:
-        q = _call(provider, "trends_queries", "trends",
-                  f"## 회사\n{company}\n\n## 공고 신호\n{sig_text}", QueriesDraft, max_tokens=300)
-        queries = [s.strip() for s in _dedupe(q.queries) if s.strip()][:MAX_QUERIES]
-
-        def search(query: str) -> list[dict] | BudgetExceeded:
-            try:
-                return web.web_search(query)
-            except BudgetExceeded as e:
-                return e
-            except Exception:  # noqa: BLE001 — 검색 하나 실패는 건너뛴다
-                return []
-
-        results: dict[str, dict] = {}
-        with ThreadPoolExecutor(max_workers=max(1, len(queries))) as pool:  # 검색끼리는 기다릴 일이 없다 (A46)
-            for found in pool.map(search, queries):  # 결과 순서는 검색어 순서 그대로
-                if isinstance(found, BudgetExceeded):
-                    raise _Fallback(BUDGET_NOTICE.format(step=label)) from None
-                for r in found:
-                    url = str(r.get("url") or "")
-                    if url and url not in results:
-                        results[url] = r
-        if not results:
-            return Enriched(Trends(), notices=[f"{label}: 검색 결과가 없어 건너뛰었습니다."])
-
-        listing = "\n".join(_result_line(u, r) for u, r in results.items())
-        pick = _call(provider, "trends_pick", "trends", f"## 검색 결과\n{listing}", PickDraft, max_tokens=500)
-        urls = [u for u in _dedupe(pick.urls) if u in results][:MAX_PAGES]
-
-        pages: dict[str, dict] = {}
-        for url in urls:
-            try:
-                page = web.fetch_page(url)
-            except BudgetExceeded:
-                raise _Fallback(BUDGET_NOTICE.format(step=label)) from None
-            except Exception:  # noqa: BLE001 — 못 연 페이지는 건너뛴다
-                continue
-            if page.get("text"):
-                pages[url] = page
+        pages = cache.get(company, today) if cache is not None else None
+        if pages:
+            reuse = getattr(web, "reuse", None)
+            if reuse is not None:
+                reuse(pages)
+        else:
+            q = _call(provider, "trends_queries", "trends",
+                      f"## 회사\n{company}\n\n## 오늘\n{today.isoformat()}\n\n## 공고 신호\n{sig_text}", QueriesDraft, max_tokens=300)
+            queries = [s.strip() for s in _dedupe(q.queries) if s.strip()][:MAX_QUERIES] or [company]
+            seen: set[str] = set()
+            pages = _find_articles(provider, web, queries[0], company, today, domains=NEWS_SITES, seen=seen)
+            if len(pages) < ENOUGH_ARTICLES:
+                try:
+                    pages |= _find_articles(provider, web, queries[-1], company, today, domains=None, seen=seen)
+                except _Fallback:
+                    if not pages:  # 이미 찾은 기사가 있으면 그것으로 마친다
+                        raise
+            pages = dict(list(pages.items())[:MAX_ARTICLES])
+            if cache is not None:
+                cache.put(company, today, pages)
         if not pages:
-            return Enriched(Trends(), notices=[f"{label}: 연 페이지가 없어 건너뛰었습니다."])
+            return Enriched(Trends(), notices=[f"{label}: 최근 12개월 안의 기사를 찾지 못했습니다."])
 
         page_block = "\n\n".join(
             f"### URL: {u}\n{normalize_ws(p['text'])[:PAGE_CHARS_FOR_LLM]}" for u, p in pages.items())
         draft = _call(provider, "trends", "trends",
-                      f"## 회사\n{company}\n\n## 공고 신호\n{sig_text}\n\n## 이번에 연 페이지\n{page_block}",
+                      f"## 회사\n{company}\n\n## 공고 신호\n{sig_text}\n\n## 이번에 읽은 페이지\n{page_block}",
                       TrendsDraft, max_tokens=2000)
     except _Fallback as f:
         return Enriched(Trends(), notices=[f.notice])
@@ -893,7 +928,7 @@ def _check_trends(draft: TrendsDraft, pages: dict[str, dict], signals: Sequence[
         item = f"동향:{ref}"
         page = pages.get(f.url)
         if page is None:
-            violations.append(Violation(rule="V2", item_id=item, reason="이번 실행에서 연 페이지가 아님"))
+            violations.append(Violation(rule="V2", item_id=item, reason="이번 분석에서 읽은 페이지가 아님"))
             continue
         quote = normalize_ws(f.quote)
         if len(quote) < MIN_QUOTE_CHARS:

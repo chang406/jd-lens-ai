@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import re
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from datetime import date, datetime
 from typing import Any, Literal, Protocol
 
 from jdlens.ai import enrich
+from jdlens.ai.news import NewsCache
 from jdlens.ai.provider import LLMProvider, NullProvider, WebTools
 from jdlens.engine.baseline import Baseline, load_baseline
 from jdlens.engine.classify import classify, looks_like_posting
@@ -137,7 +138,7 @@ def _company_from_text(posting: Posting) -> str | None:
 
 
 class _RecordingWeb:
-    """WebTools를 감싸 이번 실행에서 실제로 연 페이지 본문을 모은다 (V2의 기준)."""
+    """WebTools를 감싸 실제로 연 페이지(오늘 열어 다시 쓰는 기사 포함) 본문을 모은다 (V2의 기준)."""
 
     def __init__(self, inner: WebTools, usage: Any = None) -> None:
         self.inner = inner
@@ -146,8 +147,8 @@ class _RecordingWeb:
         self.searches = 0
         self._lock = threading.Lock()  # 검색은 여러 개가 함께 돈다 (A46)
 
-    def web_search(self, query: str) -> list[dict]:
-        res = self.inner.web_search(query)
+    def web_search(self, query: str, domains: Sequence[str] | None = None) -> list[dict]:
+        res = self.inner.web_search(query, domains)
         with self._lock:
             self.searches += 1
             if self.usage is not None:
@@ -157,10 +158,16 @@ class _RecordingWeb:
     def fetch_page(self, url: str) -> dict:
         page = self.inner.fetch_page(url)
         if isinstance(page, dict) and page.get("text"):
-            self.pages[url] = str(page["text"])
-            if self.usage is not None:
-                self.usage.pages_fetched += 1
+            with self._lock:
+                self.pages[url] = str(page["text"])
+                if self.usage is not None:
+                    self.usage.pages_fetched += 1
         return page
+
+    def reuse(self, pages: Mapping[str, Mapping[str, Any]]) -> None:
+        """오늘 이미 연 기사를 다시 쓴다: V2가 대조할 본문으로 넣고, 연 페이지 수에는 세지 않는다 (A48)."""
+        with self._lock:
+            self.pages.update({u: str(p["text"]) for u, p in pages.items()})
 
 
 def _is_ai(provider: LLMProvider | None) -> bool:
@@ -243,8 +250,11 @@ def analyze(
     *,
     baseline: Baseline | None = None,
     progress: Progress = _no_progress,
+    news_cache: NewsCache | None = None,
 ) -> Report:
-    """progress: 단계(rules, signals, materials, trends, rewrites, proposals)가 시작하고 끝날 때 부른다.
+    """news_cache: 같은 회사의 기사를 하루 동안 다시 쓴다 (A48). 없으면 매번 새로 찾는다.
+
+    progress: 단계(rules, signals, materials, trends, rewrites, proposals)가 시작하고 끝날 때 부른다.
     끝날 때는 그때까지의 리포트를 함께 준다. 중간 리포트도 검증(F9)을 거치고, 아직 없는 부분은 `pending`에 적는다."""
     today = today or date.today()
     baseline = baseline or load_baseline()
@@ -376,7 +386,7 @@ def analyze(
         if "trends" in pending:
             jobs["trends"] = lambda: ai.run(
                 "trends",
-                lambda: enrich.ai_trends(provider, recorder, company, signals, today),  # type: ignore[arg-type]
+                lambda: enrich.ai_trends(provider, recorder, company, signals, today, cache=news_cache),  # type: ignore[arg-type]
                 enrich.Trends(),
             )
         if "rewrites" in pending:
