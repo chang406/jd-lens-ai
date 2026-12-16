@@ -6,6 +6,7 @@
   (URL 호스트를 IP로 바꾸고 Host 헤더·TLS SNI는 원래 호스트 이름). robots.txt·리다이렉트 모든 홉에 적용.
 - 제한: 10초, 본문 2MB(스트리밍 중 중단), text/html·text/plain만.
   사용자가 준 링크(`allow_pdf=True`)는 PDF도 10MB까지 읽는다 (A41).
+  회사 정보·동향 페이지(`browse=True`)는 HTML을 5MB까지 받고, 링크와 새 글 목록(RSS·Atom)도 읽는다 (A51).
 - robots.txt (JDLensBot): 가져오기 실패(네트워크/404)면 허용.
 - 예외를 던지지 않고 FetchResult.error에 사유를 담는다.
 """
@@ -17,9 +18,11 @@ import re
 import socket
 from collections.abc import Callable
 from datetime import date, datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
+from xml.etree import ElementTree
 
 import httpx
 from bs4 import BeautifulSoup, Tag
@@ -35,8 +38,24 @@ ALLOWED_TYPES = ("text/html", "text/plain")
 PDF_TYPE = "application/pdf"
 MAX_PDF_BYTES = 10 * 1024 * 1024
 MAX_PDF_CHARS = 50_000
+MAX_BROWSE_BYTES = 5 * 1024 * 1024  # 메뉴가 큰 기술 블로그는 글 한 편이 3MB를 넘기도 한다 (A51)
+MAX_BROWSE_HTML_CHARS = 1_500_000  # 그중 해석하는 글자 (본문 시작부터)
+FEED_TYPES = frozenset({"application/rss+xml", "application/atom+xml", "application/xml", "text/xml"})
+MAX_LINKS = 200
+MAX_ENTRIES = 50
 
 Resolver = Callable[[str], list[str]]
+
+
+class PageLink(BaseModel):
+    url: str
+    label: str = ""
+
+
+class FeedEntry(BaseModel):
+    url: str
+    title: str
+    published_at: date | None = None
 
 
 class FetchResult(BaseModel):
@@ -47,6 +66,9 @@ class FetchResult(BaseModel):
     text: str = ""
     published_at: date | None = None
     error: str | None = None
+    links: list[PageLink] = []  # browse=True일 때만: 페이지의 http(s) 링크 (메뉴·푸터 포함)
+    feed_url: str | None = None  # browse=True일 때만: 페이지가 알려 주는 새 글 목록 주소
+    entries: list[FeedEntry] = []  # 새 글 목록(RSS·Atom)을 열었을 때의 글들
 
 
 class _Blocked(Exception):
@@ -138,7 +160,7 @@ def _is_ip_literal(host: str) -> bool:
 
 def _get_limited(
     client: httpx.Client, url: str, resolver: Resolver, types: frozenset[str] | set[str] | None = None,
-    accept: str = "text/html,text/plain",
+    accept: str = "text/html,text/plain", max_bytes: int = MAX_BYTES,
 ) -> tuple[httpx.Response, bytes, str]:
     """리다이렉트를 직접 따라가며 본문을 받는다. (응답, 본문, 최종 URL)"""
     current = url
@@ -159,7 +181,7 @@ def _get_limited(
             ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
             if ctype not in (types or ALLOWED_TYPES):
                 raise _Blocked(f"허용되지 않는 콘텐츠 유형: {ctype or '(없음)'}")
-            cap = MAX_PDF_BYTES if ctype == PDF_TYPE else MAX_BYTES
+            cap = MAX_PDF_BYTES if ctype == PDF_TYPE else max_bytes
             declared = resp.headers.get("content-length")
             if declared and declared.isdigit() and int(declared) > cap:
                 raise _Blocked(f"본문이 {cap // (1024 * 1024)}MB를 넘음")
@@ -623,11 +645,115 @@ def _bundle_text(cl: httpx.Client, html: str, page_url: str, res: Resolver) -> s
 
 
 
+# ---------------------------------------------------------------- 회사 정보용: 링크와 새 글 목록 (A51)
+
+_CONTENT_START_RE = re.compile(r"<(?:article|main)[\s>]", re.IGNORECASE)
+_HEAD_CHARS = 100_000
+_FEED_PATH_RE = re.compile(r"/(?:rss|feed|atom|index)(?:\.xml)?/?$", re.IGNORECASE)
+
+
+def _cut_big_html(html: str) -> str:
+    """아주 큰 페이지는 머리(제목·날짜·피드 주소)와 본문 시작 뒤만 남긴다. 앞쪽 메뉴가 수 MB인 블로그가 있다."""
+    if len(html) <= MAX_BROWSE_HTML_CHARS:
+        return html
+    head = html.find("</head>", 0, _HEAD_CHARS)
+    head = head + len("</head>") if head >= 0 else 0  # 머리만: 닫히지 않은 메뉴 태그가 본문을 삼키지 않게
+    m = _CONTENT_START_RE.search(html, head)
+    start = m.start() if m else head
+    return html[:head] + "\n" + html[start:start + MAX_BROWSE_HTML_CHARS]
+
+
+def _http_url(base: str, href: str) -> str | None:
+    try:
+        u = urljoin(base, href.strip()).split("#", 1)[0]
+        parts = urlsplit(u)
+        return u if parts.scheme in ("http", "https") and parts.hostname and len(u) <= 1000 else None
+    except ValueError:
+        return None
+
+
+def page_links(html: str, base: str) -> tuple[list[PageLink], str | None]:
+    """(페이지의 http(s) 링크, 새 글 목록 주소). 같은 주소는 글자가 있는 첫 링크만 남긴다."""
+    soup = BeautifulSoup(html, "html.parser")
+    found: dict[str, str] = {}
+    for a in soup.find_all("a", href=True):
+        u = _http_url(base, str(a["href"]))
+        if u is None:
+            continue
+        label = re.sub(r"\s+", " ", a.get_text(" ", strip=True) or str(a.get("aria-label") or ""))[:200]
+        if u not in found and len(found) >= MAX_LINKS:
+            break
+        if not found.get(u):
+            found[u] = label
+    feed = None
+    for ln in soup.find_all("link", href=True):
+        if str(ln.get("type", "")).lower() in ("application/rss+xml", "application/atom+xml"):
+            feed = _http_url(base, str(ln["href"]))
+            if feed:
+                break
+    if feed is None:  # 머리에 적지 않고 "RSS" 링크만 둔 블로그
+        feed = next((u for u, t in found.items()
+                     if t.strip().lower() in ("rss", "rss feed", "feed", "피드")
+                     and _FEED_PATH_RE.search(urlsplit(u).path)), None)
+    return [PageLink(url=u, label=t) for u, t in found.items()], feed
+
+
+def _feed_date(value: str | None) -> date | None:
+    if not value:
+        return None
+    d = _parse_date(value)
+    if d:
+        return d
+    try:
+        return parsedate_to_datetime(value.strip()).date()
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return None
+
+
+def parse_feed(xml: str, base: str) -> list[FeedEntry]:
+    """RSS·Atom의 글 제목·주소·날짜. DTD·엔티티 선언이 있으면 읽지 않는다 (엔티티 확장 공격)."""
+    if re.search(r"<!(?:DOCTYPE|ENTITY)", xml, re.IGNORECASE):
+        raise _Blocked("DTD가 든 XML은 읽지 않음")
+    try:
+        root = ElementTree.fromstring(xml.lstrip("\ufeff \r\n\t").encode("utf-8"),
+                                      parser=ElementTree.XMLParser(encoding="utf-8"))
+    except (ElementTree.ParseError, ValueError) as e:
+        raise _Blocked("XML을 읽을 수 없음") from e
+
+    def name(el: ElementTree.Element) -> str:
+        return el.tag.rsplit("}", 1)[-1].lower() if isinstance(el.tag, str) else ""
+
+    out: list[FeedEntry] = []
+    for item in root.iter():
+        if name(item) not in ("item", "entry"):
+            continue
+        title, link, dates = "", None, {}
+        for ch in item:
+            n = name(ch)
+            if n == "title":
+                title = BeautifulSoup("".join(ch.itertext()), "html.parser").get_text(" ", strip=True)
+            elif n == "link" and link is None:
+                if ch.get("href"):
+                    link = ch.get("href") if ch.get("rel", "alternate") == "alternate" else None
+                else:
+                    link = (ch.text or "").strip() or None
+            elif n in ("pubdate", "published", "date", "updated"):
+                dates[n] = _feed_date(ch.text)
+        u = _http_url(base, link) if link else None
+        if u and title:
+            when = next((dates[k] for k in ("published", "pubdate", "date", "updated") if dates.get(k)), None)
+            out.append(FeedEntry(url=u, title=re.sub(r"\s+", " ", title)[:200], published_at=when))
+        if len(out) >= MAX_ENTRIES:
+            break
+    return out
+
+
 def fetch_url(
     url: str, *, resolver: Resolver | None = None, transport: httpx.BaseTransport | None = None,
-    allow_pdf: bool = False,
+    allow_pdf: bool = False, browse: bool = False,
 ) -> FetchResult:
     """allow_pdf: 사용자가 준 링크가 PDF 파일이면 글자를 꺼낸다 (동향 페이지 읽기에는 쓰지 않는다).
+    browse: 회사 정보·동향용. 큰 페이지(5MB)와 새 글 목록(RSS·Atom)도 받고, 페이지 안의 링크를 함께 돌려준다 (A51).
     transport: PinnedTransport 안쪽에 둘 전송 계층 (테스트용 MockTransport 등). 모든 홉이 IP 고정을 거친다."""
     now = datetime.now(timezone.utc)
     res = resolver or default_resolver
@@ -640,6 +766,10 @@ def fetch_url(
         if allow_pdf:
             resp, body, final = _get_limited(
                 cl, url, res, types={*ALLOWED_TYPES, PDF_TYPE}, accept=f"text/html,text/plain,{PDF_TYPE}")
+        elif browse:
+            resp, body, final = _get_limited(
+                cl, url, res, types={*ALLOWED_TYPES, *FEED_TYPES}, max_bytes=MAX_BROWSE_BYTES,
+                accept="text/html,application/rss+xml,application/atom+xml,application/xml;q=0.9,text/plain;q=0.8")
         else:
             resp, body, final = _get_limited(cl, url, res)
         ctype = resp.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -650,7 +780,16 @@ def fetch_url(
                 return FetchResult(url=url, fetched_at=now, error=f"PDF 읽기 실패: {e.status}")
             return FetchResult(url=url, final_url=final, fetched_at=now, title=got.title, text=got.text)
         text_raw = _decode(resp, body)
+        if ctype in FEED_TYPES:
+            entries = parse_feed(text_raw, final)
+            return FetchResult(url=url, final_url=final, fetched_at=now, entries=entries,
+                               text="\n".join(e.title for e in entries))
+        links: list[PageLink] = []
+        feed_url: str | None = None
         if ctype == "text/html":
+            if browse:
+                text_raw = _cut_big_html(text_raw)
+                links, feed_url = page_links(text_raw, final)
             text, title, pub = html_to_text(text_raw)
             pub = pub or _url_date(final)  # 페이지에 날짜 표시가 없을 때만
             if len(text) < THIN_PAGE_CHARS:
@@ -659,7 +798,8 @@ def fetch_url(
                     text = (text + "\n" + extra).strip()
         else:
             text, title, pub = text_raw.strip(), None, None
-        return FetchResult(url=url, final_url=final, fetched_at=now, title=title, text=text, published_at=pub)
+        return FetchResult(url=url, final_url=final, fetched_at=now, title=title, text=text, published_at=pub,
+                           links=links, feed_url=feed_url)
     except _Blocked as e:
         return FetchResult(url=url, fetched_at=now, error=str(e))
     except Exception as e:  # 네트워크 오류 등: 예외 대신 사유

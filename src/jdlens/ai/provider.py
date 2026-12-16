@@ -39,8 +39,8 @@ CHARS_PER_TOKEN = 2  # 한국어 보수 추정: 2글자 ≈ 1토큰
 # 실측 1회 16,000~17,500 토큰 (2026-12-16, A48).
 WEB_RESULT_INPUT_TOKENS = 20_000
 
-# 동향의 검색어·기사 고르기는 값싼 모델(settings.news_model)로 돈다 (A48). 사실 요약은 기본 모델.
-NEWS_MODEL_TASKS = frozenset({"trends_queries", "trends_pick"})
+# 동향의 검색어·기사 고르기(A48)와 회사 사이트·블로그 글 고르기(A51)는 값싼 모델(settings.news_model)로 돈다. 사실 요약은 기본 모델.
+NEWS_MODEL_TASKS = frozenset({"trends_queries", "trends_pick", "company_pick", "company_posts"})
 
 # 서버 측 웹 검색 도구 타입 (한 곳에서만 바꾼다).
 # 동향(F7)은 "검색 결과 URL 목록"만 필요하다. 동적 필터링판(web_search_20260209 이후)은 코드 실행으로
@@ -239,7 +239,8 @@ class WebTools(Protocol):
         ...
 
     def fetch_page(self, url: str) -> dict:
-        """{url, text, published_at: date | None}"""
+        """{url, text, published_at: date | None} + 있으면 {title, links: [{url, label}], feed_url,
+        entries: [{url, title, published_at}]} (회사 알아보기가 쓴다, A51)"""
         ...
 
 
@@ -696,6 +697,11 @@ class AnthropicProvider:
             "final_url": _get(result, "final_url") or _get(result, "url") or url,
             "text": text,
             "published_at": _to_date(_get(result, "published_at")),
+            "title": _get(result, "title") or "",
+            "links": [{"url": _get(x, "url"), "label": _get(x, "label", "")} for x in _get(result, "links") or []],
+            "feed_url": _get(result, "feed_url"),
+            "entries": [{"url": _get(x, "url"), "title": _get(x, "title", ""),
+                         "published_at": _to_date(_get(x, "published_at"))} for x in _get(result, "entries") or []],
         }
 
 

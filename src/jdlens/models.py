@@ -200,6 +200,42 @@ class Hypothesis(BaseModel):
     based_on: list[str] = Field(default_factory=list)
 
 
+# ---------------- F7 회사 알아보기 (AI 모드, A51) ----------------
+
+class CompanyNote(BaseModel):
+    """공식 사이트에서 확인한 사실 하나. 이런 페이지는 날짜가 없어 게시일 대신 확인한 날을 보인다."""
+
+    note_id: str = Field(description="C1, C2 …")
+    kind: Literal["business", "culture", "team"] = Field(description="하는 일 · 일하는 방식 · 팀")
+    summary: str
+    url: str
+    quote: str = Field(description="페이지 원문 인용 (V2가 페이지 본문과 대조)")
+    checked_on: date
+
+
+class CompanyPost(BaseModel):
+    """회사 블로그 글 하나. guess·question은 사실이 아니라 추론이라 화면에서 "가설"로 표시한다."""
+
+    post_id: str = Field(description="B1, B2 …")
+    title: str
+    url: str
+    summary: str
+    quote: str = Field(description="글 원문 인용 (V2가 글 본문과 대조)")
+    published_at: date | None = Field(default=None, description="글에 날짜 표시가 없으면 None")
+    checked_on: date
+    signal_ids: list[str] = Field(default_factory=list, description="이 글과 이어지는 공고 신호")
+    guess: str = Field(default="", description="신호와 어떻게 이어질 수 있는지 (가설)")
+    question: str = Field(default="", description="면접에서 나올 만한 질문 (가설)")
+
+
+class CompanyProfile(BaseModel):
+    site_url: str | None = None
+    blog_url: str | None = None
+    careers_url: str | None = None
+    notes: list[CompanyNote] = Field(default_factory=list)
+    posts: list[CompanyPost] = Field(default_factory=list)
+
+
 # ---------------- F6 공고와 대화 ----------------
 
 class ChatAnswer(BaseModel):
@@ -240,6 +276,7 @@ class AnalyzeOptions(BaseModel):
     want_proposals: bool = True
     want_trends: bool = False
     company: str | None = Field(default=None, description="동향 검색용 회사 이름 (없으면 공고에서 추정)")
+    company_url: str | None = Field(default=None, max_length=300, description="회사 홈페이지 주소 (선택, 없으면 찾는다 — A51)")
 
 
 class BriefPoint(BaseModel):
@@ -294,12 +331,13 @@ class Report(BaseModel):
     rewrites: list[Rewrite] = Field(default_factory=list)
     facts: list[Fact] = Field(default_factory=list)
     hypotheses: list[Hypothesis] = Field(default_factory=list)
+    company_profile: CompanyProfile | None = Field(default=None, description="공식 사이트·블로그에서 확인한 회사 정보 (A51)")
     excluded: list[Violation] = Field(default_factory=list, description="검증에 걸려 뺀 항목 ('제외 n건')")
     notices: list[str] = Field(default_factory=list, description="사용자에게 보일 안내 (폴백, 예산 초과 등)")
     usage: Usage = Field(default_factory=Usage)
     options: AnalyzeOptions = Field(default_factory=AnalyzeOptions)
     pending: list[str] = Field(
-        default_factory=list, description="아직 만드는 중인 부분: signals, materials, trends, proposals, rewrites. 다 끝난 리포트는 비어 있다 (A46)")
+        default_factory=list, description="아직 만드는 중인 부분: signals, materials, company, trends, proposals, rewrites. 다 끝난 리포트는 비어 있다 (A46)")
     brief: Brief | None = Field(default=None, description="첫 화면 요약. 검증을 마친 결과로만 만든다")
     material_sources: list[MaterialSource] = Field(default_factory=list, description="내 자료 읽기 상태")
     company: str | None = Field(default=None, max_length=100, description="동향 검색에 쓴 회사 이름 (직접 입력 또는 공고에서 찾음)")

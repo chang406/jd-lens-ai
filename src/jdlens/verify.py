@@ -37,6 +37,8 @@ P_PROPOSAL = "제안:"
 P_REWRITE = "고쳐쓰기:"
 P_FACT = "동향:"
 P_HYP = "가설:"
+P_COMPANY = "회사정보:"
+P_POST = "기술글:"
 P_GATE = "걸림조건:"
 P_REQ = "요건확인:"
 P_HIRING = "채용안내:"
@@ -88,6 +90,12 @@ def invented_tokens(after: str, original: str) -> list[str]:
         if num not in orig_numbers:
             bad.append(num)
     return list(dict.fromkeys(bad))
+
+
+def new_numbers(summary: str, page: str) -> list[str]:
+    """페이지에 없는 숫자 (회사 알아보기의 요약, A51). "8,700만"과 "8700만"은 같은 숫자로 본다."""
+    known = {n.replace(",", "") for n in NUMBER_RE.findall(page)}
+    return [n for n in dict.fromkeys(NUMBER_RE.findall(summary)) if n.replace(",", "") not in known]
 
 
 # ---------------------------------------------------------------- 규칙
@@ -148,6 +156,30 @@ def _v2_v3_facts(report: Report, ctx: VerifyContext) -> list[Violation]:
         elif f.stale != (d < half_ago):
             want = "지난 소식" if d < half_ago else "최근 소식"
             out.append(Violation(rule="V3", item_id=item, reason=f"오래됨 표시가 틀림 ({d}는 {want})"))
+    return out
+
+
+def _company(report: Report, ctx: VerifyContext, *, check_pages: bool) -> list[Violation]:
+    """회사 알아보기(A51): 인용이 읽은 페이지에 있고(V2), 글 날짜가 미래가 아니고(V3), 이어진 신호가 있다(V1)."""
+    out: list[Violation] = []
+    prof = report.company_profile
+    if prof is None:
+        return out
+    sig_ids = {s.signal_id for s in report.signals}
+    for item, x in [*((P_COMPANY + n.note_id, n) for n in prof.notes), *((P_POST + p.post_id, p) for p in prof.posts)]:
+        quote, page = normalize_ws(x.quote), ctx.fetched_pages.get(x.url)
+        if len(quote) < MIN_QUOTE_CHARS:
+            out.append(Violation(rule="V2", item_id=item, reason=f"인용이 {MIN_QUOTE_CHARS}자 미만"))
+        elif check_pages and page is None:
+            out.append(Violation(rule="V2", item_id=item, reason="이번 분석에서 읽은 페이지가 아님"))
+        elif check_pages and quote not in normalize_ws(page or ""):
+            out.append(Violation(rule="V2", item_id=item, reason="인용이 페이지 본문에 없음"))
+    for p in prof.posts:
+        unknown = [s for s in p.signal_ids if s not in sig_ids]
+        if p.published_at is not None and p.published_at > ctx.today:
+            out.append(Violation(rule="V3", item_id=P_POST + p.post_id, reason=f"기준일보다 미래 날짜 ({p.published_at})"))
+        elif unknown:
+            out.append(Violation(rule="V1", item_id=P_POST + p.post_id, reason=f"없는 신호 ID: {', '.join(unknown)}"))
     return out
 
 
@@ -273,6 +305,7 @@ def verify(report: Report, ctx: VerifyContext, *, check_external: bool = True) -
         *_v7_proposals(report, ctx),
         *_v6_rewrites(report, ctx),
         *facts,
+        *_company(report, ctx, check_pages=check_external),
         *_v1_hypotheses(report, ctx),
         *_v1_v5_gates_requirements(report, ctx),
     ]
@@ -358,6 +391,16 @@ def apply(report: Report, violations: list[Violation]) -> Report:
         h.based_on = based
         hyps.append(h)
     r.hypotheses = hyps
+
+    if r.company_profile is not None:
+        bad_note, bad_post = _ids(violations, P_COMPANY), _ids(violations, P_POST)
+        prof = r.company_profile
+        prof.notes = [n for n in prof.notes if n.note_id not in bad_note]
+        prof.posts = [p for p in prof.posts if p.post_id not in bad_post]
+        for p in prof.posts:
+            p.signal_ids = [s for s in p.signal_ids if s in live_sig]
+            if not p.signal_ids:
+                p.guess = ""  # 신호와 이은 추론이라 신호가 빠지면 함께 뺀다
 
     bad_gate = _ids(violations, P_GATE)
     if bad_gate:

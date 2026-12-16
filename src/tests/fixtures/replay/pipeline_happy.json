@@ -200,11 +200,16 @@
         "title": "2025 회고",
         "url": "https://blog.hanbit-ai.example/2025-retro",
         "snippet": ""
+      },
+      {
+        "title": "한빛AI",
+        "url": "https://hanbit-ai.example/company",
+        "snippet": ""
       }
     ],
     "pages": {
       "https://blog.hanbit-ai.example/gpu-scheduler": {
-        "text": "기술 블로그\nML 플랫폼팀은 지난달 GPU 작업 스케줄러를\n사내 표준으로 전환했습니다. 연구자는 대기 시간이 줄었다고 말합니다.",
+        "text": "기술 블로그\nML 플랫폼팀은 지난달 GPU 작업 스케줄러를\n사내 표준으로 전환했습니다. 연구자는 대기 시간이 줄었다고 말합니다. 처음에는 팀마다 다른 방식으로 작업을 올려 자원이 놀거나 몰렸습니다. 그래서 대기열을 하나로 모으고, 작업 크기를 적는 양식을 정했습니다. 실패한 작업은 스스로 다시 올라가고, 두 번 넘게 실패하면 담당자에게 알림이 갑니다. 바꾼 뒤에는 누가 무엇을 쓰는지 한 화면에서 볼 수 있습니다. 다음에는 학습이 끝난 모델의 배포까지 같은 방식으로 묶을 계획입니다.",
         "published_at": "2026-11-20"
       },
       "https://news.example/hanbit-ai-series-b": {
@@ -214,7 +219,91 @@
       "https://blog.hanbit-ai.example/2025-retro": {
         "text": "2025년 한 해 동안 장애 대응 자동화에 집중했습니다.",
         "published_at": "2025-10-01"
+      },
+      "https://hanbit-ai.example/": {
+        "title": "한빛AI",
+        "text": "한빛AI는 제조 현장에서 쓰는 불량 검사 AI를 만듭니다.",
+        "published_at": null,
+        "links": [
+          {
+            "url": "https://hanbit-ai.example/company",
+            "label": "회사 소개"
+          },
+          {
+            "url": "https://blog.hanbit-ai.example/",
+            "label": "기술 블로그"
+          },
+          {
+            "url": "https://hanbit-ai.example/careers",
+            "label": "채용"
+          }
+        ]
+      },
+      "https://hanbit-ai.example/company": {
+        "title": "회사 소개 - 한빛AI",
+        "text": "일하는 방식\n장애가 나면 누구나 볼 수 있는 회고를 씁니다.",
+        "published_at": null
+      },
+      "https://blog.hanbit-ai.example/": {
+        "title": "한빛AI 기술 블로그",
+        "text": "GPU 스케줄러를 표준으로 바꾼 이야기",
+        "published_at": null,
+        "feed_url": "https://blog.hanbit-ai.example/rss"
+      },
+      "https://blog.hanbit-ai.example/rss": {
+        "text": "글 목록",
+        "entries": [
+          {
+            "url": "https://blog.hanbit-ai.example/gpu-scheduler",
+            "title": "GPU 스케줄러를 표준으로 바꾼 이야기",
+            "published_at": "2026-11-20"
+          },
+          {
+            "url": "https://blog.hanbit-ai.example/old",
+            "title": "아주 오래된 글의 제목",
+            "published_at": "2023-01-01"
+          }
+        ]
       }
     }
+  },
+  "company_pick": {
+    "site": "https://hanbit-ai.example/company",
+    "blog": null
+  },
+  "company": {
+    "notes": [
+      {
+        "kind": "business",
+        "url": "https://hanbit-ai.example/",
+        "summary": "제조사가 쓰는 불량 검사 AI를 만듭니다.",
+        "quote": "한빛AI는 제조 현장에서 쓰는 불량 검사 AI를 만듭니다."
+      },
+      {
+        "kind": "culture",
+        "url": "https://hanbit-ai.example/company",
+        "summary": "장애가 나면 모두가 볼 수 있는 회고를 씁니다.",
+        "quote": "장애가 나면 누구나 볼 수 있는 회고를 씁니다."
+      },
+      {
+        "kind": "team",
+        "url": "https://hanbit-ai.example/company",
+        "summary": "지어낸 팀 소개입니다.",
+        "quote": "이 문장은 페이지에 없는 문장입니다."
+      }
+    ],
+    "posts": [
+      {
+        "url": "https://blog.hanbit-ai.example/gpu-scheduler",
+        "summary": "GPU 작업 스케줄러를 사내 표준으로 바꾼 과정을 설명합니다.",
+        "quote": "ML 플랫폼팀은 지난달 GPU 작업 스케줄러를 사내 표준으로 전환했습니다.",
+        "signal_ids": [
+          "S1",
+          "S9"
+        ],
+        "guess": "운영 방식을 표준으로 만드는 일을 중요하게 보는 것으로 보입니다.",
+        "question": "스케줄러를 표준으로 바꿀 때 무엇부터 정하시겠어요?"
+      }
+    ]
   }
 }

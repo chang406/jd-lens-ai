@@ -6,11 +6,11 @@
 | JDLENS_MODEL | claude-sonnet-5-5 |
 | JDLENS_TRIM_MODEL | claude-haiku-5-5 (붙여넣은 페이지에서 공고 본문 고르기, A34) |
 | JDLENS_OCR_MODEL | claude-haiku-5-5 (이미지로 된 PDF 읽기, A44) |
-| JDLENS_NEWS_MODEL | claude-haiku-5-5 (회사 동향: 검색과 기사 고르기, A48) |
+| JDLENS_NEWS_MODEL | claude-haiku-5-5 (회사 동향·회사 알아보기: 검색과 고르기, A48·A51) |
 | JDLENS_MAX_COST_USD | 0.50 (실행당 상한) |
 | JDLENS_DAILY_MAX_COST_USD | 5.0 (프로세스 전체 하루 상한, UTC 자정 초기화) |
 | JDLENS_RATE_LIMIT_PER_MIN | 20 (IP당 분당 요청) |
-| JDLENS_ALLOW_FETCH | true (URL 가져오기·동향 페이지 열기 허용) |
+| JDLENS_ALLOW_FETCH | true (URL 가져오기·동향과 회사 페이지 열기 허용) |
 | JDLENS_MAX_INPUT_CHARS | 50000 |
 """
 from __future__ import annotations

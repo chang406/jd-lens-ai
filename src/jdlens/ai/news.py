@@ -4,12 +4,13 @@
 """
 from __future__ import annotations
 
+import copy
 import re
 import threading
 from collections import OrderedDict
 from collections.abc import Iterable, Mapping
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Any, Generic, TypeVar
 
 from jdlens.verify import MAX_AGE_MONTHS, months_before
 
@@ -72,46 +73,53 @@ MIN_NAME_MENTIONS = 2  # 한 번만 나오면 여러 회사를 모은 기사이�
 _CORP_RE = re.compile(r"주식회사|유한회사|\(주\)|㈜|\(유\)")
 
 
-def _squash(text: str) -> str:
+def squash(text: str) -> str:
     return "".join(text.split()).casefold()
 
 
 def is_about(company: str, title: str, text: str) -> bool:
     """기사가 이 회사 이야기인가: 이름이 제목에 있거나 본문에 두 번 이상 나온다. "가나(GANA)"는 둘 중 하나면 된다.
     검색이 이름이 비슷한 다른 회사의 기사를 돌려주는 일이 있어, 모델의 판단과 별도로 코드가 본다."""
-    names = [_squash(n) for n in re.split(r"[()\[\]/,]", _CORP_RE.sub(" ", company[:100]))]
-    head, body = _squash(title), _squash(text)
+    names = [squash(n) for n in re.split(r"[()\[\]/,]", _CORP_RE.sub(" ", company[:100]))]
+    head, body = squash(title), squash(text)
     return any(len(n) >= 2 and (n in head or body.count(n) >= MIN_NAME_MENTIONS) for n in names)
 
 
-class NewsCache:
-    """회사별로 고른 기사를 같은 날 다시 쓴다. 메모리에만 두고, 날이 바뀌면 버린다. 스레드 안전.
+V = TypeVar("V")
 
-    공개 기사만 담는다. 공고·내 자료·가설은 담지 않는다 (가설은 공고마다 새로 쓴다).
+
+class DayCache(Generic[V]):
+    """회사별로 찾은 공개 자료를 같은 날 다시 쓴다. 메모리에만 두고, 날이 바뀌면 버린다. 스레드 안전.
+
+    공개 페이지만 담는다. 공고·내 자료·가설은 담지 않는다 (가설은 공고마다 새로 쓴다).
     """
 
     def __init__(self, max_companies: int = MAX_CACHED_COMPANIES) -> None:
         self._lock = threading.Lock()
         self._max = max_companies
-        self._items: OrderedDict[str, tuple[date, dict[str, dict]]] = OrderedDict()
+        self._items: OrderedDict[str, tuple[date, V]] = OrderedDict()
 
     @staticmethod
     def _key(company: str) -> str:
-        return _squash(company)
+        return squash(company)
 
-    def get(self, company: str, today: date) -> dict[str, dict] | None:
+    def get(self, company: str, today: date) -> V | None:
         with self._lock:
             hit = self._items.get(self._key(company))
             if hit is None or hit[0] != today:
                 return None
-            return {u: dict(p) for u, p in hit[1].items()}
+            return copy.deepcopy(hit[1])
 
-    def put(self, company: str, today: date, pages: Mapping[str, Mapping[str, Any]]) -> None:
-        if not pages:  # 못 찾은 것은 기억하지 않는다 (잠깐의 오류일 수 있다)
+    def put(self, company: str, today: date, value: V) -> None:
+        if not value:  # 못 찾은 것은 기억하지 않는다 (잠깐의 오류일 수 있다)
             return
         with self._lock:
             key = self._key(company)
-            self._items[key] = (today, {u: dict(p) for u, p in pages.items()})
+            self._items[key] = (today, copy.deepcopy(value))
             self._items.move_to_end(key)
             while len(self._items) > self._max:
                 self._items.popitem(last=False)
+
+
+class NewsCache(DayCache[dict[str, dict]]):
+    """회사 동향 기사: 주소 → 연 페이지 (A48)."""

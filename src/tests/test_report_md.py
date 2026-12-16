@@ -100,7 +100,7 @@ def test_usage_only_in_dev_mode(ai_report):
 
 def test_ai_sections(ai_report):
     md = to_markdown(ai_report, include_usage=True)
-    for head in ["## 내 자료 진단", "## 포트폴리오 제안", "## 이력서 고쳐 쓰기", "## 회사 최근 동향",
+    for head in ["## 내 자료 진단", "## 포트폴리오 제안", "## 이력서 고쳐 쓰기", "## 회사 알아보기", "### 테크 블로그", "### 최근 소식",
                  "## 가설", "## 공통 요구", "## 사용량"]:
         assert head in md
     assert "(지난 소식)" in md

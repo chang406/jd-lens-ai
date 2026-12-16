@@ -207,6 +207,7 @@ STEP_LABELS = {
     "rewrite": "이력서 고쳐 쓰기",
     "chat": "공고와 대화",
     "trends": "회사 동향",
+    "company": "회사 알아보기",
 }
 
 D = TypeVar("D", bound=BaseModel)

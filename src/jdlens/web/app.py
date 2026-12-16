@@ -31,8 +31,10 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.formparsers import MultiPartParser
 
+from jdlens.ai.company import CompanyCache
 from jdlens.ai.news import NewsCache
 from jdlens.ai.provider import WebTools, make_provider
+from jdlens.ai.site import normalize_site
 from jdlens.ai.transcribe import transcribe_pdf
 from jdlens.config import Settings
 from jdlens.engine.materials import join_materials
@@ -74,6 +76,7 @@ MSG = {
     "one_of": "공고는 글, 링크, 파일 중 하나만 넣어 주세요.",
     "one_link": "공고 링크는 한 번에 하나만 넣어 주세요.",
     "empty": "공고 내용이 비어 있습니다.",
+    "company_url": "회사 홈페이지 주소를 확인해 주세요. 예: https://example.com",
     "no_fetch": "이 서버에서는 링크 읽기가 꺼져 있습니다. 공고 내용을 복사해 붙여넣거나 PDF로 저장해 올려 주세요.",
     "fetch_fail": "이 링크는 열지 못했어요. 로그인이 필요하거나 자동 읽기를 막은 사이트일 수 있어요. 공고 내용을 복사해 붙여넣거나 PDF로 저장해 올려 주세요.",
     "fetch_reason": "이 주소는 가져올 수 없어요. 공고 텍스트를 붙여넣어 주세요.",
@@ -132,6 +135,7 @@ class AnalyzeRequest(BaseModel):
     want_proposals: bool = True
     want_trends: bool = False
     company: str | None = Field(default=None, max_length=100)
+    company_url: str | None = Field(default=None, max_length=300)
 
 
 class ChatRequest(BaseModel):
@@ -241,8 +245,9 @@ def create_app(
     fetcher: Fetcher | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
-    fetch: Fetcher = fetcher or (lambda u: fetch_url(u))
-    # 사용자가 준 링크(공고 1건, 내 자료)는 PDF 파일이어도 읽는다. 동향 페이지 읽기는 그대로 둔다.
+    # 회사 알아보기·동향이 여는 페이지: 큰 블로그와 새 글 목록(RSS)도 읽는다 (A51)
+    fetch: Fetcher = fetcher or (lambda u: fetch_url(u, browse=True))
+    # 사용자가 준 링크(공고 1건, 내 자료)는 PDF 파일이어도 읽는다. 회사 정보·동향 페이지는 PDF를 읽지 않는다.
     user_fetch: Fetcher = fetcher or (lambda u: fetch_url(u, allow_pdf=True))
     if provider_factory is None:
         def provider_factory(s: Settings) -> Any:  # noqa: E306
@@ -251,6 +256,7 @@ def create_app(
     trust_proxy = os.environ.get("JDLENS_TRUST_PROXY", "").strip().lower() in {"1", "true", "yes", "on"}
     limiter = SlidingWindowLimiter(settings.rate_limit_per_min, 60.0)
     chat_limiter = SlidingWindowLimiter(settings.rate_limit_per_min * CHAT_RATE_MULTIPLIER, 60.0)
+    company_cache = CompanyCache()  # 회사 사이트와 블로그 글 목록 (A51)
     news_cache = NewsCache()  # 회사 동향 기사: 같은 회사면 하루 동안 다시 쓴다 (A48)
 
     app = FastAPI(title="JD-Lens", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None)
@@ -559,6 +565,7 @@ def create_app(
             want_proposals=req.want_proposals,
             want_trends=req.want_trends,
             company=_clean(req.company),
+            company_url=normalize_site(req.company_url) if req.want_trends else None,
         )
         provider = make(settings)
         web = provider if (provider is not None and req.want_trends and isinstance(provider, WebTools)) else None
@@ -575,7 +582,8 @@ def create_app(
                 emit({"event": "report", "report": partial.model_dump(mode="json")})
 
         report = _guarded(lambda: pipeline.analyze(
-            posting, _clean(materials), options, provider=provider, web=web, progress=progress, news_cache=news_cache))
+            posting, _clean(materials), options, provider=provider, web=web, progress=progress, news_cache=news_cache,
+            company_cache=company_cache))
         report.material_sources = sources
         for u in reading or []:  # 이미지로 된 PDF를 읽은 비용도 이 분석의 사용량이다
             for name in ("llm_calls", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd"):
@@ -601,14 +609,13 @@ def create_app(
             if materials:
                 together.append(("materials", "내 자료", "신호마다 내 자료에서 근거 찾기"))
             if req.want_trends:
+                together.append(("company", "회사 소식", "회사 사이트와 테크 블로그 읽기"))
                 together.append(("trends", "회사 소식", "회사 최근 소식 찾아 읽기"))
             if materials:
                 together.append(("rewrites", "이력서 문장", "이력서 문장 다듬기"))
-            if len(together) == 1:  # 내 자료가 없으면 소식 하나뿐이라 묶을 것이 없다
-                steps.append(("trends", "회사 최근 소식을 찾아 읽는 중"))
         out = [{"id": k, "label": v} for k, v in steps]
-        if len(together) > 1:
-            group = "·".join(name for _, name, _ in together) + "을 함께 살피는 중"
+        if together:
+            group = "·".join(dict.fromkeys(name for _, name, _ in together)) + "을 함께 살피는 중"
             out.extend({"id": k, "label": v, "group": group} for k, _, v in together)
         if ai and req.want_proposals:
             out.append({"id": "proposals", "label": "포트폴리오 제안을 쓰는 중"})
@@ -667,6 +674,12 @@ def create_app(
             return _run_analyze(request, posting, None, req, items, intake_notices, reading, emit)
 
         return work
+
+    def _check_company_url(req: AnalyzeRequest) -> None:
+        try:
+            normalize_site(req.company_url)
+        except ValueError:
+            raise ApiError(400, MSG["company_url"]) from None
 
     async def _respond(request: Request, work: Callable[[Emit], dict]) -> Response:
         """Accept가 application/x-ndjson이면 진행 상황과 중간 리포트를 한 줄에 하나씩 흘려 보낸다 (A46).
@@ -727,6 +740,7 @@ def create_app(
     @app.post("/api/analyze")
     async def analyze(req: AnalyzeRequest, request: Request) -> Response:
         _check_len(req.materials, "내 자료")
+        _check_company_url(req)
         return await _respond(request, _job(request, req, _clean(req.materials), None, []))
 
     @app.post("/api/analyze/upload")
@@ -738,6 +752,7 @@ def create_app(
         want_proposals: bool = Form(default=True),
         want_trends: bool = Form(default=False),
         company: str | None = Form(default=None, max_length=100),
+        company_url: str | None = Form(default=None, max_length=300),
         posting_file: UploadFile | None = File(default=None),
         files: list[UploadFile] | None = File(default=None),
     ) -> Response:
@@ -750,7 +765,9 @@ def create_app(
         posting_data = (_safe_name(posting_file.filename), await posting_file.read()) \
             if posting_file is not None and posting_file.filename else None
         data = [(_safe_name(f.filename), await f.read()) for f in files]
-        req = AnalyzeRequest(url=url, text=text, want_proposals=want_proposals, want_trends=want_trends, company=company)
+        req = AnalyzeRequest(url=url, text=text, want_proposals=want_proposals, want_trends=want_trends, company=company,
+                             company_url=company_url)
+        _check_company_url(req)
         return await _respond(request, _job(request, req, pasted, posting_data, data))
 
     @app.post("/api/chat")

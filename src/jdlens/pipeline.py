@@ -3,7 +3,7 @@
 
 순서
   규칙(classify · 걸림 조건 · build_signals · 공통 요건) → (AI) 신호 이름
-  → 동시에 [(AI) 진단 | (AI) 회사 동향 | (AI) 고쳐 쓰기] → (AI) 제안 → verify + apply → Report
+  → 동시에 [(AI) 진단 | (AI) 회사 알아보기 | (AI) 회사 동향 | (AI) 고쳐 쓰기] → (AI) 제안 → verify + apply → Report
 
 - 제안은 진단과 동향을 쓰므로 둘을 기다린다. 나머지는 서로 기다리지 않는다 (A46).
 - 단계가 끝날 때마다 `progress`로 그때까지의 리포트를 알린다. 중간 리포트도 검증을 거친다.
@@ -21,8 +21,10 @@ from datetime import date, datetime
 from typing import Any, Literal, Protocol
 
 from jdlens.ai import enrich
+from jdlens.ai.company import CompanyCache, ai_company
 from jdlens.ai.news import NewsCache
 from jdlens.ai.provider import LLMProvider, NullProvider, WebTools
+from jdlens.ai.site import posting_sites
 from jdlens.engine.baseline import Baseline, load_baseline
 from jdlens.engine.classify import classify, looks_like_posting
 from jdlens.engine.diagnose import coverage as engine_coverage
@@ -41,6 +43,7 @@ from jdlens.intake.posting import parse_posting
 from jdlens.models import (
     AnalyzeOptions,
     ChatAnswer,
+    CompanyProfile,
     Diagnosis,
     Fact,
     Hypothesis,
@@ -58,10 +61,10 @@ from jdlens.models import (
 from jdlens.brief import make_brief
 from jdlens.verify import VerifyContext, apply, verify, verify_chat
 
-AI_PARALLEL = 3  # 한 분석이 동시에 돌리는 AI 단계 수
-PARTS = ("signals", "materials", "trends", "proposals", "rewrites")  # 리포트에서 AI가 채우는 부분
-AI_ONLY_NOTICE = "회사 동향은 AI 모드에서만 제공됩니다."
-NO_COMPANY_NOTICE = "회사 동향: 공고에서 회사 이름을 찾지 못해 건너뛰었어요. 옵션의 '회사 이름'에 적고 다시 분석해 주세요."
+AI_PARALLEL = 4  # 한 분석이 동시에 돌리는 AI 단계 수
+PARTS = ("signals", "materials", "company", "trends", "proposals", "rewrites")  # 리포트에서 AI가 채우는 부분
+AI_ONLY_NOTICE = "회사 알아보기는 AI 모드에서만 제공됩니다."
+NO_COMPANY_NOTICE = "회사 알아보기: 공고에서 회사 이름을 찾지 못해 건너뛰었어요. 옵션의 '회사 이름'에 적고 다시 분석해 주세요."
 SKIPPED_NOTICE = "비용 상한에 닿아 남은 AI 단계({steps})를 건너뛰고 기본 결과를 썼습니다."
 CRASH_NOTICE = "{step}: AI 단계에서 예기치 않은 오류가 나 기본 결과를 썼습니다."
 EMPTY_POSTING_NOTICE = "공고에서 분석할 문장을 찾지 못했어요. 공고 본문을 텍스트로 붙여 넣었는지 확인해 주세요."
@@ -169,6 +172,10 @@ class _RecordingWeb:
         with self._lock:
             self.pages.update({u: str(p["text"]) for u, p in pages.items()})
 
+    def snapshot(self) -> dict[str, str]:
+        with self._lock:  # 다른 단계가 아직 페이지를 여는 중일 수 있다
+            return dict(self.pages)
+
 
 def _is_ai(provider: LLMProvider | None) -> bool:
     return provider is not None and not isinstance(provider, NullProvider)
@@ -180,7 +187,7 @@ class _AIRunner:
     안내·위반은 먼저 끝난 순서가 아니라 ORDER 순서로 모은다 (같은 응답이면 같은 리포트).
     """
 
-    ORDER = ("name_signals", "diagnose", "trends", "propose", "rewrite")
+    ORDER = ("name_signals", "diagnose", "company", "trends", "propose", "rewrite")
 
     def __init__(self, provider: LLMProvider) -> None:
         self.provider = provider
@@ -251,10 +258,12 @@ def analyze(
     baseline: Baseline | None = None,
     progress: Progress = _no_progress,
     news_cache: NewsCache | None = None,
+    company_cache: CompanyCache | None = None,
 ) -> Report:
     """news_cache: 같은 회사의 기사를 하루 동안 다시 쓴다 (A48). 없으면 매번 새로 찾는다.
+    company_cache: 같은 회사의 사이트와 블로그 글 목록을 하루 동안 다시 쓴다 (A51).
 
-    progress: 단계(rules, signals, materials, trends, rewrites, proposals)가 시작하고 끝날 때 부른다.
+    progress: 단계(rules, signals, materials, company, trends, rewrites, proposals)가 시작하고 끝날 때 부른다.
     끝날 때는 그때까지의 리포트를 함께 준다. 중간 리포트도 검증(F9)을 거치고, 아직 없는 부분은 `pending`에 적는다."""
     today = today or date.today()
     baseline = baseline or load_baseline()
@@ -285,6 +294,7 @@ def analyze(
     facts: list[Fact] = []
     hypotheses: list[Hypothesis] = []
     rewrites: list[Rewrite] = []
+    profile: CompanyProfile | None = None
     company = infer_company(posting, options)
     recorder: _RecordingWeb | None = None
     want_trends = False
@@ -318,6 +328,7 @@ def analyze(
             rewrites=rewrites,
             facts=facts,
             hypotheses=hypotheses,
+            company_profile=profile,
             options=options,
             company=company,
             pending=list(pending),
@@ -330,7 +341,7 @@ def analyze(
             judgements=judgements,
             materials=materials,
             today=today,
-            fetched_pages=dict(recorder.pages) if recorder and "trends" not in pending else {},
+            fetched_pages=recorder.snapshot() if recorder else {},
         )
         report = apply(report, verify(report, ctx))
         report.brief = make_brief(report)
@@ -349,13 +360,13 @@ def analyze(
         if materials is not None:
             pending.append("materials")
         if want_trends:
-            pending.append("trends")
+            pending += ["company", "trends"]
         if options.want_proposals:
             pending.append("proposals")
         if materials is not None:
             pending.append("rewrites")
         if not signals:  # 신호가 없으면 신호에 기대는 AI 단계는 돌지 않는다
-            pending = [p for p in pending if p == "trends"]
+            pending = [p for p in pending if p in ("company", "trends")]
         progress("rules", "done", build(pending) if pending else None)
 
         if signals:
@@ -371,7 +382,7 @@ def analyze(
             signals = fill_guides(signals, posting)
             pending.remove("signals")
             if not signals:  # 검증에서 모두 빠졌다: 신호에 기대는 단계는 할 일이 없다
-                pending = [p for p in pending if p == "trends"]
+                pending = [p for p in pending if p in ("company", "trends")]
             progress("signals", "done", build(pending) if pending else None)
 
         # 신호가 정해지면 내 자료·동향·고쳐 쓰기는 서로 기다릴 일이 없다. 제안만 진단과 동향을 기다린다 (A46)
@@ -382,6 +393,16 @@ def analyze(
                 "diagnose",
                 lambda: enrich.ai_diagnose(provider, signals, posting, materials, engine_diag),  # type: ignore[arg-type]
                 engine_diag,
+            )
+        if "company" in pending:
+            jobs["company"] = lambda: ai.run(
+                "company",
+                lambda: ai_company(
+                    provider, recorder, company, signals, today,  # type: ignore[arg-type]
+                    site_url=options.company_url, posting_urls=posting_sites(s.text for s in posting.sentences),
+                    role=posting.title, cache=company_cache,
+                ),
+                None,
             )
         if "trends" in pending:
             jobs["trends"] = lambda: ai.run(
@@ -427,6 +448,8 @@ def analyze(
                     step, value = running.pop(fut), fut.result()
                     if step == "materials":
                         diagnoses = value
+                    elif step == "company":
+                        profile = value
                     elif step == "trends":
                         facts, hypotheses = list(value.facts), list(value.hypotheses)
                     elif step == "rewrites":

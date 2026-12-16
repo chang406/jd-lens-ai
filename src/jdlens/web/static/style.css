@@ -194,7 +194,10 @@ q { quotes: "“" "”"; }
 .plan { list-style: none; padding-left: 0; }
 .checklist { list-style: "☐ "; }
 
-/* 동향 */
+/* 회사 알아보기 */
+.company-links { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 16px; font-size: 0.9rem; }
+.company-missing { margin: 4px 0 16px; padding: 10px 14px; border: 1px dashed var(--border); border-radius: 8px; }
+.post-guess { margin: 6px 0 0; }
 .fact-list, .hyp-list { list-style: none; padding: 0; margin: 0; }
 .fact-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted); }
 blockquote { margin: 6px 0 0; padding: 4px 12px; border-left: 3px solid var(--border); color: var(--muted); font-size: 0.9rem; }

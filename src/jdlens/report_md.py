@@ -28,6 +28,12 @@ RULE_LABELS = {
 # 섹션마다 한 문장 소개: 무엇을 다루고 어떻게 읽으면 되는지 (DECISION A18). 웹 화면(app.js)과 같은 문장이다.
 HIRING_KIND_LABELS = {"entry": "지원 자격", "employment": "고용 형태"}
 
+COMPANY_KIND_LABELS = {"business": "하는 일", "culture": "일하는 방식", "team": "팀"}
+NO_TEAM_INFO = "공개된 팀 정보를 찾지 못했어요."
+NO_SITE = "회사 공식 사이트를 찾지 못했어요. 회사 홈페이지 주소를 적고 다시 분석하면 읽어 볼게요."
+NO_BLOG = "공개된 회사 블로그를 찾지 못했어요."
+NO_POSTS = "회사 블로그에서 이 공고와 이어지는 최근 2년 글을 찾지 못했어요."
+
 SECTION_INTROS = {
     "brief": "흔한 요건은 걸러 내고 이 공고만의 신호를 원문 근거와 함께 모았어요. 신호를 누르면 근거 문장이 펼쳐져요.",
     "gates": "지원 자격을 가르는 조건이니, 원문 문장이 내 상황과 맞는지만 확인하세요.",
@@ -36,7 +42,7 @@ SECTION_INTROS = {
     "requirements": "자격 요건의 흔한 항목이 내 자료에 언급되는지만 본 것이니, 안 보이는 항목은 자료에 한 줄 더할지 판단하세요.",
     "proposals": "신호를 직접 보여 줄 프로젝트 2개로, 최소 버전부터 만들고 시간이 되면 확장하세요.",
     "rewrites": "내 자료 문장을 이 공고의 신호에 맞게 고친 예시이니, [채워 넣기]는 실제 사실로만 채우세요.",
-    "trends": "최근 회사 소식과 그로부터 짐작한 가설이니, 출처가 있는 사실과 가설을 구분해 면접 준비에 참고하세요.",
+    "trends": "회사 사이트·블로그·기사에서 직접 확인한 내용만 출처와 함께 모았어요. '가설' 표시가 붙은 것은 짐작이니 사실과 구분해 면접 준비에 참고하세요.",
     "map": "신호와 걸림 조건마다 근거가 된 공고 문장만 모았어요. 공고 전체는 맨 아래 '원문 전체 보기'를 펼치면 보여요.",
     "chat": "공고에 대해 물으면 근거 문장과 함께 답하고, 공고에 없는 내용은 없다고 답해요.",
     "excluded": "검증 규칙에 걸려 결과에서 뺀 항목이라 보통은 읽지 않아도 돼요.",
@@ -279,11 +285,52 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
             w(f"- After: {_esc(r.after)}")
             w("")
 
-    # ---- 동향
-    if report.facts:
-        w("## 회사 최근 동향")
+    # ---- 회사 알아보기 (사이트·블로그 A51, 최근 소식 A48)
+    prof = report.company_profile
+    if prof is not None or report.facts:
+        w("## 회사 알아보기")
         w("")
         w(_intro(b, "trends"))
+        w("")
+    if prof is not None:
+        for name, link in (("공식 사이트", prof.site_url), ("회사 블로그", prof.blog_url), ("채용 페이지", prof.careers_url)):
+            if link:
+                w(f"- {name}: {_esc(link)}")
+        if not prof.site_url:
+            w(NO_SITE)
+        w("")
+        for kind, label in COMPANY_KIND_LABELS.items():
+            notes = [n for n in prof.notes if n.kind == kind]
+            if not notes and (kind != "team" or not prof.site_url):
+                continue
+            w(f"### {label}")
+            w("")
+            for n in notes:
+                w(f"- {_esc(n.summary)}")
+                w(f"  > {_esc(n.quote)}")
+                w(f"  출처: {_esc(n.url)} ({n.checked_on.isoformat()} 확인)")
+            if not notes:
+                w(NO_TEAM_INFO)
+            w("")
+        w("### 테크 블로그")
+        w("")
+        names = {s.signal_id: s.name for s in report.signals}
+        for p in prof.posts:
+            when = p.published_at.isoformat() if p.published_at else f"날짜 표시 없음, {p.checked_on.isoformat()} 확인"
+            w(f"- **{_esc(p.title)}** ({when}): {_esc(p.summary)}")
+            w(f"  > {_esc(p.quote)}")
+            if p.signal_ids:
+                w(f"  이어지는 신호: {_esc(', '.join(names.get(s, s) for s in p.signal_ids))}")
+            if p.guess:
+                w(f"  가설: {_esc(p.guess)}")
+            if p.question:
+                w(f"  가설 · 면접에서 나올 만한 질문: {_esc(p.question)}")
+            w(f"  출처: {_esc(p.url)}")
+        if not prof.posts:
+            w(NO_POSTS if prof.blog_url else NO_BLOG)
+        w("")
+    if report.facts:
+        w("### 최근 소식")
         w("")
         for f in report.facts:
             tag = " (지난 소식)" if f.stale else ""

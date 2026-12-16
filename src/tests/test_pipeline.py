@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from jdlens.ai.company import CompanyCache
 from jdlens.ai.news import NewsCache
 from jdlens.ai.provider import NullProvider, ReplayProvider, ReplayWebTools
 from jdlens.intake.posting import parse_posting
@@ -36,7 +37,7 @@ MATERIALS_A = (
     "장애 대응 기록을 위키에 정리했습니다.\n"
 )
 POSTINGS = sorted(FIX.glob("posting_*.txt")) + sorted((FIX / "golden_mini").glob("*.txt"))
-AI_TASKS = ["name_signals", "diagnose", "trends_queries", "trends_pick", "trends", "propose", "rewrite"]
+AI_TASKS = ["name_signals", "diagnose", "company_pick", "company", "trends_queries", "trends_pick", "trends", "propose", "rewrite"]
 
 
 def _provider(data: dict | None = None, **kw) -> ReplayProvider:
@@ -163,14 +164,20 @@ def test_ai_mode_end_to_end():
     assert [rw.line_id for rw in r.rewrites] == [3]
 
     rules = sorted(v.rule for v in r.excluded)
-    assert rules == ["V1", "V2", "V4", "V6", "V7"]  # V2: 요약 전에 뺀 오래된 기사를 모델이 쓴 경우 (A48)
+    assert rules == ["V1", "V2", "V2", "V4", "V6", "V7"]  # V2: 요약 전에 뺀 오래된 기사 (A48), 지어낸 팀 소개 (A51)
+    # 회사 알아보기: 인용이 페이지에 있는 것만, 글에는 실제로 있는 신호만 잇는다 (A51)
+    prof = r.company_profile
+    assert [(n.note_id, n.kind) for n in prof.notes] == [("C1", "business"), ("C2", "culture")]
+    assert [(p.post_id, p.signal_ids, p.published_at) for p in prof.posts] == [("B1", ["S1"], date(2026, 11, 20))]
+    assert prof.site_url and prof.blog_url and prof.careers_url
     assert not any("비용 상한" in n for n in r.notices)
 
     # 사용량은 공급자 값을 복사
     assert r.usage.llm_calls == len(AI_TASKS)
     assert r.usage.cost_usd == pytest.approx(provider.usage.cost_usd)
     assert r.usage.budget_usd == pytest.approx(0.10)
-    assert r.usage.pages_fetched == 3 and r.usage.web_searches == 1
+    # 동향 3 + 회사 사이트 2 + 블로그 첫 화면·새 글 목록·글 3 (채용 페이지는 열리지 않음)
+    assert r.usage.pages_fetched == 8 and r.usage.web_searches == 2
     assert r.usage is not provider.usage
 
     # 최종 리포트는 마지막 관문을 다시 통과해도 깨끗하다
@@ -187,16 +194,17 @@ def test_ai_trends_not_fetched_page_removed_by_final_gate():
 
 def test_reused_articles_pass_final_gate():
     """하루 재사용한 기사도 본문과 대조하고(V2), 검색·연 페이지 수에는 세지 않는다 (A48)."""
-    cache = NewsCache()
+    cache, sites = NewsCache(), CompanyCache()
     opts = AnalyzeOptions(want_trends=True)
     first = analyze(parse_posting(TEXT_A, title="[한빛AI] ML 플랫폼 엔지니어"), None, opts, _provider(), _web(),
-                    TODAY, news_cache=cache)
+                    TODAY, news_cache=cache, company_cache=sites)
     web = _web()
     again = analyze(parse_posting(TEXT_A, title="[한빛AI] ML 플랫폼 엔지니어"), None, opts, _provider(), web,
-                    TODAY, news_cache=cache)
-    assert web.searches == [] and web.fetched == []
+                    TODAY, news_cache=cache, company_cache=sites)
+    assert web.searches == [] and web.fetched == [again.company_profile.posts[0].url]  # 고른 글만 다시 연다 (A51)
+    assert again.company_profile == first.company_profile and again.company_profile.notes
     assert again.facts and [f.url for f in again.facts] == [f.url for f in first.facts]
-    assert again.usage.web_searches == 0 and again.usage.pages_fetched == 0
+    assert again.usage.web_searches == 0 and again.usage.pages_fetched == 1
 
 
 def test_ai_without_web_skips_trends_with_notice():

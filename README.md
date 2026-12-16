@@ -47,6 +47,7 @@ JD-Lens는 자율 개발 파이프라인(총괄 에이전트 + 역할별 서브�
 | 이미지로 된 PDF(스캔·화면 캡처) 읽기 | — 다른 방법 안내 | ✓ AI가 글자를 옮겨 적음 |
 | 공고와 대화하기 | ✓ 근거 문장 검색 | ✓ 근거 기반 답 |
 | 회사 최근 동향 (최근 6개월, URL·날짜·페이지 인용 검증) | — | ✓ |
+| 회사 알아보기 (공식 사이트·테크 블로그를 찾아 읽고 출처와 함께 요약) | — | ✓ |
 | 이력서 고쳐 쓰기 (없는 사실은 `[채워 넣기]`) | — | ✓ |
 | 검증 하네스 V1~V7, Markdown/JSON 내려받기 | ✓ | ✓ |
 
@@ -98,7 +99,7 @@ docker compose up
 | `JDLENS_ALLOW_FETCH` | `true` | URL 가져오기 허용 |
 | `JDLENS_TRIM_MODEL` | `claude-haiku-5-5` | 붙여넣은 페이지에서 공고 본문 줄 범위를 고르는 가벼운 모델 (AI 모드) |
 | `JDLENS_OCR_MODEL` | `claude-haiku-5-5` | 이미지로 된 PDF의 글자를 읽는 모델 (AI 모드) |
-| `JDLENS_NEWS_MODEL` | `claude-haiku-5-5` | 회사 동향에서 기사를 찾고 고르는 모델. 요약은 `JDLENS_MODEL` (AI 모드) |
+| `JDLENS_NEWS_MODEL` | `claude-haiku-5-5` | 회사 동향과 회사 알아보기에서 기사·사이트·글을 찾고 고르는 모델. 요약은 `JDLENS_MODEL` (AI 모드) |
 | `JDLENS_MAX_INPUT_CHARS` | `50000` | 공고·자료 글자 수 상한 |
 | `JDLENS_TRUST_PROXY` | `false` | 앞단 프록시의 X-Forwarded-For 신뢰 |
 | `JDLENS_ACCESS_PASSWORD` | (없음) | 설정하면 `/healthz`를 뺀 모든 경로에 접속 비밀번호(HTTP Basic)를 건다. 지인에게 임시 주소로 공유할 때 사용 |
@@ -125,7 +126,7 @@ docker compose up
 
 ## 테스트와 평가
 ```bash
-make test                               # pytest: API 키 없이, 외부 네트워크 차단 상태로 704개
+make test                               # pytest: API 키 없이, 외부 네트워크 차단 상태로 748개
 pytest -m e2e                           # 실제 API (키 필요, 비용 발생 — 사용자 승인 후)
 PYTHONPATH=src python -m jdlens.eval --split test
 make eval-compare                       # 초기 프로토타입(git 태그 v1-archive)과 같은 채점기로 비교
@@ -181,7 +182,7 @@ jd-lens-ai/
 - 근거는 문장 단위라, 긴 문장의 일부만 인용할 수 없습니다.
 - 회사 동향과 가설은 공개 자료 기반 참고 정보이며 회사의 공식 입장이 아닙니다.
 - 공고 본문은 첫 섹션 제목(주요 업무·자격 요건 등)을 기준으로 찾습니다. 제목이 전혀 없는 글은 걸러 내지 않고 전체를 씁니다.
-- AI 모드는 실제 API로 골든 공고 4건을 24회 돌려 봤습니다 (위 성적표). 회사 동향은 실제 API로 회사 3곳을 돌려 비용과 결과를 확인했습니다(1회 약 $0.03~0.05, `DECISION.md` A48). 내 자료 진단의 AI 단계는 고정 응답으로만 검증했습니다.
+- AI 모드는 실제 API로 골든 공고 4건을 24회 돌려 봤습니다 (위 성적표). 회사 동향은 실제 API로 회사 3곳을 돌려 비용과 결과를 확인했습니다(1회 약 $0.03~0.05, `DECISION.md` A48). 회사 알아보기도 회사 3곳을 돌려 확인했습니다(1회 약 $0.05~0.08, A51). 내 자료 진단의 AI 단계는 고정 응답으로만 검증했습니다.
 
 ## 라이선스
 코드와 문서는 [MIT](LICENSE)입니다. 함께 든 Pretendard 글꼴은 [SIL OFL 1.1](src/jdlens/web/static/fonts/LICENSE-Pretendard.txt)을 따르고, 문서에 짧게 인용한 채용공고 표현의 권리는 각 회사에 있습니다.
