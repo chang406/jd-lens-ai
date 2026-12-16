@@ -5,6 +5,7 @@
 resume*.txt
 my_materials*
 *.local.md
+*.docx
 
 # 저장소·도구
 .git

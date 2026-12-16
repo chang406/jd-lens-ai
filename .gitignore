@@ -1,4 +1,4 @@
-# 비밀·개인정보 (CLAUDE.md §6)
+# 환경 변수·로컬 입력
 .env
 .env.*
 !.env.example
@@ -21,6 +21,14 @@ __pycache__/
 # 패키지 설치 산출물
 *.egg-info/
 
-# 실제 공고 복붙 샘플 (커밋 금지, CLAUDE.md §5·§6)
+# 로컬 샘플
 local_samples/
 
+# 문서 파일
+*.pdf
+*.docx
+*.hwp
+*.hwpx
+
+# 평가 중간 결과 (최종은 reports/scorecard.md·json)
+reports/scorecard_*.json
