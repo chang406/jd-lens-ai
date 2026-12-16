@@ -49,7 +49,7 @@ def test_header_and_disclaimer(basic_report):
     assert md.startswith("# JD-Lens 분석")
     assert "회사 공식 입장이 아니며, 기준일 기준의 공개 자료 분석입니다" in md
     assert "기준일: 2026-12-13" in md
-    assert "기본 모드" in md
+    assert "모드:" not in md and "기본 모드" in to_markdown(basic_report, include_usage=True)  # 개발자용 (A45)
     assert "## 사용량" not in md  # 기본 모드에서는 숨김
 
 

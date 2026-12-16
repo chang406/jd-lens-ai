@@ -44,6 +44,7 @@ JD-Lens는 자율 개발 파이프라인(총괄 에이전트 + 역할별 서브�
 | 내 자료 진단: 신호별 근거 있음/일부/없음 + 공통 요건 중 보이는 것 | ✓ | ✓ 설명 보강 |
 | 내 자료의 포트폴리오 링크 읽기(최대 3개) + 읽음/읽지 못함 표시 | ✓ | ✓ |
 | 포트폴리오 제안 2개 (최소 버전·확장 두 단계 완료 기준) | ✓ | ✓ |
+| 이미지로 된 PDF(스캔·화면 캡처) 읽기 | — 다른 방법 안내 | ✓ AI가 글자를 옮겨 적음 |
 | 공고와 대화하기 | ✓ 근거 문장 검색 | ✓ 근거 기반 답 |
 | 회사 최근 동향 (최근 6개월, URL·날짜·페이지 인용 검증) | — | ✓ |
 | 이력서 고쳐 쓰기 (없는 사실은 `[채워 넣기]`) | — | ✓ |
@@ -96,11 +97,12 @@ docker compose up
 | `JDLENS_RATE_LIMIT_PER_MIN` | `20` | IP당 분당 요청 수 |
 | `JDLENS_ALLOW_FETCH` | `true` | URL 가져오기 허용 |
 | `JDLENS_TRIM_MODEL` | `claude-haiku-5-5` | 붙여넣은 페이지에서 공고 본문 줄 범위를 고르는 가벼운 모델 (AI 모드) |
+| `JDLENS_OCR_MODEL` | `claude-haiku-5-5` | 이미지로 된 PDF의 글자를 읽는 모델 (AI 모드) |
 | `JDLENS_MAX_INPUT_CHARS` | `50000` | 공고·자료 글자 수 상한 |
 | `JDLENS_TRUST_PROXY` | `false` | 앞단 프록시의 X-Forwarded-For 신뢰 |
 | `JDLENS_ACCESS_PASSWORD` | (없음) | 설정하면 `/healthz`를 뺀 모든 경로에 접속 비밀번호(HTTP Basic)를 건다. 지인에게 임시 주소로 공유할 때 사용 |
 | `JDLENS_ACCESS_USER` | `jdlens` | 접속 비밀번호의 아이디 |
-| `JDLENS_DEV_MODE` | `false` | `true`면 화면·Markdown에 사용량(토큰·비용) 표를 보인다 (개발자용) |
+| `JDLENS_DEV_MODE` | `false` | `true`면 화면에 AI/기본 모드 표시, 사용량(토큰·비용) 표, AI 단계 실패 이유를 보인다 (개발자용) |
 
 ## 사용 방법
 1. 공고를 편한 방법으로 넣습니다: 링크 붙여넣기, 공고 페이지에서 Ctrl+A(⌘A)로 복사한 글 붙여넣기, PDF·Word(.docx)·txt·md 파일 끌어다 놓기(A41). 링크나 파일을 못 읽으면 분석 전에 다른 방법을 안내합니다. 메뉴·추천 공고·푸터는 걸러 내고(A34), 추천 문구 앞 이름과 연락처는 가립니다(A35).
@@ -120,7 +122,7 @@ docker compose up
 
 ## 테스트와 평가
 ```bash
-make test                               # pytest: API 키 없이, 외부 네트워크 차단 상태로 654개
+make test                               # pytest: API 키 없이, 외부 네트워크 차단 상태로 666개
 pytest -m e2e                           # 실제 API (키 필요, 비용 발생 — 사용자 승인 후)
 PYTHONPATH=src python -m jdlens.eval --split test --golden-dir ~/Developer/golden-postings
 make eval-compare                       # 초기 프로토타입(git 태그 v1-archive)과 같은 채점기로 비교
@@ -155,7 +157,7 @@ jd-lens/
     │   ├── eval/             # 골든 평가 (python -m jdlens.eval)
     │   ├── web/              # FastAPI 앱, 속도 제한, static/ 화면
     │   └── data/baselines/ai_infra.yaml
-    └── tests/                # 654개 + e2e 16개(실제 API, 기본 실행에서 빠짐)
+    └── tests/                # 666개 + e2e 16개(실제 API, 기본 실행에서 빠짐)
 ```
 
 ## 한계

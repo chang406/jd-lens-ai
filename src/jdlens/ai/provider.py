@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import base64
 import copy
 import json
 import threading
@@ -43,6 +44,8 @@ WEB_RESULT_INPUT_TOKENS = 3000
 # web_search_tool_result 블록으로 그대로 주는 기본판을 쓴다 (모든 플랫폼에서 사용 가능).
 WEB_SEARCH_TOOL_TYPE = "web_search_20250305"
 SUBMIT_TOOL_NAME = "submit_result"
+# PDF 조각 하나의 입력 토큰 보수 추정: 쪽 이미지 최대 1,568 + 글자 최대 3,000 (PDF support 문서, 2026-12 확인)
+PDF_INPUT_TOKENS = 5000
 MAX_PAUSE_CONTINUATIONS = 2  # web_search의 pause_turn 재요청 상한
 
 
@@ -203,8 +206,10 @@ class LLMProvider(Protocol):
     usage: Usage
 
     def complete_json(
-        self, *, task: str, system: str, user: str, schema: dict, max_tokens: int = 2000
-    ) -> dict: ...
+        self, *, task: str, system: str, user: str, schema: dict, max_tokens: int = 2000, pdf: bytes | None = None
+    ) -> dict:
+        """pdf: 함께 보여 줄 한 쪽짜리 PDF (이미지로 된 자료 읽기, A44). 없으면 글만 보낸다."""
+        ...
 
 
 @runtime_checkable
@@ -227,7 +232,8 @@ class NullProvider:
     def __init__(self) -> None:
         self.usage = Usage()
 
-    def complete_json(self, *, task: str, system: str, user: str, schema: dict, max_tokens: int = 2000) -> dict:
+    def complete_json(self, *, task: str, system: str, user: str, schema: dict, max_tokens: int = 2000,
+                      pdf: bytes | None = None) -> dict:
         raise NotImplementedError("기본 모드(NullProvider)에서는 LLM을 부르지 않습니다")
 
 
@@ -281,12 +287,14 @@ class ReplayProvider:
     def tasks_called(self) -> list[str]:
         return [c["task"] for c in self.calls]
 
-    def complete_json(self, *, task: str, system: str, user: str, schema: dict, max_tokens: int = 2000) -> dict:
+    def complete_json(self, *, task: str, system: str, user: str, schema: dict, max_tokens: int = 2000,
+                      pdf: bytes | None = None) -> dict:
         if task not in self._responses:
             raise KeyError(
                 f"ReplayProvider: task {task!r}의 고정 응답이 없습니다. 있는 task: {sorted(self._responses)}"
             )
-        self.meter.check(chars=len(system) + len(user), max_tokens=max_tokens)
+        self.meter.check(chars=len(system) + len(user), max_tokens=max_tokens,
+                         extra_input_tokens=PDF_INPUT_TOKENS if pdf else 0)
         idx = self._cursor.get(task, 0)
         seq = self._responses[task]
         if idx >= len(seq):
@@ -294,7 +302,7 @@ class ReplayProvider:
         self._cursor[task] = idx + 1
         resp = seq[idx]
         self.calls.append(
-            {"task": task, "system": system, "user": user, "schema": schema, "max_tokens": max_tokens}
+            {"task": task, "system": system, "user": user, "schema": schema, "max_tokens": max_tokens, "pdf": pdf}
         )
         out_text = json.dumps(resp, ensure_ascii=False)
         in_tok = self._fake_in if self._fake_in is not None else (len(system) + len(user)) // CHARS_PER_TOKEN
@@ -510,14 +518,23 @@ class AnthropicProvider:
         return params
 
     # -- LLMProvider --
-    def complete_json(self, *, task: str, system: str, user: str, schema: dict, max_tokens: int = 2000) -> dict:
+    def complete_json(self, *, task: str, system: str, user: str, schema: dict, max_tokens: int = 2000,
+                      pdf: bytes | None = None) -> dict:
         params = self._base_params(max_tokens)
-        self.meter.check(chars=len(system) + len(user), max_tokens=params["max_tokens"])
+        self.meter.check(chars=len(system) + len(user), max_tokens=params["max_tokens"],
+                         extra_input_tokens=PDF_INPUT_TOKENS if pdf else 0)
+        content: Any = user
+        if pdf:
+            content = [
+                {"type": "document", "source": {"type": "base64", "media_type": "application/pdf",
+                                                "data": base64.standard_b64encode(pdf).decode("ascii")}},
+                {"type": "text", "text": user},
+            ]
         if self.model in STRUCTURED_OUTPUT_MODELS:
-            return self._complete_structured(task, system, user, schema, params)
-        return self._complete_with_tool(task, system, user, schema, params)
+            return self._complete_structured(task, system, content, schema, params)
+        return self._complete_with_tool(task, system, content, schema, params)
 
-    def _complete_structured(self, task: str, system: str, user: str, schema: dict, params: dict) -> dict:
+    def _complete_structured(self, task: str, system: str, user: Any, schema: dict, params: dict) -> dict:
         output_config = dict(params.pop("output_config", {}))
         output_config["format"] = {"type": "json_schema", "schema": strict_json_schema(schema)}
         response = self._client.messages.create(
@@ -542,7 +559,7 @@ class AnthropicProvider:
             raise ProviderError(f"{task}: 응답이 JSON 객체가 아님")
         return data
 
-    def _complete_with_tool(self, task: str, system: str, user: str, schema: dict, params: dict) -> dict:
+    def _complete_with_tool(self, task: str, system: str, user: Any, schema: dict, params: dict) -> dict:
         """구조화 출력을 지원한다고 확인되지 않은 모델: 제출 도구 하나로 받는다.
         강제 tool_choice는 받는다고 확인된 모델에만 쓰고, 나머지(모르는 모델 포함)는 auto + 지시문."""
         tool = {

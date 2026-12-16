@@ -270,6 +270,7 @@ class MaterialSource(BaseModel):
     chars: int = 0
     title: str | None = Field(default=None, max_length=200)
     reason: str | None = Field(default=None, max_length=200)
+    read_by: Literal["code", "ai"] = Field(default="code", description="ai: 이미지로 된 PDF를 AI가 옮겨 적음 (A44)")
 
 
 class Report(BaseModel):

@@ -189,12 +189,12 @@
     var badge = $("mode-badge");
     badge.textContent = state.mode === "ai" ? "AI 모드" : "기본 모드";
     badge.classList.toggle("badge-ai", state.mode === "ai");
+    show(badge, state.dev);  // 쓰는 사람이 고를 수 없는 설정이라 개발 모드에서만 보인다 (A45)
     var trends = $("opt-trends");
     trends.disabled = state.mode !== "ai";
     if (trends.disabled) trends.checked = false;
-    $("trends-hint").textContent = state.mode === "ai"
-      ? "공개 웹 자료에서 최근 6개월 소식을 찾아 출처·날짜와 함께 보여 드립니다."
-      : "회사 동향은 AI 모드에서만 쓸 수 있습니다. 이 서버는 기본 모드로 동작합니다.";
+    show($("trends-row"), state.mode === "ai");
+    show($("image-pdf-hint"), state.mode === "ai");
     syncOptionRows();
   }
 
@@ -391,7 +391,7 @@
     var steps = [firstStep,
       "같은 직무 공고에 흔한 요건을 걸러 내는 중",
       "이 회사만 강조하는 신호를 고르는 중"];
-    if (hasMaterials) steps.push("내 자료에서 근거를 찾는 중");
+    if (hasMaterials) steps.push("내 자료에서 근거를 찾는 중" + (state.mode === "ai" && state.files.materials.length ? " · 이미지로 된 PDF는 10초쯤 더 걸려요" : ""));
     steps.push("인용을 원문과 한 줄씩 맞춰 보는 중");
     if (state.mode === "ai") steps.push("AI 정리를 다듬는 중 · 20~30초쯤 걸려요");
     var ol = $("progress");
@@ -533,7 +533,7 @@
     }
 
     setBusy(true, "");
-    startProgress(link ? "공고 페이지를 여는 중" : file ? "공고 파일을 읽는 중" : "공고를 문장으로 나누는 중", !!(materials || files.length));
+    startProgress(link ? "공고 페이지를 여는 중" : file ? "공고 파일을 읽는 중" + (state.mode === "ai" ? " · 이미지로 된 PDF는 10초쯤 더 걸려요" : "") : "공고를 문장으로 나누는 중", !!(materials || files.length));
     req.then(function (res) { return res.json(); })
       .then(function (report) {
         setBusy(false, "다 읽었어요. 아래에서 결과를 보세요.");
@@ -601,7 +601,8 @@
 
   function renderMeta(report) {
     var p = report.posting || {};
-    var parts = ["기준일 " + fmtDate(report.generated_at), report.mode === "ai" ? "AI 모드" : "기본 모드"];
+    var parts = ["기준일 " + fmtDate(report.generated_at)];
+    if (state.dev) parts.push(report.mode === "ai" ? "AI 모드" : "기본 모드");
     if (report.company) parts.splice(0, 0, "회사 " + report.company);
     var meta = $("report-meta");
     clear(meta);
@@ -1067,7 +1068,7 @@
       var ok = s.status === "read";
       var label = s.kind === "text" ? KIND.text : (KIND[s.kind] || "") + " " + s.name;
       var parts = ok
-        ? ["읽음", Number(s.chars || 0).toLocaleString("ko-KR") + "자"].concat(s.title ? [s.title] : [])
+        ? [s.read_by === "ai" ? "AI가 이미지에서 읽음" : "읽음", Number(s.chars || 0).toLocaleString("ko-KR") + "자", s.title || "", s.reason || ""]
         : ["읽지 못함", s.reason || ""];
       ul.appendChild(el("li", { className: ok ? "src-ok" : "src-fail" },
         el("span", { className: "src-state" }, ok ? "✓" : "✕"), " ",

@@ -15,7 +15,8 @@
   <header class="site-header">
     <div class="wrap header-row">
       <span class="brand" aria-label="JD-Lens"><span class="brand-mark" aria-hidden="true"></span>JD-Lens</span>
-      <span id="mode-badge" class="badge badge-mode" aria-live="polite">모드 확인 중</span>
+      <!-- 개발 모드(JDLENS_DEV_MODE)에서만 보인다 (A45) -->
+      <span id="mode-badge" class="badge badge-mode" hidden></span>
     </div>
   </header>
 
@@ -83,6 +84,7 @@
           <fieldset class="group">
             <legend>내 자료 (선택)</legend>
             <p class="hint">이력서·포트폴리오를 넣으면 신호별로 자료에 근거가 보이는지 확인합니다. 연락처는 가려지고, 서버에 저장하지 않습니다.</p>
+            <p id="image-pdf-hint" class="hint" hidden>이미지로 된 PDF는 AI가 파일을 직접 보고 읽어요. 이때는 파일 속 연락처가 가려지지 않은 채 AI에 전달돼요.</p>
             <label for="materials-text">이력서·포트폴리오</label>
             <div id="materials-box" class="source-box">
               <textarea id="materials-text" name="materials" rows="5" aria-describedby="materials-kind materials-error" placeholder="이력서·포트폴리오 내용이나 링크를 붙여넣어 주세요.&#10;링크는 한 줄에 하나씩, 3개까지 읽어요. 글·링크·파일을 함께 넣어도 돼요."></textarea>
@@ -105,11 +107,13 @@
               <input type="checkbox" id="opt-proposals" name="want_proposals" checked>
               <label for="opt-proposals">포트폴리오 제안</label>
             </div>
+            <div id="trends-row" hidden>
             <div class="check-row">
               <input type="checkbox" id="opt-trends" name="want_trends" disabled aria-describedby="trends-hint">
               <label for="opt-trends">회사 최근 동향</label>
             </div>
-            <p id="trends-hint" class="hint">회사 동향은 AI 모드에서만 쓸 수 있습니다.</p>
+            <p id="trends-hint" class="hint">공개 웹 자료에서 최근 6개월 소식을 찾아 출처·날짜와 함께 보여 드립니다.</p>
+            </div>
             <div id="company-row" class="sub-row" hidden>
               <label for="opt-company">회사 이름 (선택)</label>
               <input type="text" id="opt-company" name="company" maxlength="100" autocomplete="organization" placeholder="비워 두면 공고에서 찾아요" aria-describedby="company-hint">

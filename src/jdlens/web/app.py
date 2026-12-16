@@ -29,13 +29,14 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.formparsers import MultiPartParser
 
 from jdlens.ai.provider import WebTools, make_provider
+from jdlens.ai.transcribe import transcribe_pdf
 from jdlens.config import Settings
 from jdlens.engine.materials import join_materials
 from jdlens.intake.fetch import FetchResult, fetch_url
-from jdlens.intake.files import PDF_TIME_BUDGET_S, FileReadError, FileText, read_file
+from jdlens.intake.files import PDF_TIME_BUDGET_S, FileReadError, FileText, NoTextError, read_file
 from jdlens.intake.posting import MAX_SENTENCE_CHARS
 from jdlens.intake.source import links_only, material_link
-from jdlens.models import AnalyzeOptions, MaterialSource, Posting, Report
+from jdlens.models import AnalyzeOptions, MaterialSource, Posting, Report, Usage
 from jdlens.web.ratelimit import SlidingWindowLimiter, client_key
 
 VERSION = "1.0.0"
@@ -78,6 +79,13 @@ MSG = {
 }
 
 
+AI_READ_POSTING = "이미지로 된 PDF라 AI가 글자를 읽어 옮겼어요. 잘못 읽은 글자가 있을 수 있으니, 중요한 조건은 원본 파일에서 확인해 주세요."
+AI_READ_MATERIALS = "{names}: 이미지로 된 PDF라 AI가 글자를 읽어 옮겼어요. 잘못 읽은 글자가 있을 수 있어요."
+FELL_BACK = "기본 결과를 썼습니다"  # AI 단계가 빠졌을 때의 안내에 늘 들어가는 말 (enrich·pipeline)
+SIMPLE_ANALYSIS = "지금은 일부를 간단 분석으로 보여 드려요. 잠시 뒤 다시 분석하면 더 자세히 볼 수 있어요."
+SIMPLE_ANSWER = "지금은 공고에서 찾은 문장으로 간단히 답해 드려요."
+
+
 @dataclass
 class MaterialItem:
     """내 자료 하나: 붙여넣은 글 또는 올린 파일에서 꺼낸 글."""
@@ -86,6 +94,7 @@ class MaterialItem:
     name: str
     body: str
     note: str | None = None
+    read_by: str = "code"
 
 
 class ApiError(Exception):
@@ -357,6 +366,18 @@ def create_app(
         if any(len(s.text) > MAX_SENTENCE_CHARS for s in posting.sentences):
             raise ApiError(413, "공고 문장이 너무 깁니다.")
 
+    def _plain_notices(notices: list[str], instead: str | None) -> list[str]:
+        """AI 단계가 빠졌다는 기술적인 안내를 쉬운 한 줄로 바꾼다 (A45). 개발 모드에서는 그대로 보인다."""
+        if settings.dev_mode:
+            return notices
+        kept = [n for n in notices if FELL_BACK not in n]
+        return [instead, *kept] if instead and len(kept) < len(notices) else kept
+
+    def _transcribe(data: bytes) -> tuple[FileText, Usage]:
+        """이미지로 된 PDF를 AI로 읽는다 (A44). 상한은 분석 1회 상한을 조각 수로 나눠 쓴다."""
+        return transcribe_pdf(data, lambda n: make(settings.model_copy(update={
+            "model": settings.ocr_model, "max_cost_usd": settings.max_cost_usd / n})), settings.max_input_chars)
+
     def _trimmer() -> Any:
         """붙여넣은 페이지에서 공고 본문을 고르는 가벼운 모델 (A34). 기본 모드면 None."""
         try:
@@ -391,6 +412,8 @@ def create_app(
                 got.text, provider_factory=_trimmer, origin="file", title=got.title)
             if got.note:
                 notices.append(f"{name}: {got.note}.")
+            if got.read_by == "ai":
+                notices.append(AI_READ_POSTING)
         else:
             assert text is not None
             _check_len(text, "공고 텍스트")
@@ -475,7 +498,8 @@ def create_app(
                 plain = sum(len(ln) for ln in plain_lines)
                 own.append(MaterialSource(
                     kind=item.kind, name=item.name[:300], status="read" if plain else "failed",  # type: ignore[arg-type]
-                    chars=plain, reason=item.note if plain else "읽을 글이 없어요"))
+                    chars=plain, reason=item.note if plain else "읽을 글이 없어요",
+                    read_by=item.read_by))  # type: ignore[arg-type]
             own.extend(url_sources)
             sources.extend(own)
             rest = expanded.strip()
@@ -505,7 +529,7 @@ def create_app(
 
     def _run_analyze(request: Request, posting: Posting, materials: str | None, req: AnalyzeRequest,
                      items: list[MaterialItem] | None = None,
-                     intake_notices: list[str] | None = None) -> dict:
+                     intake_notices: list[str] | None = None, reading: list[Usage] | None = None) -> dict:
         from jdlens import pipeline  # 지연 import: 파이프라인 모듈 교체·테스트가 쉽도록
 
         if items is None:
@@ -522,7 +546,13 @@ def create_app(
         request.state.mode = "ai" if provider is not None else "basic"
         report = _guarded(lambda: pipeline.analyze(posting, _clean(materials), options, provider=provider, web=web))
         report.material_sources = sources
-        report.notices = (intake_notices or []) + url_notices + report.notices
+        for u in reading or []:  # 이미지로 된 PDF를 읽은 비용도 이 분석의 사용량이다
+            for name in ("llm_calls", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd"):
+                setattr(report.usage, name, getattr(report.usage, name) + getattr(u, name))
+        read_notices = [AI_READ_MATERIALS.format(names=", ".join(s.name for s in sources if s.read_by == "ai"))] \
+            if any(s.read_by == "ai" for s in sources) else []
+        report.notices = (_plain_notices(intake_notices or [], None) + url_notices + read_notices
+                          + _plain_notices(report.notices, SIMPLE_ANALYSIS))
         return report.model_dump(mode="json")
 
     # ---------------- 경로
@@ -554,18 +584,35 @@ def create_app(
             raise ApiError(400, f"파일은 {MAX_FILES}개까지 올릴 수 있습니다.", field="materials")
         pasted = _clean(materials)
         _check_len(pasted, "내 자료")
-        t_files = time.monotonic()
+        spent = 0.0  # 코드로 파일을 읽은 시간 (AI가 읽는 시간은 조각마다 따로 제한된다)
+        reading: list[Usage] = []
 
         async def read(f: UploadFile, field: str) -> tuple[str, FileText]:
             """파일 하나를 읽는다. 못 읽으면 분석(과 AI 비용)을 시작하기 전에 어느 파일인지 알린다."""
+            nonlocal spent
             name = _safe_name(f.filename)
             data = await f.read()
-            left = PDF_TIME_BUDGET_S - (time.monotonic() - t_files)  # 요청 안 모든 파일이 함께 쓰는 시간
+            left = PDF_TIME_BUDGET_S - spent  # 요청 안 모든 파일이 함께 쓰는 시간
             if left <= 0:
                 raise ApiError(413, "파일을 읽는 데 시간이 너무 오래 걸립니다. 내용을 복사해 붙여넣어 주세요.", field=field, file=name)
+            got: FileText | None = None
+            t0 = time.monotonic()
             try:
-                got = await run_in_threadpool(
-                    read_file, name, data, settings.max_input_chars, time_budget_s=left)
+                try:
+                    got = await run_in_threadpool(
+                        read_file, name, data, settings.max_input_chars, time_budget_s=left)
+                except NoTextError:
+                    if not settings.ai_enabled:
+                        raise
+                finally:
+                    spent += time.monotonic() - t0
+                if got is None or (got.image_based and settings.ai_enabled):
+                    try:
+                        got, used = await run_in_threadpool(_transcribe, data)
+                        reading.append(used)
+                    except FileReadError:
+                        if got is None:  # 글자가 조금이라도 있으면 그것으로 계속한다
+                            raise
             except FileReadError as e:
                 raise ApiError(e.status, f"{name}: {e.message}", field=field, file=name) from None
             return name, got
@@ -576,13 +623,13 @@ def create_app(
         items: list[MaterialItem] = [MaterialItem("text", "붙여넣은 글", pasted)] if pasted else []
         for f in files:
             name, got = await read(f, "materials")
-            items.append(MaterialItem("file", name, got.text, got.note))
+            items.append(MaterialItem("file", name, got.text, got.note, got.read_by))
         req = AnalyzeRequest(
             want_proposals=want_proposals, want_trends=want_trends, company=company
         )
         # 공고 정제(AI 호출 가능)와 파이프라인은 동기 함수: 이벤트 루프를 막지 않도록 스레드에서 돌린다.
         posting, intake_notices = await run_in_threadpool(_posting_from, url, text, posting_got)
-        result = await run_in_threadpool(_run_analyze, request, posting, None, req, items, intake_notices)
+        result = await run_in_threadpool(_run_analyze, request, posting, None, req, items, intake_notices, reading)
         return JSONResponse(result)
 
     @app.post("/api/chat")
@@ -602,6 +649,7 @@ def create_app(
         provider = make(settings)
         request.state.mode = "ai" if provider is not None else "basic"
         ans = _guarded(lambda: pipeline.chat(q, req.posting, provider=provider))
+        ans.notices = _plain_notices(ans.notices, SIMPLE_ANSWER)
         return JSONResponse(ans.model_dump(mode="json"))
 
     @app.post("/api/report.md")

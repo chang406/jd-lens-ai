@@ -109,7 +109,8 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
     title = report.posting.title or "채용공고"
     w(f"# JD-Lens 분석: {_esc(title)}")
     w("")
-    w(f"- 모드: {MODE_LABELS.get(report.mode, report.mode)}")
+    if include_usage:  # 모드는 개발자용 정보다 (A45)
+        w(f"- 모드: {MODE_LABELS.get(report.mode, report.mode)}")
     w(f"- 기준일: {report.generated_at.date().isoformat()}")
     if report.posting.source_url:
         w(f"- 공고 출처: {_esc(report.posting.source_url)}")

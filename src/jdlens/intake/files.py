@@ -45,11 +45,17 @@ class FileReadError(Exception):
         self.status = status
 
 
+class NoTextError(FileReadError):
+    """PDF를 열었지만 꺼낼 글자가 없다 (스캔·이미지). AI 모드면 이미지로 읽어 볼 수 있다 (A44)."""
+
+
 @dataclass
 class FileText:
     text: str
     title: str | None = None
     note: str | None = None  # 앞쪽까지만 읽었을 때
+    read_by: str = "code"  # code | ai (이미지로 된 PDF를 AI가 옮겨 적음)
+    image_based: bool = False  # 글자가 조금 있지만 대부분 이미지인 PDF
 
 
 def extension(name: str) -> str:
@@ -148,6 +154,17 @@ def decode_text(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
+SPARSE_CHARS_PER_PAGE = 40  # 쪽마다 이보다 적고 이미지가 있으면 쪽 번호·꼬리말만 글자인 PDF로 본다
+
+
+def _has_image(page: Any) -> bool:
+    try:
+        xobjs = page["/Resources"]["/XObject"]
+        return any(ref.get_object().get("/Subtype") == "/Image" for ref in list(xobjs.values())[:200])
+    except (KeyError, TypeError, AttributeError):
+        return False
+
+
 def _page_content_bytes(page: Any) -> int:
     total = 0
     contents = page.get_contents()
@@ -183,6 +200,7 @@ def read_pdf(
     parts: list[str] = []
     total = 0
     note: str | None = None
+    images = 0
     try:
         reader = pypdf.PdfReader(io.BytesIO(data))
         if reader.is_encrypted and not reader.decrypt(""):
@@ -199,6 +217,7 @@ def read_pdf(
                 raise FileReadError("PDF 내용이 너무 큽니다. 필요한 부분만 복사해 붙여넣어 주세요.", 413)
             text = page.extract_text() or ""
             parts.append(text)
+            images += _has_image(page)
             total += len(text) + 1
             if total > max_chars:  # 어차피 길이 상한에 걸린다: 더 읽지 않는다
                 if i + 1 < n_pages:
@@ -212,8 +231,9 @@ def read_pdf(
     lines, title = _drop_print_marks([ln for ln in lines if ln])
     text = "\n".join(unwrap_lines(lines))
     if not text.strip():
-        raise FileReadError("글자가 들어 있지 않은 PDF예요(스캔·이미지로 만든 파일). 내용을 글로 붙여넣어 주세요.")
-    return FileText(text=text, title=title, note=note)
+        raise NoTextError("글자가 들어 있지 않은 PDF예요(스캔·이미지로 만든 파일). 내용을 글로 붙여넣어 주세요.")
+    sparse = images * 2 > len(parts) and len(text) < SPARSE_CHARS_PER_PAGE * len(parts)
+    return FileText(text=text, title=title, note=note, image_based=sparse)
 
 
 def read_docx(data: bytes) -> FileText:
