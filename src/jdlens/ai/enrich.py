@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from jdlens.ai import prompts
 from jdlens.ai.provider import BudgetExceeded, LLMProvider, WebTools, _to_date
+from jdlens.engine.materials import is_label_line
 from jdlens.engine.propose import PROPOSAL_COUNT
 from jdlens.intake.capture import Bounds, CaptureLine, LineRange, check_bounds, tidy_bounds
 from jdlens.verify import P_HYP, invented_tokens, months_before, normalize_ws
@@ -102,7 +103,9 @@ class DiagnosisDraft(_Draft):
     signal_id: str
     verdict: Literal["proven", "partial", "missing"]
     line_ids: list[int] = Field(default_factory=list, description="근거 줄 번호")
-    note: str = Field(default="", max_length=300)
+    note: str = Field(default="", max_length=300, description="왜 그렇게 봤는지 결론 한 문장")
+    focus: str = Field(default="", description="note에서 가장 중요한 구절 하나를 note에 쓴 그대로")
+    gap: str = Field(default="", max_length=300, description="보강할 점 한 문장. 없으면 빈칸")
 
 
 class DiagnosesDraft(_Draft):
@@ -314,6 +317,17 @@ def _scrub_quotes(text: str, sources: Sequence[str], pointer: str) -> tuple[str,
     return out, bad
 
 
+_SENT_SPLIT = re.compile(r"(?<=[.!?])\s+")
+
+
+def _drop_bad_quotes(text: str, sources: Sequence[str]) -> tuple[str, list[str]]:
+    """원문에 없는 인용이 든 **문장을 통째로** 뺀다 (A47). 인용 자리만 바꾸면 남은 문장이 말이 안 된다."""
+    out, bad = _scrub_quotes(text, sources, "\x00")
+    if bad:
+        out = " ".join(s for s in _SENT_SPLIT.split(out) if "\x00" not in s).strip()
+    return out, bad
+
+
 def _quote_reason(bad: list[str], where: str) -> str:
     shown = ", ".join(f"“{b[:30]}{'…' if len(b) > 30 else ''}”" for b in bad)
     return f"{where}에 없는 인용을 지움: {shown}"
@@ -467,6 +481,14 @@ def ai_name_signals(
 # ================================================================ F4 진단
 
 
+MAX_FOCUS_CHARS = 40
+_PLAIN_NOTE = {
+    "proven": "이 신호와 이어지는 경험이 내 자료에 적혀 있어요.",
+    "partial": "이 신호와 일부만 이어지는 경험이 내 자료에 적혀 있어요.",
+    "missing": "내 자료에서 이 신호와 이어지는 줄을 찾지 못했어요.",
+}
+
+
 def ai_diagnose(
     provider: LLMProvider,
     signals: Sequence[Signal],
@@ -487,6 +509,7 @@ def ai_diagnose(
 
     line_ids = {ln.line_id for ln in materials.lines}
     sources = [*_posting_texts(posting), *(ln.text for ln in materials.lines), *(sg.name for sg in signals)]
+    labels = {ln.line_id for ln in materials.lines if is_label_line(ln.text)}
     engine_by = {d.signal_id: d for d in engine_diagnoses}
     ai_by: dict[str, DiagnosisDraft] = {}
     for d in draft.diagnoses:
@@ -503,14 +526,21 @@ def ai_diagnose(
             continue
         ids = _dedupe(d.line_ids)
         bad = [i for i in ids if i not in line_ids]
+        ids = [i for i in ids if i not in labels]  # 소제목·링크뿐인 줄은 근거가 아니다 (A47)
         if d.verdict in ("proven", "partial") and (not ids or bad):
             reason = "근거 줄 없음" if not ids else f"없는 줄 번호: {', '.join(map(str, bad))}"
             violations.append(Violation(rule="V5", item_id=f"진단:{sg.signal_id}", reason=reason))
             out.append(fallback)
             continue
         line_ids_out = [] if d.verdict == "missing" else ids
-        pointer = f"(근거 줄 {', '.join(map(str, line_ids_out))})" if line_ids_out else ""
-        note, bad = _scrub_quotes(d.note.strip(), sources, pointer)
+        note, bad = _drop_bad_quotes(d.note.strip(), sources)
+        gap, bad_gap = _drop_bad_quotes(d.gap.strip(), sources)
+        bad += bad_gap
+        if not note:
+            note = _PLAIN_NOTE[d.verdict]
+        focus = d.focus.strip()
+        if not 2 <= len(focus) <= MAX_FOCUS_CHARS or focus not in note:
+            focus = ""  # 설명에 그대로 있는 구절만 칠한다
         if bad:
             violations.append(Violation(rule="V5", item_id=f"진단:{sg.signal_id}",
                                         reason=_quote_reason(bad, "공고·내 자료")))
@@ -520,6 +550,8 @@ def ai_diagnose(
                 verdict=d.verdict,
                 line_ids=line_ids_out,
                 note=note,
+                gap=gap,
+                focus=focus,
                 judged_by="ai",
             )
         )
@@ -589,7 +621,7 @@ def ai_propose(
     parts = ["## 신호\n" + _signals_block(signals)]
     if diagnoses:
         parts.append("## 자료 진단\n" + "\n".join(
-            f"{d.signal_id}: {d.verdict}" + (f" — {d.note}" if d.note else "") for d in diagnoses))
+            f"{d.signal_id}: {d.verdict}" + (f" — {' '.join(x for x in (d.note, d.gap) if x)}" if d.note or d.gap else "") for d in diagnoses))
     if facts:
         parts.append("## 회사 동향 사실\n" + "\n".join(f"{f.fact_id} ({f.published_at}) {f.summary}" for f in facts))
     parts.append("## 지원자 자료\n" + ("있음 (보강 제안 1개 이상 필요)" if has_materials else "없음"))

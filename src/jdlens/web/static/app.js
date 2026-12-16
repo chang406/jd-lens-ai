@@ -8,8 +8,9 @@
 
   var LEVEL = { strong: "강함", medium: "보통" };
   var CLS = { unique: "고유", common: "공통", info: "정보" };
-  // 판정은 "자료에 근거 문장이 보이는가"만 본다: 실력 평가처럼 읽히지 않게 '근거 있음'으로 쓴다
-  var VERDICT = { proven: "근거 있음", partial: "일부", missing: "없음" };
+  // 판정은 "자료에 근거 문장이 보이는가"만 본다: 실력 평가처럼 읽히지 않게 쓴다 (A47)
+  var VERDICT = { proven: "내 자료에 있음", partial: "일부 있음", missing: "안 적혀 있음" };
+  var LINES_SHOWN = 2; // 근거 줄은 이만큼만 먼저 보이고 나머지는 접는다
   var HIRING_KIND = { entry: "지원 자격", employment: "고용 형태" };
   var GATE_KIND = { experience: "경력", education: "학력", other: "조건" };
   var SECTION = { intro: "회사·팀 소개", duties: "주요 업무", required: "자격 요건", preferred: "우대 사항", etc: "기타" };
@@ -141,14 +142,56 @@
     return out;
   }
 
+  /** 내 자료 근거 줄: 앞의 몇 줄만 보이고 나머지는 접는다 (A47). */
   function materialLines(report, lineIds) {
-    var ul = el("ul", { className: "evidence-lines" });
+    var items = [];
     (lineIds || []).forEach(function (lid) {
       var t = lineText(report, lid);
       if (t === null) return;
-      ul.appendChild(el("li", null, el("span", { className: "line-no" }, lid + "번 줄"), " ", el("q", null, t)));
+      items.push(el("li", null, el("span", { className: "line-no" }, lid + "번 줄"), el("q", null, t)));
     });
-    return ul.childNodes.length ? ul : null;
+    if (!items.length) return null;
+    var box = el("div", { className: "evidence-box" }, el("ul", { className: "evidence-lines" }, items.slice(0, LINES_SHOWN)));
+    var rest = items.slice(LINES_SHOWN);
+    if (rest.length) {
+      box.appendChild(el("details", { className: "sub-fold" },
+        el("summary", null, "근거 " + rest.length + "줄 더 보기"),
+        el("ul", { className: "evidence-lines" }, rest)));
+    }
+    return box;
+  }
+
+  /** 판정 태그: 아이콘(✓ · 반원 · 점선 원)과 글자. 색만으로 구분하지 않는다. 누르는 기능은 없다 (A47). */
+  function verdictTag(verdict, count) {
+    var v = VERDICT[verdict] ? verdict : "missing";
+    return el("span", { className: "v-tag v-" + v }, el("span", { className: "v-ico", "aria-hidden": "true" }),
+      VERDICT[v] + (count === undefined ? "" : " " + count));
+  }
+
+  /** 첫 문장은 굵게, 나머지는 보통 글씨로. focus는 첫 문장이나 나머지에서 한 곳만 형광펜 (A47). */
+  function leadText(text, focus) {
+    text = String(text || "");
+    var m = /^[\s\S]{4,200}?[.!?](?=\s)/.exec(text);
+    var lead = m ? m[0] : text, rest = m ? text.slice(m[0].length) : "", used = false;
+    function marked(t) {
+      var at = focus && !used ? t.indexOf(focus) : -1;
+      if (at < 0) return [t];
+      used = true;
+      return [t.slice(0, at), el("span", { className: "mark" }, focus), t.slice(at + focus.length)];
+    }
+    return [el("strong", { className: "lead" }, marked(lead)), rest ? el("span", null, marked(rest)) : null];
+  }
+
+  /** 고친 문장에서 사용자가 채울 빈칸을 눈에 띄게. */
+  function withBlanks(text) {
+    var out = [], re = /\[채워 넣기(?::\s{0,3})?([^\]]{0,80})\]/g, last = 0, m;
+    while ((m = re.exec(text || "")) !== null) {
+      if (m.index > last) out.push(text.slice(last, m.index));
+      out.push(el("span", { className: "blank" }, "채워 넣기" + (m[1] ? ": " + m[1] : "")));
+      last = m.index + m[0].length;
+    }
+    if (last < (text || "").length) out.push(text.slice(last));
+    return out;
   }
 
   // ---------------------------------------------------------------- API
@@ -785,7 +828,7 @@
   function coverageText(cov) {
     if (!cov) return "";
     if (!cov.strong_total) return "이 공고에는 강한 신호가 없어요. 보통 신호에 대한 판정을 아래에서 확인해 주세요.";
-    return "강한 신호 " + cov.strong_total + "개 중 근거 있음 " + cov.strong_proven + "개" +
+    return "강한 신호 " + cov.strong_total + "개 중 내 자료에 있음 " + cov.strong_proven + "개" +
       (cov.strong_partial ? ", 일부 " + cov.strong_partial + "개" : "");
   }
 
@@ -875,7 +918,7 @@
         el("i", null), el("i", null), el("i", null)),
       el("span", { className: "tile-name" }, el("span", { className: "mark" }, pt.name)),
       quotes.childNodes.length ? el("span", { className: "tile-count" }, "근거 " + quotes.childNodes.length + "문장") : null,
-      pt.verdict ? el("span", { className: "tag" }, "내 자료: " + (VERDICT[pt.verdict] || pt.verdict)) : null,
+      pt.verdict ? verdictTag(pt.verdict) : null,
       el("span", { className: "tile-why" }, (sig && sig.meaning) || pt.reason || ""));
     return el("li", { className: "sig-tile tile-" + lv }, head, body);
   }
@@ -897,6 +940,7 @@
       badges.appendChild(el("a", { href: "#gates-card", className: "hiring-badge", onclick: onJumpLink }, h.label));
     });
     show(badges, badges.childNodes.length > 0);
+    show($("verdict-hint"), (b.points || []).some(function (pt) { return pt.verdict; }));
 
     var common = commonItems(report);
     var cbox = $("dash-common");
@@ -1210,22 +1254,25 @@
     var diags = report.diagnoses || [];
     var hasDiag = diags.length > 0;
     show($("coverage"), hasDiag);
-    show($("diagnosis-wrap"), hasDiag);
+    show($("diagnosis-list"), hasDiag);
     show($("diagnosis-empty"), !hasDiag);
     $("diagnosis-empty").textContent = waiting ? "신호마다 내 자료에서 근거를 찾고 있어요. 아래 공통 요건은 먼저 볼 수 있어요." : (report.signals || []).length
       ? "신호별 근거를 확인하지 못했습니다. 아래 공통 요건과 위 안내를 참고해 주세요."
       : "이 공고에서 두드러지는 신호를 찾지 못해 신호별 근거 확인은 건너뛰었습니다. 아래 공통 요건 확인과 위 안내를 참고해 주세요.";
-    $("coverage").textContent = hasDiag ? coverageText(report.coverage) : "";
-    var tbody = $("diagnosis-table").querySelector("tbody");
-    clear(tbody);
+    var cover = $("coverage");
+    clear(cover);
+    ["proven", "partial", "missing"].forEach(function (v) {
+      var n = diags.filter(function (d) { return d.verdict === v; }).length;
+      if (n) cover.appendChild(verdictTag(v, n + "개"));
+    });
+    var listBox = $("diagnosis-list");
+    clear(listBox);
     diags.forEach(function (d) {
-      var lines = materialLines(report, d.line_ids);
-      var v = VERDICT[d.verdict] ? d.verdict : "missing";
-      tbody.appendChild(el("tr", null,
-        el("th", { scope: "row" }, signalName(report, d.signal_id)),
-        el("td", { "data-label": "판정" }, el("span", { className: "chip verdict-" + v }, VERDICT[v])),
-        el("td", { "data-label": "근거 줄" }, lines || el("span", { className: "muted" }, "근거 줄 없음"),
-          d.note ? el("p", { className: "note" }, d.note) : null)));
+      listBox.appendChild(el("li", { className: "diag" },
+        el("div", { className: "diag-head" }, el("h5", null, signalName(report, d.signal_id)), verdictTag(d.verdict)),
+        d.note ? el("p", { className: "diag-note" }, leadText(d.note, d.focus)) : null,
+        materialLines(report, d.line_ids),
+        d.gap ? el("p", { className: "diag-gap" }, el("span", { className: "gap-label" }, "보강할 점"), el("span", null, d.gap)) : null));
     });
 
     // 공통 요건
@@ -1246,11 +1293,11 @@
           src !== null ? el("p", { className: "check-src" }, el("span", { className: "section-tag" }, "공고: "), el("q", null, src)) : null,
           withLines ? materialLines(report, c.line_ids) : null));
       });
-      if (!list.length) ul.appendChild(el("li", { className: "muted" }, "없음"));
       return el("div", { className: "check-group" }, el("h5", null, title + " (" + list.length + "개)"), ul);
     }
-    box.appendChild(group("내 자료에 보이는 것", "check-found", found, true));
-    box.appendChild(group("내 자료에 안 보이는 것", "check-missing", missing, false));
+    if (found.length) box.appendChild(group("내 자료에 보이는 것", "check-found", found, true));
+    if (missing.length) box.appendChild(group("내 자료에 안 보이는 것", "check-missing", missing, false));
+    box.classList.toggle("one", !missing.length || !found.length);
   }
 
   function renderProposals(report) {
@@ -1296,9 +1343,13 @@
     setCount("rewrites-count", list.length ? list.length + "줄" : "");
     list.forEach(function (r) {
       var before = lineText(report, r.line_id);
+      var linked = (r.signal_ids || []).map(function (sid) { return signalName(report, sid); }).join(", ");
       box.appendChild(el("div", { className: "rewrite" },
-        el("p", null, el("span", { className: "line-no" }, "고치기 전 (" + r.line_id + "번 줄)"), " ", el("q", null, before === null ? "" : before)),
-        el("p", null, el("span", { className: "line-no" }, "고친 뒤"), " ", r.after)));
+        el("div", { className: "rw-before" }, el("span", { className: "rw-label" }, "고치기 전 · " + r.line_id + "번 줄"),
+          el("p", null, before === null ? "" : before)),
+        el("div", { className: "rw-after" }, el("span", { className: "rw-label" }, "고친 뒤"),
+          el("p", null, withBlanks(r.after)),
+          linked ? el("p", { className: "rw-signal" }, "보여 주는 신호: " + linked) : null)));
     });
   }
 
@@ -1316,15 +1367,15 @@
     clear(ul);
     facts.forEach(function (f) {
       var link = /^https?:\/\//i.test(f.url || "")
-        ? el("a", { href: f.url, target: "_blank", rel: "noopener noreferrer" }, "출처")
+        ? el("a", { href: f.url, target: "_blank", rel: "noopener noreferrer" }, "출처 열기")
         : null;
       ul.appendChild(el("li", { className: "fact" },
+        el("p", { className: "fact-title" }, f.summary),
         el("div", { className: "fact-head" },
           el("time", { datetime: f.published_at }, f.published_at),
           f.stale ? el("span", { className: "badge badge-stale" }, "지난 소식") : null,
           link),
-        el("p", null, f.summary),
-        f.quote ? el("blockquote", null, f.quote) : null));
+        f.quote ? el("details", { className: "sub-fold" }, el("summary", null, "기사 원문 문장 보기"), el("blockquote", null, f.quote)) : null));
     });
     var hu = $("hypotheses");
     clear(hu);

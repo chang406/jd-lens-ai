@@ -97,8 +97,8 @@ def section_intros(report: Report) -> dict[str, str]:
     if report.materials is not None and report.diagnoses:
         seen = sum(1 for d in report.diagnoses if d.verdict != "missing")
         out["materials"] = (f"내 자료가 이 회사에 맞는지는 감으로 알기 어려워서, 신호 {len(report.diagnoses)}개마다 "
-                            f"관련 문장이 보이는지 짚었고 {seen}개에서 보였어요. '없음'은 실력이 아니라 자료에 안 "
-                            "적혀 있다는 뜻이니 보강할 곳으로 읽으세요.")
+                            f"관련 문장이 보이는지 짚었고 {seen}개에서 보였어요. '안 적혀 있음'은 실력이 "
+                            "없다는 말이 아니라 보강할 곳이라는 뜻이에요.")
     if report.proposals:
         out["proposals"] = (f"어디에나 내는 포트폴리오로는 이 공고의 신호가 드러나지 않아요. 신호를 직접 보여 줄 "
                             f"프로젝트 {len(report.proposals)}개를 골랐으니, 최소 버전부터 만들고 시간이 되면 확장하세요.")

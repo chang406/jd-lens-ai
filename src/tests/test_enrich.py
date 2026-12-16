@@ -499,9 +499,42 @@ def test_diagnose_fabricated_quote_in_note(posting, engine_signals, materials, e
     ]}
     r = ai_diagnose(replay(diagnose=resp), engine_signals, posting, materials, engine_diagnoses)
     d1, d2 = r.value
-    assert "오퍼레이터" not in d1.note and "(근거 줄 3)" in d1.note
+    assert "오퍼레이터" not in d1.note and "근거 줄" not in d1.note and d1.note.endswith("요.")
     assert "위키에 정리했습니다" in d2.note  # 내 자료에 실제로 있는 인용은 둔다
     assert [(v.rule, v.item_id) for v in r.violations] == [("V5", "진단:S1")]
+
+
+def _diagnose_one(posting, engine_signals, materials, engine_diagnoses, **kw):
+    d = {"signal_id": "S1", "verdict": "partial", "line_ids": [3], "note": "자동화한 경험이 있습니다.", **kw}
+    r = ai_diagnose(replay(diagnose={"diagnoses": [d]}), engine_signals, posting, materials, engine_diagnoses)
+    return r.value[0], r
+
+
+def test_fabricated_quote_drops_whole_sentence(posting, engine_signals, materials, engine_diagnoses):
+    """인용만 지우면 '공고의 …와 비슷한'처럼 깨진 문장이 남는다 → 그 문장을 통째로 뺀다 (A47)."""
+    d, r = _diagnose_one(posting, engine_signals, materials, engine_diagnoses,
+                         note="자동화한 경험이 있습니다. 공고의 “온콜 로그를 한눈에 보는 도구”와 비슷한 경험이 있으면 좋습니다.",
+                         gap="공고의 “온콜 로그를 한눈에 보는 도구”를 만들어 보세요. 줄어든 시간을 적어 보세요.")
+    assert d.note == "자동화한 경험이 있습니다." and d.gap == "줄어든 시간을 적어 보세요."
+    assert [v.item_id for v in r.violations] == ["진단:S1"]
+
+
+def test_focus_must_be_part_of_note(posting, engine_signals, materials, engine_diagnoses):
+    args = (posting, engine_signals, materials, engine_diagnoses)
+    assert _diagnose_one(*args, focus="자동화한 경험")[0].focus == "자동화한 경험"
+    for bad in ("없는 구절", "", "가" * 200):
+        d, r = _diagnose_one(*args, focus=bad)
+        assert d.focus == "" and d.judged_by == "ai" and not r.violations
+
+
+def test_label_lines_are_not_ai_evidence(posting, engine_signals, engine_diagnoses):
+    from jdlens.engine.materials import load_materials
+
+    mats = load_materials("해결 과정\ngithub.com/someone\n재시작을 스크립트로 자동화했습니다")
+    d, r = _diagnose_one(posting, engine_signals, mats, engine_diagnoses, line_ids=[1, 3, 2])
+    assert d.line_ids == [3] and not r.violations
+    d, r = _diagnose_one(posting, engine_signals, mats, engine_diagnoses, line_ids=[1, 2])
+    assert d == engine_diagnoses[0] and [v.rule for v in r.violations] == ["V5"]
 
 
 def test_propose_fabricated_quote_in_why(posting, engine_signals, engine_diagnoses, engine_proposals, facts):

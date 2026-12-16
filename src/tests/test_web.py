@@ -560,7 +560,7 @@ def test_first_screen_is_brief_and_rest_is_folded():
 
 def test_js_uses_evidence_wording_not_proven():
     js = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert "증명됨" not in js and "근거 있음" in js
+    assert "증명됨" not in js and all(w in js for w in ("내 자료에 있음", "일부 있음", "안 적혀 있음"))
     assert "0개 중" not in js
     for key in ("requirement_checks", "gates", "looks_like_posting", "Retry-After", "← 신호로 돌아가기", "근거 더 보기"):
         assert key in js

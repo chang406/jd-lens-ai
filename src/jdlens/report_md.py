@@ -10,7 +10,7 @@ from jdlens.models import SECTION_LABELS, Brief, Report
 
 DISCLAIMER = "회사 공식 입장이 아니며, 기준일 기준의 공개 자료 분석입니다."
 LEVEL_LABELS = {"strong": "강함", "medium": "보통"}
-VERDICT_LABELS = {"proven": "증명됨", "partial": "일부", "missing": "없음"}
+VERDICT_LABELS = {"proven": "내 자료에 있음", "partial": "일부 있음", "missing": "안 적혀 있음"}
 KIND_LABELS = {"new": "새 프로젝트", "reinforce": "기존 자료 보강"}
 GATE_KIND_LABELS = {"experience": "경력", "education": "학력", "other": "그 밖의 조건"}
 REQ_STATUS_LABELS = {"found": "내 자료에 보임", "not_found": "내 자료에 안 보임"}
@@ -32,7 +32,7 @@ SECTION_INTROS = {
     "brief": "흔한 요건은 걸러 내고 이 공고만의 신호를 원문 근거와 함께 모았어요. 신호를 누르면 근거 문장이 펼쳐져요.",
     "gates": "지원 자격을 가르는 조건이니, 원문 문장이 내 상황과 맞는지만 확인하세요.",
     "signals": "이 공고가 특히 강조하는 요구예요. 카드마다 무슨 뜻인지와 할 일을 먼저 보고, 근거 문장은 필요할 때 펼쳐 보세요.",
-    "materials": "내 자료에 신호마다 관련 문장이 보이는지 본 결과로, '없음'은 실력이 아니라 자료에 안 적혀 있다는 뜻이니 보강할 곳으로 읽으세요.",
+    "materials": "내 자료에 신호마다 관련 문장이 보이는지 본 결과로, '안 적혀 있음'은 실력이 없다는 말이 아니라 보강할 곳이라는 뜻이에요.",
     "requirements": "자격 요건의 흔한 항목이 내 자료에 언급되는지만 본 것이니, 안 보이는 항목은 자료에 한 줄 더할지 판단하세요.",
     "proposals": "신호를 직접 보여 줄 프로젝트 2개로, 최소 버전부터 만들고 시간이 되면 확장하세요.",
     "rewrites": "내 자료 문장을 이 공고의 신호에 맞게 고친 예시이니, [채워 넣기]는 실제 사실로만 채우세요.",
@@ -91,7 +91,7 @@ def coverage_line(report: Report) -> str:
     if c is None:
         return ""
     if c.strong_total:
-        return f"강한 신호 {c.strong_total}개 중 증명됨 {c.strong_proven}개, 일부 {c.strong_partial}개입니다."
+        return f"강한 신호 {c.strong_total}개 중 내 자료에 있음 {c.strong_proven}개, 일부 있음 {c.strong_partial}개입니다."
     verdict = {d.signal_id: d.verdict for d in report.diagnoses}
     medium = [s.signal_id for s in report.signals if s.level == "medium"]
     if not medium:
@@ -99,7 +99,7 @@ def coverage_line(report: Report) -> str:
     proven = sum(1 for sid in medium if verdict.get(sid) == "proven")
     partial = sum(1 for sid in medium if verdict.get(sid) == "partial")
     return (f"강한 신호가 없어 보통 신호 기준으로 요약해요: 보통 신호 {len(medium)}개 중 "
-            f"증명됨 {proven}개, 일부 {partial}개입니다.")
+            f"내 자료에 있음 {proven}개, 일부 있음 {partial}개입니다.")
 
 
 def to_markdown(report: Report, *, include_usage: bool = False) -> str:
@@ -213,6 +213,9 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
             w("")
             if d.note:
                 w(_html(d.note))
+                w("")
+            if d.gap:
+                w(f"보강할 점: {_html(d.gap)}")
                 w("")
             for lid in d.line_ids:
                 q = _quote_line(report, lid)

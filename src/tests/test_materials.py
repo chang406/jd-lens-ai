@@ -47,3 +47,14 @@ def test_join_materials():
     assert join_materials([]) == ""
     m = load_materials(out)
     assert m.lines[0].text == "[자료: 이력서]"
+
+
+def test_is_label_line():
+    from jdlens.engine.materials import is_label_line
+
+    for t in ("해결 과정", "[기술 스택]", "GITHUB", "github.com/someone", "GitHub: https://github.com/a/b",
+              "Email [이메일]", "01. 프로젝트 개요", "---"):
+        assert is_label_line(t), t
+    for t in ("Python", "Git, GitHub", "Docker로 배포했습니다", "해결 과정을 문서로 정리", "Claude Haiku 4.5",
+              "Node.js", "블로그 서비스 개발"):
+        assert not is_label_line(t), t

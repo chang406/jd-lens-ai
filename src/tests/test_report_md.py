@@ -109,7 +109,7 @@ def test_ai_sections(ai_report):
     assert "<details>" in md and "</details>" in md
     assert "LLM 호출: " in md and "비용: 약 $" in md
     assert "최소 버전" in md and "확장 (시간이 되면)" in md and "- [ ] " in md and "주차" not in md
-    assert "강한 신호 1개 중 증명됨 0개, 일부 1개" in md
+    assert "강한 신호 1개 중 내 자료에 있음 0개, 일부 있음 1개" in md
 
 
 def test_common_list_uses_posting_text(basic_report):

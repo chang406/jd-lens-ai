@@ -22,6 +22,27 @@ _PHONE_RE = re.compile(
 )
 
 
+# 근거가 못 되는 줄 (A47): 소제목("해결 과정")이나 연락처·링크("GITHUB", "github.com/…")뿐인 줄.
+# 줄의 낱말이 **모두** 아래 이름표 낱말일 때만 뺀다. 기술명이 하나라도 있으면("Git, GitHub") 근거로 둔다.
+_URL_RE = re.compile(r"(?:https?://\S{1,500}|(?:www\.)?[A-Za-z0-9\-]{1,63}(?:\.[A-Za-z0-9\-]{1,63}){0,4}"
+                     r"\.(?:com|io|dev|net|org|me|kr|app|site|page|so|ai)(?:/\S{0,500})?)(?![A-Za-z0-9.])")
+_LABEL_WORDS = frozenset(
+    "문제 원인 해결 과정 방법 방안 배경 상황 목표 목적 결과 성과 역할 담당 업무 내용 개요 소개 요약 설명 특징 회고 배운 점 "
+    "핵심 주요 기능 기술 스택 사용 도구 프로젝트 경력 경험 학력 교육 수상 자격증 활동 대외 이력 기간 인원 팀 구성 구조 아키텍처 링크 "
+    "자기소개 이력서 포트폴리오 연락처 이메일 전화번호 전화 블로그 깃허브 깃헙 노션 "
+    "problem cause solution process background goal result results role overview summary about project projects "
+    "experience education skills skill stack tech contact email phone link links portfolio resume blog github gitlab "
+    "notion linkedin velog tistory".split()
+)
+
+
+def is_label_line(text: str) -> bool:
+    """소제목·연락처·링크뿐이라 '무엇을 했다'는 근거가 될 수 없는 줄인가."""
+    body = _URL_RE.sub(" ", text[:600].replace(EMAIL_MASK, " ").replace(PHONE_MASK, " "))
+    words = re.findall(r"[A-Za-z0-9가-힣+#]+", body.lower())
+    return all(w in _LABEL_WORDS or w.isdigit() for w in words)
+
+
 def mask_text(s: str) -> tuple[str, int]:
     s, n1 = _EMAIL_RE.subn(EMAIL_MASK, s)
     s, n2 = _PHONE_RE.subn(PHONE_MASK, s)

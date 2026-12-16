@@ -106,3 +106,22 @@ def test_generic_keyword_alone_does_not_count_as_found():
     assert versioning and versioning[0].status == "not_found"
     docker = [c for t, c in by_text.items() if "Docker" in t]
     assert docker and docker[0].status == "found"
+
+
+def test_github_link_alone_is_not_git_experience():
+    """깃허브 주소만으로 'Git 협업 경험이 보인다'고 하지 않는다 (A47)."""
+    from jdlens.engine.baseline import load_baseline
+    from jdlens.engine.classify import classify
+    from jdlens.engine.materials import load_materials
+    from jdlens.engine.requirements import check_requirements
+    from jdlens.intake.posting import parse_posting
+
+    posting = parse_posting("[자격 요건]\n- Git을 사용해 동료와 협업한 경험")
+    bl = load_baseline()
+    js = classify(posting, bl)
+
+    def status(mat: str) -> list[str]:
+        return [c.status for c in check_requirements(posting, js, load_materials(mat), bl)]
+
+    assert status("GITHUB\ngithub.com/someone\nhttps://github.com/someone/repo") == ["not_found"]
+    assert status("GITHUB\nGit 브랜치 전략을 정해 팀원과 코드 리뷰를 했습니다") == ["found"]

@@ -32,6 +32,7 @@ from jdlens.engine.classify import (
     tag_kind,
     tag_value,
 )
+from jdlens.engine.materials import is_label_line
 from jdlens.engine.signals import topic_units
 from jdlens.models import Coverage, Diagnosis, Materials, Posting, Signal
 
@@ -295,7 +296,8 @@ def _terms_text(scored: list[_LineScore], proven: bool = False) -> str:
 
 def diagnose_signal(signal: Signal, posting: Posting, materials: Materials, baseline: Baseline) -> Diagnosis:
     p = _profile(signal, posting, baseline)
-    scored = [_score_line(ln.line_id, ln.text, p, baseline) for ln in materials.lines]
+    scored = [_score_line(ln.line_id, ln.text, p, baseline) for ln in materials.lines
+              if not is_label_line(ln.text)]
     scored = [s for s in scored if s.score > 0 or s.obj_concepts]
     scored.sort(key=lambda s: (-s.score, s.line_id))
 
@@ -310,6 +312,7 @@ def diagnose_signal(signal: Signal, posting: Posting, materials: Materials, base
             verdict="proven",
             line_ids=[s.line_id for s in lines],
             note=f"신호의 핵심({terms})을 직접 만들거나 다룬 행동·성과가 내 자료에 나와요.",
+            focus=terms,
         )
 
     partial = [s for s in scored if s.score >= PARTIAL_MIN]
@@ -325,19 +328,20 @@ def diagnose_signal(signal: Signal, posting: Posting, materials: Materials, base
             why = f"관련 주제는 있지만 이 신호의 핵심({key})은 나오지 않아요."
         else:
             why = "관련 주제는 있지만 직접 해 본 결과로는 읽히지 않아요."
-        lead = f"일부만 맞아요. 겹치는 개념: {terms}. " if terms else "일부만 맞아요. "
+        lead = f"일부만 맞아요. 겹치는 개념: {terms}." if terms else "일부만 맞아요."
         return Diagnosis(
             signal_id=signal.signal_id,
             verdict="partial",
             line_ids=[s.line_id for s in top],
-            note=lead + why,
+            note=lead,
+            gap=why,
+            focus=terms,
         )
 
     key = ", ".join(p.key_terms()[:NOTE_TERMS])
     note = "내 자료에서 이 신호와 겹치는 줄을 찾지 못했어요."
-    if key:
-        note += f" 공고 쪽 핵심: {key}."
-    return Diagnosis(signal_id=signal.signal_id, verdict="missing", line_ids=[], note=note)
+    gap = f"공고 쪽 핵심: {key}. 다뤄 본 적이 있으면 자료에 한 줄 적어 보세요." if key else ""
+    return Diagnosis(signal_id=signal.signal_id, verdict="missing", line_ids=[], note=note, gap=gap)
 
 
 def diagnose(

@@ -7,12 +7,14 @@
 - 대상: 판정이 common 인 required·duties 문장 (공고 순서).
 - 경력 연차·학력 항목이 걸린 문장은 걸림 조건(gates)으로 보이므로 건너뛴다.
 - 문장이 걸린 기준선 공통 항목 가운데 넓은·태도 항목(baseline.soft_items)은 뺀다. 남는 항목이 없으면 건너뛴다.
+- 소제목이나 링크·연락처뿐인 줄은 보지 않는다 (깃허브 주소만으로 "Git이 보인다"고 하지 않는다, A47).
 - 내 자료 줄마다 baseline.match_common 으로 항목을 구한다. 문장의 항목 가운데 자료 줄에 나온 첫 항목이 있으면
   found (그 항목이 나온 줄 ≤3개), 없으면 not_found (item = 문장의 첫 확인 항목).
 """
 from __future__ import annotations
 
 from jdlens.engine.baseline import Baseline
+from jdlens.engine.materials import is_label_line
 from jdlens.models import Materials, Posting, RequirementCheck, SentenceJudgement
 
 MAX_LINES = 3
@@ -40,7 +42,8 @@ def check_requirements(
     baseline: Baseline,
 ) -> list[RequirementCheck]:
     soft = set(baseline.soft_items)
-    line_items = [(ln.line_id, _specific_items(ln.text, baseline)) for ln in materials.lines]
+    line_items = [(ln.line_id, _specific_items(ln.text, baseline)) for ln in materials.lines
+                  if not is_label_line(ln.text)]
     jmap = {j.sent_id: j for j in judgements}
     out: list[RequirementCheck] = []
     # 자격 요건을 먼저, 그다음 주요 업무 (각 섹션 안에서는 공고 순서)

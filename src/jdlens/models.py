@@ -120,7 +120,9 @@ class Diagnosis(BaseModel):
     signal_id: str
     verdict: Verdict
     line_ids: list[int] = Field(default_factory=list, description="근거 줄. proven·partial이면 1개 이상 (V5)")
-    note: str = ""
+    note: str = Field(default="", description="왜 이렇게 봤는지 (결론)")
+    gap: str = Field(default="", description="보강할 점. 없으면 빈칸")
+    focus: str = Field(default="", description="note에서 형광펜을 칠할 구절. note에 그대로 있는 글만 (A47)")
     judged_by: Literal["engine", "ai"] = "engine"
 
 
