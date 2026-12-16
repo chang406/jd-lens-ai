@@ -1,12 +1,13 @@
 """회사 알아보기 (F7, A51): 공식 사이트와 회사 블로그를 찾아 읽고, 지원자에게 필요한 사실만 정리한다.
 
 순서: 홈페이지(적어 준 주소 → 공고에 적힌 주소 → 검색) → 홈의 링크로 회사 소개·블로그 찾기 → 블로그 새 글 목록
-     → 신호와 관련된 글 고르기 → 요약 → 근거 검사(V2).
+     → 신호와 관련된 글 고르기 → 요약(사이트와 블로그를 따로, 동시에) → 근거 검사(V2).
+앞의 찾기(find_company)는 AI가 신호를 정리하는 동안 먼저 돌 수 있다 (A53).
 찾은 페이지는 같은 회사면 하루 동안 다시 쓴다. 글 고르기와 요약은 공고마다 새로 한다.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
@@ -66,8 +67,11 @@ class CompanyPostDraft(_Draft):
     question: str = Field(default="", max_length=200)
 
 
-class CompanyDraft(_Draft):
+class CompanyNotesDraft(_Draft):
     notes: list[CompanyNoteDraft] = Field(default_factory=list)
+
+
+class CompanyStoriesDraft(_Draft):
     posts: list[CompanyPostDraft] = Field(default_factory=list)
 
 
@@ -255,6 +259,43 @@ def _pick_posts(provider: LLMProvider, posts: list[PostCandidate], signals: Sequ
     return [posts[n - 1] for n in _dedupe(pick.numbers) if 1 <= n <= len(posts)][:MAX_POSTS]
 
 
+def find_company(
+    provider: LLMProvider, web: WebTools, company: str, signals: Sequence[Signal], today: date, *,
+    site_url: str | None = None, posting_urls: Sequence[str] = (), cache: CompanyCache | None = None,
+) -> tuple[CompanySources, list[str]]:
+    """회사 사이트와 블로그 글 목록 찾기. (찾은 것, 안내)를 돌려주고, 비용 상한 등으로 막히면 _Fallback.
+    신호는 검색 결과에서 블로그를 고르는 데만 쓴다."""
+    key = f"{company} {site_url or ''}"  # 적어 준 주소가 다르면 따로 기억한다 (남의 입력이 섞이지 않게)
+    src = cache.get(key, today) if cache is not None else None
+    if src:
+        reuse = getattr(web, "reuse", None)
+        if reuse is not None:
+            reuse(src.pages)
+        return src, []
+    finder = _Finder(provider, web, company, _signals_block(signals) or "(없음)")
+    src = _gather(finder, today, site_url, posting_urls)
+    if finder.user_url_failed:  # 적어 준 주소를 잠깐 못 연 결과는 기억하지 않는다
+        return src, [BAD_SITE.format(step=STEP_LABELS["company"])]
+    if cache is not None:
+        cache.put(key, today, src)
+    return src, []
+
+
+def _read_posts(provider: LLMProvider, web: WebTools, src: CompanySources, signals: Sequence[Signal],
+                sig_text: str, today: date) -> dict[str, dict]:
+    """신호와 관련된 글을 골라 연다. 본문을 못 읽었거나 오래된 글은 뺀다."""
+    chosen = {p.url: p for p in _pick_posts(provider, src.posts, signals, sig_text)}
+    opened = {}
+    for url, p in _open_all(web, list(chosen)).items():
+        when = chosen[url].published_at or _to_date(p.get("published_at"))
+        if len(str(p.get("text") or "")) >= MIN_POST_CHARS and recent_enough(when, today):
+            title = chosen[url].title
+            if url not in src.feed and p.get("title"):  # 첫 화면의 링크 글자에는 소개 문구가 섞여 있다
+                title = str(p["title"])[:200]
+            opened[url] = {**p, "published_at": when, "title": title}
+    return opened
+
+
 def ai_company(
     provider: LLMProvider,
     web: WebTools | None,
@@ -266,56 +307,57 @@ def ai_company(
     posting_urls: Sequence[str] = (),
     role: str | None = None,
     cache: CompanyCache | None = None,
+    found: Callable[[], tuple[CompanySources, list[str]]] | None = None,
 ) -> Enriched[CompanyProfile | None]:
-    """AI 전용 단계. 요약을 못 쓰면 찾은 링크만이라도 돌려준다."""
+    """AI 전용 단계. 요약을 못 쓰면 찾은 링크만이라도 돌려준다.
+
+    found: 먼저 시작해 둔 find_company의 결과를 기다려 돌려준다 (A53). 없으면 여기서 찾는다."""
     label = STEP_LABELS["company"]
     if web is None:
         return Enriched(None, notices=[f"{label}: 웹 도구 없음으로 건너뛰었습니다."])
     sig_text = _signals_block(signals) or "(없음)"
-    key = f"{company} {site_url or ''}"  # 적어 준 주소가 다르면 따로 기억한다 (남의 입력이 섞이지 않게)
-    notices: list[str] = []
     try:
-        src = cache.get(key, today) if cache is not None else None
-        if src:
-            reuse = getattr(web, "reuse", None)
-            if reuse is not None:
-                reuse(src.pages)
-        else:
-            finder = _Finder(provider, web, company, sig_text)
-            src = _gather(finder, today, site_url, posting_urls)
-            if finder.user_url_failed:
-                notices.append(BAD_SITE.format(step=label))
-            elif cache is not None:  # 적어 준 주소를 잠깐 못 연 결과는 기억하지 않는다
-                cache.put(key, today, src)
+        src, notices = found() if found is not None else find_company(
+            provider, web, company, signals, today, site_url=site_url, posting_urls=posting_urls, cache=cache)
     except _Fallback as f:
         return Enriched(None, notices=[f.notice])
     if not src:
         return Enriched(CompanyProfile(), notices=[*notices, NO_COMPANY_PAGE.format(step=label)])  # 카드에도 못 찾았다고 보인다
 
     profile = CompanyProfile(site_url=src.site_url, blog_url=src.blog_url, careers_url=src.careers_url)
-    try:
-        chosen = {p.url: p for p in _pick_posts(provider, src.posts, signals, sig_text)}
-        opened = {}
-        for url, p in _open_all(web, list(chosen)).items():
-            when = chosen[url].published_at or _to_date(p.get("published_at"))
-            if len(str(p.get("text") or "")) >= MIN_POST_CHARS and recent_enough(when, today):
-                title = chosen[url].title
-                if url not in src.feed and p.get("title"):  # 첫 화면의 링크 글자에는 소개 문구가 섞여 있다
-                    title = str(p["title"])[:200]
-                opened[url] = {**p, "published_at": when, "title": title}
-        if not src.pages and not opened:
-            return Enriched(profile, notices=notices)
-        site_block = "\n\n".join(
-            f"### URL: {u}\n{normalize_ws(p['text'])[:SITE_CHARS_FOR_LLM]}" for u, p in src.pages.items()) or "(없음)"
-        post_block = "\n\n".join(
-            f"### URL: {u}\n제목: {p['title']}\n{normalize_ws(p['text'])[:POST_CHARS_FOR_LLM]}"
-            for u, p in opened.items()) or "(없음)"
-        draft = _call(provider, "company", "company",
-                      f"## 회사\n{company}\n\n## 지원 직무\n{(role or '모름')[:200]}\n\n## 공고 신호\n{sig_text}\n\n## 회사 사이트 페이지\n{site_block}"
-                      f"\n\n## 블로그 글\n{post_block}", CompanyDraft, max_tokens=3000)
-    except _Fallback as f:
-        return Enriched(profile, notices=[*notices, f.notice])
-    res = _check(draft, profile, src.pages, opened, signals, today)
+    head = f"## 회사\n{company}\n\n## 지원 직무\n{(role or '모름')[:200]}\n\n## 공고 신호\n{sig_text}\n\n"
+
+    def site_notes() -> list[CompanyNoteDraft]:
+        if not src.pages:
+            return []
+        block = "\n\n".join(f"### URL: {u}\n{normalize_ws(p['text'])[:SITE_CHARS_FOR_LLM]}" for u, p in src.pages.items())
+        try:
+            return _call(provider, "company_notes", "company", f"{head}## 회사 사이트 페이지\n{block}",
+                         CompanyNotesDraft, max_tokens=1500).notes
+        finally:
+            release = getattr(getattr(provider, "meter", None), "release", None)
+            if release is not None:
+                release()  # 따로 만든 스레드에서 돈다: 실패한 호출의 예약이 남지 않게 (A46)
+
+    notes: list[CompanyNoteDraft] = []
+    posts: list[CompanyPostDraft] = []
+    opened: dict[str, dict] = {}
+    with ThreadPoolExecutor(max_workers=1) as pool:  # 사이트 요약은 블로그 글을 고르고 여는 것을 기다리지 않는다
+        notes_job = pool.submit(site_notes)
+        try:
+            opened = _read_posts(provider, web, src, signals, sig_text, today)
+            if opened:
+                block = "\n\n".join(f"### URL: {u}\n제목: {p['title']}\n{normalize_ws(p['text'])[:POST_CHARS_FOR_LLM]}"
+                                    for u, p in opened.items())
+                posts = _call(provider, "company_stories", "company", f"{head}## 블로그 글\n{block}",
+                              CompanyStoriesDraft, max_tokens=3000).posts
+        except _Fallback as f:
+            notices = [*notices, f.notice]
+        try:
+            notes = notes_job.result()
+        except _Fallback as f:
+            notices = _dedupe([*notices, f.notice])
+    res = _check(notes, posts, profile, src.pages, opened, signals, today)
     res.notices = notices
     return res
 
@@ -334,13 +376,13 @@ def _quote_problem(url: str, quote: str, summary: str, pages: Mapping[str, Mappi
 
 
 def _check(
-    draft: CompanyDraft, profile: CompanyProfile, pages: Mapping[str, dict], opened: Mapping[str, dict],
+    note_drafts: Sequence[CompanyNoteDraft], post_drafts: Sequence[CompanyPostDraft], profile: CompanyProfile, pages: Mapping[str, dict], opened: Mapping[str, dict],
     signals: Sequence[Signal], today: date,
 ) -> Enriched[CompanyProfile | None]:
     violations: list[Violation] = []
     notes: list[CompanyNote] = []
     per_kind: dict[str, int] = {}
-    for i, n in enumerate(draft.notes, 1):
+    for i, n in enumerate(note_drafts, 1):
         quote = normalize_ws(n.quote)
         problem = _quote_problem(n.url, quote, n.summary, pages)
         if problem:
@@ -358,7 +400,7 @@ def _check(
                                     checked_on=today))
     posts: list[CompanyPost] = []
     known = {s.signal_id for s in signals}
-    for i, d in enumerate(draft.posts, 1):
+    for i, d in enumerate(post_drafts, 1):
         quote = normalize_ws(d.quote)
         problem = _quote_problem(d.url, quote, " ".join((d.summary, d.problem, d.solution, d.result)), opened)
         if problem:
@@ -377,4 +419,5 @@ def _check(
     return Enriched(out, used_ai=bool(notes or posts), violations=violations)
 
 
-__all__ = ["CompanyCache", "CompanySources", "ai_company", "CompanyDraft", "CompanyPickDraft", "CompanyPostsDraft"]
+__all__ = ["CompanyCache", "CompanySources", "ai_company", "find_company", "CompanyNotesDraft", "CompanyStoriesDraft",
+           "CompanyPickDraft", "CompanyPostsDraft"]

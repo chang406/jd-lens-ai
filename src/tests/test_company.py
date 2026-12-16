@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import threading
 from datetime import date
 
 import httpx
@@ -47,11 +48,16 @@ DRAFT = {
 }
 
 
+def _part(draft, key):
+    """고정 응답 하나를 사이트 요약(notes)과 블로그 요약(posts)으로 나눈다 (A53)."""
+    return draft if "__error__" in draft else {key: draft.get(key, [])}
+
+
 def run(pages=None, search=SEARCH, *, signals=SIGNALS, cache=None, company="가나", **kw):
     over = {k: kw.pop(k) for k in ("company_pick", "company_posts", "draft") if k in kw}
     p = ReplayProvider({
         "company_pick": over.get("company_pick", [{"site": SITE + "/product", "blog": None}, {"site": None, "blog": None}]),
-        "company_posts": over.get("company_posts", {"numbers": [5, 99, 5]}), "company": over.get("draft", DRAFT)})
+        "company_posts": over.get("company_posts", {"numbers": [5, 99, 5]}), "company_notes": _part(over.get("draft", DRAFT), "notes"), "company_stories": _part(over.get("draft", DRAFT), "posts")})
     web = ReplayWebTools(search, copy.deepcopy(PAGES if pages is None else pages))
     return ai_company(p, web, company, signals, TODAY, cache=cache, **kw), p, web
 
@@ -97,17 +103,17 @@ def test_posting_url_is_used_only_if_it_is_about_the_company():
 def test_similar_name_site_is_rejected():
     """검색이 이름이 비슷한 다른 회사를 돌려줘도 쓰지 않는다."""
     r, p, _ = run(company="가나다라")
-    assert r.value == CompanyProfile() and "company" not in p.tasks_called() and "회사 홈페이지" in r.notices[0]
+    assert r.value == CompanyProfile() and not {"company_notes", "company_stories"} & set(p.tasks_called()) and "회사 홈페이지" in r.notices[0]
 
 
 def test_blog_without_site():
     """공식 사이트를 못 열어도 블로그 글은 보여 준다."""
     pages = {k: v for k, v in PAGES.items() if not k.startswith(SITE)}
-    r, _, web = run(pages, SEARCH + [{"title": "글", "url": BLOG + "/p1"}],
+    r, p, web = run(pages, SEARCH + [{"title": "글", "url": BLOG + "/p1"}],
                     company_pick=[{"site": SITE + "/product", "blog": BLOG + "/p1"}])
     assert len(web.searches) == 1 and r.value.site_url is None and r.value.blog_url == BLOG + "/"
     assert [b.url for b in r.value.posts] == [BLOG + "/p2"]
-    assert [v.rule for v in r.violations] == ["V2"]  # 열지 못한 사이트를 근거로 쓴 소개
+    assert "company_notes" not in p.tasks_called() and r.violations == []  # 읽은 사이트가 없으면 소개를 묻지 않는다
 
 
 def test_blog_on_company_domain_leads_to_the_site():
@@ -121,6 +127,30 @@ def test_summary_failure_keeps_links():
     r, _, _ = run(draft={"__error__": "x"})
     assert r.value.site_url and r.value.blog_url and not r.value.notes and not r.value.posts and not r.used_ai
     assert "회사 알아보기" in r.notices[0]
+
+
+def test_site_and_blog_summaries_run_together_and_fail_apart():
+    """사이트 요약은 블로그 글 고르기를 기다리지 않고, 한쪽이 실패해도 다른 쪽은 보인다 (A53)."""
+    for broken, left in (("company_notes", "posts"), ("company_stories", "notes")):
+        p = ReplayProvider({"company_pick": {"site": SITE + "/product", "blog": None}, "company_posts": {"numbers": [5]},
+                            "company_notes": _part(DRAFT, "notes"), "company_stories": _part(DRAFT, "posts"), broken: {"__error__": "x"}})
+        r = ai_company(p, ReplayWebTools(SEARCH, copy.deepcopy(PAGES)), "가나", SIGNALS, TODAY)
+        assert getattr(r.value, left) and not getattr(r.value, {"posts": "notes", "notes": "posts"}[left])
+        assert len(r.notices) == 1 and r.used_ai
+    calls = {c["task"]: c["user"] for c in run()[1].calls}
+    assert "## 블로그 글" not in calls["company_notes"] and "## 회사 사이트 페이지" not in calls["company_stories"]
+
+    both, waited = threading.Barrier(2, timeout=5), []
+
+    class Slow(ReplayProvider):
+        def complete_json(self, **kw):
+            if kw["task"] in ("company_notes", "company_posts"):
+                waited.append(both.wait())  # 함께 돌지 않으면 여기서 시간이 다 된다
+            return super().complete_json(**kw)
+
+    p = Slow({k: v for k, v in (("company_pick", {"site": SITE + "/product", "blog": None}), ("company_posts", {"numbers": [5]}),
+                               ("company_notes", _part(DRAFT, "notes")), ("company_stories", _part(DRAFT, "posts")))})
+    assert ai_company(p, ReplayWebTools(SEARCH, copy.deepcopy(PAGES)), "가나", SIGNALS, TODAY).value.posts and len(waited) == 2
 
 
 def test_cache_is_per_company_day_and_given_url():
@@ -165,7 +195,7 @@ def test_careers_page_from_search_leads_to_the_main_site():
     draft = {"notes": [{"kind": "team", "url": jobs, "summary": "검사 모델을 만듭니다.", "quote": "ML 엔지니어는 검사 모델을 만듭니다."}]}
     r, p, _ = run(pages, [{"title": "가나 채용", "url": jobs}], company_pick=[{"site": jobs, "blog": None}], draft=draft, role="ML 엔지니어")
     assert (r.value.site_url, r.value.careers_url) == (SITE + "/", jobs)
-    assert [n.kind for n in r.value.notes] == ["team"] and "## 지원 직무\nML 엔지니어" in p.calls[-1]["user"]
+    assert [n.kind for n in r.value.notes] == ["team"] and "## 지원 직무\nML 엔지니어" in p.calls[p.tasks_called().index("company_notes")]["user"]
 
 
 def test_english_only_site_is_found_through_the_careers_page():

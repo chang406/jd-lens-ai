@@ -21,7 +21,7 @@ from datetime import date, datetime
 from typing import Any, Literal, Protocol
 
 from jdlens.ai import enrich
-from jdlens.ai.company import CompanyCache, ai_company
+from jdlens.ai.company import CompanyCache, ai_company, find_company
 from jdlens.ai.news import NewsCache
 from jdlens.ai.provider import LLMProvider, NullProvider, WebTools
 from jdlens.ai.site import posting_sites
@@ -62,6 +62,7 @@ from jdlens.brief import make_brief
 from jdlens.verify import VerifyContext, apply, verify, verify_chat
 
 AI_PARALLEL = 4  # 한 분석이 동시에 돌리는 AI 단계 수
+AHEAD_MIN_USD = 0.15  # 이만큼 남아 있을 때만 회사 자료를 먼저 찾는다: 모자라면 공고 신호가 예산을 먼저 쓴다 (A53)
 PARTS = ("signals", "materials", "company", "trends", "proposals", "rewrites")  # 리포트에서 AI가 채우는 부분
 AI_ONLY_NOTICE = "회사 알아보기는 AI 모드에서만 제공됩니다."
 NO_COMPANY_NOTICE = "회사 알아보기: 공고에서 회사 이름을 찾지 못해 건너뛰었어요. 옵션의 '회사 이름'에 적고 다시 분석해 주세요."
@@ -148,9 +149,12 @@ class _RecordingWeb:
         self.usage = usage
         self.pages: dict[str, str] = {}
         self.searches = 0
+        self.closed = False  # 분석을 그만뒀다: 먼저 시작해 둔 찾기가 더 검색하거나 열지 않게 한다 (A53)
         self._lock = threading.Lock()  # 검색은 여러 개가 함께 돈다 (A46)
 
     def web_search(self, query: str, domains: Sequence[str] | None = None) -> list[dict]:
+        if self.closed:
+            raise RuntimeError("분석이 중단됨")
         res = self.inner.web_search(query, domains)
         with self._lock:
             self.searches += 1
@@ -159,6 +163,8 @@ class _RecordingWeb:
         return res
 
     def fetch_page(self, url: str) -> dict:
+        if self.closed:
+            raise RuntimeError("분석이 중단됨")
         page = self.inner.fetch_page(url)
         if isinstance(page, dict) and page.get("text"):
             with self._lock:
@@ -227,6 +233,38 @@ class _AIRunner:
         if skipped:
             out.append(SKIPPED_NOTICE.format(steps=", ".join(skipped)))
         return out
+
+
+def _stop_finders_on_error(progress: Progress, recorder: _RecordingWeb | None) -> Progress:
+    """알림이 예외를 던지면(보는 사람이 떠났다) 먼저 시작해 둔 찾기도 더 나아가지 않게 한다 (A53)."""
+
+    def tell(step: str, state: Literal["start", "done"], report: Report | None = None) -> None:
+        try:
+            progress(step, state, report)
+        except BaseException:
+            if recorder is not None:
+                recorder.closed = True
+            raise
+
+    return tell
+
+
+def _start_ahead(provider: LLMProvider, finders: Mapping[str, Callable[[], Any]]) -> dict[str, Future[Any]]:
+    """회사 자료 찾기를 먼저 시작한다 (A53). 결과와 예외는 그 자료를 쓰는 단계가 받는다."""
+
+    def release_after(find: Callable[[], Any]) -> Any:
+        try:
+            return find()
+        finally:
+            release = getattr(getattr(provider, "meter", None), "release", None)
+            if release is not None:
+                release()
+
+    pool = ThreadPoolExecutor(max_workers=len(finders))
+    try:
+        return {step: pool.submit(release_after, find) for step, find in finders.items()}
+    finally:
+        pool.shutdown(wait=False)  # 맡긴 일은 끝까지 돌고, 스레드는 그 뒤에 사라진다
 
 
 def _dedupe(items: list[str]) -> list[str]:
@@ -367,7 +405,27 @@ def analyze(
             pending.append("rewrites")
         if not signals:  # 신호가 없으면 신호에 기대는 AI 단계는 돌지 않는다
             pending = [p for p in pending if p in ("company", "trends")]
+        progress = _stop_finders_on_error(progress, recorder)
         progress("rules", "done", build(pending) if pending else None)
+
+        # 회사 사이트·블로그·기사 찾기는 AI가 정리한 신호를 기다리지 않는다: 규칙이 만든 신호로 먼저 시작한다 (A53)
+        rule_signals = signals
+        finders: dict[str, Callable[[], Any]] = {}
+        if want_trends and recorder is not None:
+            finders["company"] = lambda: find_company(
+                provider, recorder, company, rule_signals, today,  # type: ignore[arg-type]
+                site_url=options.company_url, posting_urls=posting_sites(s.text for s in posting.sentences), cache=company_cache,
+            )
+            finders["trends"] = lambda: enrich.find_news(
+                provider, recorder, company, rule_signals, today, news_cache)  # type: ignore[arg-type]
+        meter = getattr(provider, "meter", None)
+        ahead: dict[str, Future[Any]] = {}
+        if finders and (meter is None or meter.room() >= AHEAD_MIN_USD):
+            for step in finders:
+                progress(step, "start")
+            ahead = _start_ahead(provider, finders)  # type: ignore[arg-type]
+        # 먼저 시작했으면 그 결과를 기다리고, 아니면 그 단계에서 찾는다
+        found = {step: ahead[step].result if step in ahead else find for step, find in finders.items()}
 
         if signals:
             progress("signals", "start")
@@ -399,15 +457,15 @@ def analyze(
                 "company",
                 lambda: ai_company(
                     provider, recorder, company, signals, today,  # type: ignore[arg-type]
-                    site_url=options.company_url, posting_urls=posting_sites(s.text for s in posting.sentences),
-                    role=posting.title, cache=company_cache,
+                    role=posting.title, found=found.get("company"),
                 ),
                 None,
             )
         if "trends" in pending:
             jobs["trends"] = lambda: ai.run(
                 "trends",
-                lambda: enrich.ai_trends(provider, recorder, company, signals, today, cache=news_cache),  # type: ignore[arg-type]
+                lambda: enrich.ai_trends(provider, recorder, company, signals, today,  # type: ignore[arg-type]
+                                         found=found.get("trends")),
                 enrich.Trends(),
             )
         if "rewrites" in pending:
@@ -432,7 +490,8 @@ def analyze(
             running: dict[Future[Any], str] = {}
 
             def start(step: str, job: Callable[[], Any]) -> None:
-                progress(step, "start")
+                if step not in ahead:
+                    progress(step, "start")
                 running[pool.submit(job)] = step
 
             for step, job in jobs.items():
@@ -458,6 +517,7 @@ def analyze(
                         proposals = value
                     pending.remove(step)
                     progress(step, "done", build(pending) if pending else None)
+        wait(ahead.values())  # 비용 상한으로 건너뛴 단계의 찾기가 아직 돌 수 있다: 사용량을 다 센 뒤에 마친다
         notices.extend(ai.final_notices())
 
     report = build()

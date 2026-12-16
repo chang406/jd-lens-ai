@@ -867,6 +867,37 @@ def _find_articles(
             if usable(p, today) and is_about(company, str(results[u].get("title") or ""), p["text"])}
 
 
+def find_news(
+    provider: LLMProvider, web: WebTools, company: str, signals: Sequence[Signal], today: date,
+    cache: NewsCache | None = None,
+) -> dict[str, dict]:
+    """요약에 쓸 기사 (A48): 검색어 → 정해 둔 사이트에서 찾기 → 모자라면 전체 웹. 아무것도 못 찾고 막히면 _Fallback.
+
+    신호는 검색어를 정하는 데만 쓴다. 그래서 AI가 신호를 정리하는 동안 규칙이 만든 신호로 먼저 돌 수 있다 (A53)."""
+    pages = cache.get(company, today) if cache is not None else None
+    if pages:
+        reuse = getattr(web, "reuse", None)
+        if reuse is not None:
+            reuse(pages)
+        return pages
+    q = _call(provider, "trends_queries", "trends",
+              f"## 회사\n{company}\n\n## 오늘\n{today.isoformat()}\n\n## 공고 신호\n{_signals_block(signals) or '(없음)'}",
+              QueriesDraft, max_tokens=300)
+    queries = [s.strip() for s in _dedupe(q.queries) if s.strip()][:MAX_QUERIES] or [company]
+    seen: set[str] = set()
+    pages = _find_articles(provider, web, queries[0], company, today, domains=NEWS_SITES, seen=seen)
+    if len(pages) < ENOUGH_ARTICLES:
+        try:
+            pages |= _find_articles(provider, web, queries[-1], company, today, domains=None, seen=seen)
+        except _Fallback:
+            if not pages:  # 이미 찾은 기사가 있으면 그것으로 마친다
+                raise
+    pages = dict(list(pages.items())[:MAX_ARTICLES])
+    if cache is not None:
+        cache.put(company, today, pages)
+    return pages
+
+
 def ai_trends(
     provider: LLMProvider,
     web: WebTools | None,
@@ -875,36 +906,19 @@ def ai_trends(
     today: date,
     *,
     cache: NewsCache | None = None,
+    found: Callable[[], dict[str, dict]] | None = None,
 ) -> Enriched[Trends]:
-    """AI 전용 단계 (A48): 검색어 → 정해 둔 사이트에서 찾기(모자라면 전체 웹) → 사실 추출 → V2·V3 검사.
+    """AI 전용 단계 (A48): 기사 찾기(find_news) → 사실 추출 → V2·V3 검사.
 
-    cache가 있으면 같은 회사의 기사를 그날 동안 다시 쓴다. 사실과 가설은 공고마다 새로 쓴다."""
+    cache가 있으면 같은 회사의 기사를 그날 동안 다시 쓴다. 사실과 가설은 공고마다 새로 쓴다.
+    found: 먼저 시작해 둔 find_news의 결과를 기다려 돌려준다 (A53). 없으면 여기서 찾는다."""
     label = STEP_LABELS["trends"]
     if web is None or not company:
         reason = "웹 도구 없음" if web is None else "회사 이름 없음"
         return Enriched(Trends(), notices=[f"{label}: {reason}으로 건너뛰었습니다."])
     sig_text = _signals_block(signals) or "(없음)"
     try:
-        pages = cache.get(company, today) if cache is not None else None
-        if pages:
-            reuse = getattr(web, "reuse", None)
-            if reuse is not None:
-                reuse(pages)
-        else:
-            q = _call(provider, "trends_queries", "trends",
-                      f"## 회사\n{company}\n\n## 오늘\n{today.isoformat()}\n\n## 공고 신호\n{sig_text}", QueriesDraft, max_tokens=300)
-            queries = [s.strip() for s in _dedupe(q.queries) if s.strip()][:MAX_QUERIES] or [company]
-            seen: set[str] = set()
-            pages = _find_articles(provider, web, queries[0], company, today, domains=NEWS_SITES, seen=seen)
-            if len(pages) < ENOUGH_ARTICLES:
-                try:
-                    pages |= _find_articles(provider, web, queries[-1], company, today, domains=None, seen=seen)
-                except _Fallback:
-                    if not pages:  # 이미 찾은 기사가 있으면 그것으로 마친다
-                        raise
-            pages = dict(list(pages.items())[:MAX_ARTICLES])
-            if cache is not None:
-                cache.put(company, today, pages)
+        pages = found() if found is not None else find_news(provider, web, company, signals, today, cache)
         if not pages:
             return Enriched(Trends(), notices=[f"{label}: 최근 12개월 안의 기사를 찾지 못했습니다."])
 
@@ -975,7 +989,7 @@ def _check_trends(draft: TrendsDraft, pages: dict[str, dict], signals: Sequence[
 
 __all__ = [
     "Enriched", "Trends", "ScoreFn", "BUDGET_NOTICE", "ERROR_NOTICE",
-    "ai_name_signals", "ai_diagnose", "ai_propose", "ai_rewrite", "ai_chat", "ai_trends",
+    "ai_name_signals", "ai_diagnose", "ai_propose", "ai_rewrite", "ai_chat", "ai_trends", "find_news",
     "invented_tokens", "normalize_ws", "schema_of",
     "SignalsDraft", "DiagnosesDraft", "ProposalsDraft", "ProposalDraft", "RewritesDraft", "ChatDraft",
     "QueriesDraft", "PickDraft", "TrendsDraft",

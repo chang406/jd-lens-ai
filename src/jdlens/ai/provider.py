@@ -147,6 +147,14 @@ class CostMeter:
     def remaining(self) -> float:
         return self.usage.budget_usd - self.usage.cost_usd
 
+    def room(self) -> float:
+        """지금 더 쓸 수 있는 돈: 실행당 상한과 하루 상한 가운데 적게 남은 쪽."""
+        with self._lock:
+            left = self.remaining - sum(e for e, _ in self._inflight.values())
+        if self.daily is not None and self.daily_cap_usd is not None:
+            left = min(left, self.daily_cap_usd - self.daily.spent)
+        return left
+
     def cost_of(self, input_tokens: int, output_tokens: int, cache_read: int = 0, cache_write: int = 0,
                 model: str | None = None) -> float:
         """model: 이 호출에 쓴 모델. 없으면 계산기의 기본 모델."""
@@ -662,12 +670,11 @@ class AnthropicProvider:
         chars = len(query) + 200
         self.meter.check(chars=chars, max_tokens=params["max_tokens"], extra_usd=WEB_SEARCH_USD,
                          extra_input_tokens=WEB_RESULT_INPUT_TOKENS, model=model)
-        response = self._client.messages.create(**params, messages=list(messages), tools=tools)
-        self._record(response, model)
-        results = self._search_results(response)
+        results, response = self._search_once(chars, WEB_RESULT_INPUT_TOKENS,
+                                              **params, messages=list(messages), tools=tools)
         container_id = _get(_get(response, "container"), "id")
         for _ in range(MAX_PAUSE_CONTINUATIONS):
-            if _get(response, "stop_reason") != "pause_turn":
+            if results or _get(response, "stop_reason") != "pause_turn":
                 break
             # 문서: 응답을 그대로 assistant 메시지로 붙여 다시 보내면 서버가 이어서 한다 ("계속" 메시지 금지)
             messages.append({"role": "assistant", "content": _get(response, "content", []) or []})
@@ -675,12 +682,28 @@ class AnthropicProvider:
             self.meter.check(chars=chars, max_tokens=params["max_tokens"], extra_usd=WEB_SEARCH_USD,
                              extra_input_tokens=2 * WEB_RESULT_INPUT_TOKENS, model=model)
             extra: dict[str, Any] = {"container": container_id} if container_id else {}
-            response = self._client.messages.create(**params, messages=list(messages), tools=tools, **extra)
-            self._record(response, model)
+            results, response = self._search_once(chars, 2 * WEB_RESULT_INPUT_TOKENS,
+                                                  **params, messages=list(messages), tools=tools, **extra)
             container_id = _get(_get(response, "container"), "id") or container_id
-            seen = {r["url"] for r in results}
-            results.extend(r for r in self._search_results(response) if r["url"] not in seen)
         return results
+
+    def _search_once(self, chars: int, result_tokens: int, **request: Any) -> tuple[list[dict], Any]:
+        """검색 요청 하나. 결과 목록이 도착하면 바로 끊는다 (A53): 그 뒤로 모델이 쓰는 생각과 요약은 쓰지 않는다.
+
+        끊으면 마지막 사용량이 오지 않으므로, 호출 전에 잡은 보수적 추정값을 그대로 쓴 것으로 센다.
+        결과 없이 끝났으면 (빈 목록, 전체 응답)을 돌려준다."""
+        with self._client.messages.stream(**request) as stream:
+            for event in stream:
+                if _get(event, "type") != "content_block_start":
+                    continue
+                results = self._search_results({"content": [_get(event, "content_block")]})
+                if results:
+                    self.meter.record(chars // CHARS_PER_TOKEN + result_tokens, request["max_tokens"],
+                                      web_searches=1, model=request["model"])
+                    return results, None
+            response = stream.get_final_message()
+        self._record(response, request["model"])
+        return [], response
 
     def fetch_page(self, url: str) -> dict:
         if not self.settings.allow_fetch:

@@ -30,8 +30,8 @@ TODAY = date(2026, 12, 13)
 class Fake(ReplayProvider):
     """단계마다 잠깐 걸리고, 동시에 몇 개가 도는지 센다."""
 
-    def __init__(self, delay: float = 0.0, data: dict | None = None) -> None:
-        super().__init__(copy.deepcopy(data or HAPPY))
+    def __init__(self, delay: float = 0.0, data: dict | None = None, budget: float = 0.5) -> None:
+        super().__init__(copy.deepcopy(data or HAPPY), budget_usd=budget)
         self._web = ReplayWebTools.from_fixture(copy.deepcopy(HAPPY))
         self.delay, self.active, self.peak, self._n = delay, 0, 0, threading.Lock()
 
@@ -123,7 +123,56 @@ def test_stopping_from_progress_stops_before_next_ai_call():
     p = Fake()
     with pytest.raises(Stop):
         _analyze(p, progress=progress)
-    assert p.tasks_called() == ["name_signals"]
+    time.sleep(0.05)  # 먼저 시작해 둔 회사 자료 찾기(A53)는 돌 수 있지만, 신호를 기다리는 단계는 시작하지 않는다
+    assert set(p.tasks_called()) <= {"name_signals", "company_pick", "trends_queries", "trends_pick"}
+
+
+def test_company_sources_are_searched_while_signals_are_named():
+    """회사 사이트·기사 찾기는 AI 신호를 기다리지 않는다. 결과는 나중에 찾을 때와 같다 (A53)."""
+    searched = threading.Event()
+
+    class Waits(Fake):
+        def complete_json(self, **kw):
+            if kw["task"] == "name_signals":
+                assert searched.wait(5), "신호가 끝나기 전에 검색이 시작되지 않았다"
+            return super().complete_json(**kw)
+
+        def web_search(self, query, domains=None):
+            searched.set()
+            return super().web_search(query, domains)
+
+    early = _dump(_analyze(Waits()))
+    assert not any("오류" in n for n in early["notices"]) and early["facts"] and early["company_profile"]["posts"]
+    p = Fake(budget=pipeline.AHEAD_MIN_USD - 0.01)  # 예산이 빠듯하면 공고 신호가 먼저다
+    late = _dump(_analyze(p))
+    assert p.tasks_called()[0] == "name_signals"
+    for d in (early, late):
+        d["usage"].pop("budget_usd")
+    assert early == late
+
+
+def test_leaving_stops_searches_that_started_early():
+    class Stop(Exception):
+        pass
+
+    gate = threading.Event()
+
+    class Slow(Fake):
+        def complete_json(self, **kw):
+            if kw["task"] == "trends_queries":
+                gate.wait(5)
+            return super().complete_json(**kw)
+
+    def progress(step, state, report=None):
+        if (step, state) == ("signals", "done"):
+            raise Stop
+
+    p = Slow()
+    with pytest.raises(Stop):
+        _analyze(p, progress=progress)
+    gate.set()
+    time.sleep(0.1)
+    assert "trends_queries" in p.tasks_called() and "trends_pick" not in p.tasks_called()  # 검색부터 막힌다
 
 
 def test_cost_cap_counts_calls_in_flight():

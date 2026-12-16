@@ -271,7 +271,7 @@
     "site": "https://hanbit-ai.example/company",
     "blog": null
   },
-  "company": {
+  "company_notes": {
     "notes": [
       {
         "kind": "business",
@@ -291,7 +291,9 @@
         "summary": "지어낸 팀 소개입니다.",
         "quote": "이 문장은 페이지에 없는 문장입니다."
       }
-    ],
+    ]
+  },
+  "company_stories": {
     "posts": [
       {
         "url": "https://blog.hanbit-ai.example/gpu-scheduler",

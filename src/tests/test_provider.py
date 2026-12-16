@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace as NS
@@ -14,6 +15,8 @@ from jdlens.ai.provider import (
     NO_FORCED_TOOL_CHOICE,
     SUBMIT_TOOL_NAME,
     THINKING_HEADROOM_TOKENS,
+    WEB_RESULT_INPUT_TOKENS,
+    WEB_SEARCH_USD,
     WEB_SEARCH_TOOL_TYPE,
     AnthropicProvider,
     BudgetExceeded,
@@ -139,6 +142,24 @@ class FakeMessages:
     def create(self, **kwargs):
         self.kwargs.append(kwargs)
         return self._responses.pop(0)
+
+    @contextmanager
+    def stream(self, **kwargs):
+        """검색(A53): 응답의 블록을 하나씩 흘려 보낸다. 끝까지 읽었는지는 read에 남는다."""
+        self.kwargs.append(kwargs)
+        response = self._responses.pop(0)
+        self.read: list[str] = []
+
+        class Stream:
+            def __iter__(s):
+                for block in response.content:
+                    self.read.append(block.type)
+                    yield NS(type="content_block_start", content_block=block)
+
+            def get_final_message(s):
+                return response
+
+        yield Stream()
 
 
 class FakeClient:
@@ -326,16 +347,27 @@ def test_anthropic_web_search_parses_results():
     assert WEB_SEARCH_TOOL_TYPE == "web_search_20250305"  # 목록만 필요: 기본판 (동적 필터링 없음)
     assert p.usage.web_searches == 0  # 횟수는 pipeline 래퍼가 센다 (비용만 여기서)
     assert client.messages.kwargs[0]["model"] == "claude-haiku-5-5"  # 검색은 값싼 모델 (A48)
-    assert p.usage.cost_usd == pytest.approx((500 * 0.1 + 50 * 0.5) / 1_000_000 + 0.01)
+    # 결과가 오면 끊고, 호출 전에 잡은 추정값을 쓴 것으로 센다 (A53)
+    params = client.messages.kwargs[0]
+    chars = len("한빛AI") + 200
+    assert p.usage.cost_usd == pytest.approx(
+        p.meter.estimate(chars, params["max_tokens"], WEB_SEARCH_USD, WEB_RESULT_INPUT_TOKENS, "claude-haiku-5-5"))
+    assert client.messages.read[-1] == "web_search_tool_result"  # 뒤의 요약은 받지 않는다
+
+
+def test_anthropic_web_search_without_results_reads_to_the_end():
+    p, client = _prov(SETTINGS, NS(stop_reason="end_turn", content=[
+        NS(type="web_search_tool_result", tool_use_id="s", content=NS(type="web_search_tool_result_error", error_code="unavailable")),
+        NS(type="text", text="없음")], usage=_usage(inp=500, out=50)))
+    assert p.web_search("q") == [] and client.messages.read == ["web_search_tool_result", "text"]
+    assert p.usage.cost_usd == pytest.approx((500 * 0.1 + 50 * 0.5) / 1_000_000)
 
 
 def test_anthropic_web_search_pause_turn_bounded():
-    paused = lambda url: NS(stop_reason="pause_turn", container=NS(id="cont_1"),
-                            content=[NS(type="server_tool_use", id="srv_1", name="web_search", input={}),
-                                     _search_block((url, "t", ""))], usage=_usage(inp=100, out=10))
-    p, client = _prov(SETTINGS, paused("https://a/1"), paused("https://a/2"), paused("https://a/3"), paused("https://a/4"))
-    res = p.web_search("q")
-    assert [r["url"] for r in res] == ["https://a/1", "https://a/2", "https://a/3"]
+    paused = lambda: NS(stop_reason="pause_turn", container=NS(id="cont_1"),
+                        content=[NS(type="server_tool_use", id="srv_1", name="web_search", input={})], usage=_usage(inp=100, out=10))
+    p, client = _prov(SETTINGS, *(paused() for _ in range(4)))
+    assert p.web_search("q") == []
     assert len(client.messages.kwargs) == 1 + MAX_PAUSE_CONTINUATIONS == 3
     second = client.messages.kwargs[1]
     assert second["messages"][0]["role"] == "user" and second["messages"][1]["role"] == "assistant"

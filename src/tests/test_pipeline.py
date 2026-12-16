@@ -37,7 +37,7 @@ MATERIALS_A = (
     "장애 대응 기록을 위키에 정리했습니다.\n"
 )
 POSTINGS = sorted(FIX.glob("posting_*.txt")) + sorted((FIX / "golden_mini").glob("*.txt"))
-AI_TASKS = ["name_signals", "diagnose", "company_pick", "company", "trends_queries", "trends_pick", "trends", "propose", "rewrite"]
+AI_TASKS = ["name_signals", "diagnose", "company_pick", "company_notes", "company_stories", "trends_queries", "trends_pick", "trends", "propose", "rewrite"]
 
 
 def _provider(data: dict | None = None, **kw) -> ReplayProvider:
