@@ -1392,10 +1392,11 @@
     try { return new URL(url).hostname.replace(/^www\./, ""); } catch (e) { return ""; }
   }
 
-  /** 근거는 여기서 바로 보인다. 바깥 주소는 맨 아래 "읽은 자료와 바로 가기"에만 둔다. */
-  function evidence(quote, source) {
-    return quote ? el("details", { className: "co-evidence" }, el("summary", null, "근거 문장 보기"),
-      el("blockquote", null, quote), el("p", { className: "muted small" }, source)) : null;
+  /** 항목마다 어디서 왔는지 바로 보인다: 출처 링크와 날짜, 펼치면 근거 문장. */
+  function source(url, label, when, quote) {
+    return el("div", { className: "co-source" },
+      el("p", { className: "co-source-line" }, outLink(url, label + " ↗") || label, el("span", null, hostOf(url) + " · " + when)),
+      quote ? el("details", { className: "co-evidence" }, el("summary", null, "근거 문장 보기"), el("blockquote", null, quote)) : null);
   }
 
   function guessLine(label, text, strong) {
@@ -1408,7 +1409,7 @@
     return el("section", { className: "co-panel" + (cls ? " " + cls : "") }, el("h4", { className: "co-kicker" }, title), children);
   }
 
-  /** 회사 사이트·블로그에서 확인한 것 (A51): 정리한 내용이 먼저, 주소는 맨 뒤. */
+  /** 회사 사이트·블로그에서 확인한 것 (A51): 정리한 내용이 먼저, 출처는 항목마다, 바로 가기는 맨 아래. */
   function renderCompany(report) {
     var box = $("company-body");
     clear(box);
@@ -1424,9 +1425,9 @@
     }
     function notes(kind) { return (prof.notes || []).filter(function (n) { return n.kind === kind; }); }
     function noteItem(n, cls) {
-      var where = n.url === prof.careers_url ? "채용 페이지" : "회사 사이트";
+      var where = "출처: " + (n.url === prof.careers_url ? "채용 페이지" : "회사 사이트");
       return el("div", { className: "co-note" }, el("p", { className: cls || null }, n.summary),
-        evidence(n.quote, where + " · " + n.checked_on + " 확인"));
+        source(n.url, where, n.checked_on + " 확인", n.quote));
     }
     var business = notes("business");
     if (business.length) {
@@ -1451,34 +1452,27 @@
         chips.length ? el("div", { className: "rw-signals" }, el("span", { className: "rw-signals-label" }, "이어지는 공고 신호"), chips) : null,
         guessLine("공고와 이어 보면", p.guess),
         guessLine("면접에서 나올 만한 질문", p.question, true),
-        evidence(p.quote, "회사 블로그 · " + (p.published_at || "날짜 표시 없음, " + p.checked_on + " 확인"))
+        source(p.url, "원문 글 읽기", p.published_at || "날짜 표시 없음, " + p.checked_on + " 확인", p.quote)
       ]));
     });
   }
 
+  /** 정리한 내용을 다 본 뒤, 직접 가 보고 싶은 사람을 위한 자리. */
   function renderCompanySources(report) {
     var box = $("company-sources");
     clear(box);
     var prof = report.company_profile;
-    var seen = {};
-    var items = [];
-    function add(url, name) {
-      if (!url || seen[url]) return;
-      seen[url] = true;
-      var link = outLink(url, name);
-      if (link) items.push(el("li", null, link, el("span", { className: "muted small" }, " " + hostOf(url))));
-    }
-    if (prof) {
-      add(prof.site_url, "공식 사이트");
-      add(prof.careers_url, "채용 페이지");
-      (prof.notes || []).forEach(function (n) { add(n.url, "회사 사이트의 다른 페이지"); });
-      add(prof.blog_url, "회사 블로그");
-      (prof.posts || []).forEach(function (p) { add(p.url, p.title); });
-    }
-    (report.facts || []).forEach(function (f) { add(f.url, "기사: " + f.summary); });
-    if (items.length) {
-      box.appendChild(el("details", { className: "co-sources" },
-        el("summary", null, "읽은 자료와 바로 가기 " + items.length + "개"), el("ul", null, items)));
+    var tiles = !prof ? [] : [
+      [prof.site_url, "공식 사이트", "제품과 서비스를 직접 살펴보기"],
+      [prof.blog_url, "회사 블로그", "다른 글도 더 읽어 보기"],
+      [prof.careers_url, "채용 페이지", "다른 공고와 채용 안내 보기"]
+    ].filter(function (t) { return /^https?:\/\//i.test(t[0] || ""); }).map(function (t) {
+      return el("a", { className: "co-tile", href: t[0], target: "_blank", rel: "noopener noreferrer" },
+        el("strong", null, t[1] + " ↗"), el("span", null, t[2]), el("span", { className: "co-tile-host" }, hostOf(t[0])));
+    });
+    if (tiles.length) {
+      box.appendChild(el("section", { className: "co-visit" }, el("h4", { className: "co-kicker" }, "직접 둘러보기"),
+        el("div", { className: "co-tiles" }, tiles)));
     }
     var missing = [];
     if (prof && prof.site_url) {
@@ -1516,10 +1510,9 @@
     facts.forEach(function (f) {
       ul.appendChild(el("li", { className: "fact" },
         el("div", { className: "fact-head" },
-          el("time", { datetime: f.published_at }, f.published_at),
           f.stale ? el("span", { className: "badge badge-stale" }, "지난 소식") : null),
         el("p", { className: "fact-title" }, f.summary),
-        evidence(f.quote, "기사 · " + hostOf(f.url))));
+        source(f.url, "기사 읽기", f.published_at, f.quote)));
     });
     var hu = $("hypotheses");
     clear(hu);

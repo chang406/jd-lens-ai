@@ -1055,7 +1055,7 @@ a.sig-chip:hover { box-shadow: 0 0 0 2px var(--ink); }
   .diag-gap { flex-direction: column; gap: 4px; }
 }
 
-/* 회사 알아보기: 정리한 내용이 먼저, 주소는 맨 뒤 (A51) */
+/* 회사 알아보기: 정리한 내용이 먼저, 출처는 항목마다, 바로 가기는 맨 아래 (A51) */
 .co-panel { margin: 0 0 12px; padding: 18px 20px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--border); }
 .co-kicker { margin: 0 0 8px; color: var(--muted); font-size: .86rem; font-weight: 700; }
 .co-panel p { margin: 0; }
@@ -1071,9 +1071,17 @@ a.sig-chip:hover { box-shadow: 0 0 0 2px var(--ink); }
 .co-guess { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border); }
 .co-panel .co-guess-label { margin-bottom: 4px; color: var(--muted); font-size: .84rem; }
 .co-question { font-weight: 700; }
-.co-evidence { margin-top: 10px; }
-.co-evidence > summary, .co-sources > summary { cursor: pointer; color: var(--muted); font-size: .84rem; }
+.co-source { margin-top: 12px; }
+.co-panel .co-source-line { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; font-size: .86rem; color: var(--muted); }
+.co-source-line a { font-weight: 700; }
+.co-evidence { margin-top: 4px; }
+.co-evidence > summary { cursor: pointer; color: var(--muted); font-size: .84rem; }
 .co-evidence blockquote { margin: 8px 0 4px; }
 #news-panel .fact:first-child { border-top: 0; padding-top: 0; }
 #company-sources { margin-top: 4px; }
-.co-sources ul { margin: 8px 0; padding-left: 1.2em; }
+.co-visit { margin: 18px 0 10px; }
+.co-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.co-tile { display: grid; gap: 2px; padding: 14px 16px; border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--border); color: var(--text); text-decoration: none; }
+.co-tile:hover { box-shadow: 0 0 0 2px var(--ink); }
+.co-tile span { color: var(--muted); font-size: .86rem; }
+.co-tile .co-tile-host { font-size: .78rem; }
