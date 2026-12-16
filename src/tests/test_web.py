@@ -545,6 +545,15 @@ def test_index_has_one_box_for_text_link_and_file():
     assert 'id="gates-card"' in html and "지원 전에 확인하세요" in html
 
 
+def test_trust_notices_stay_on_screen():
+    """가리는 범위와 점수 미표시 안내는 화면 개편 때도 빠지지 않는다."""
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    step = html.split('id="materials-step"', 1)[1].split("</section>", 1)[0]
+    assert "개인정보 중 전화번호와 이메일은 가려지고, 입력한 자료는 서버에 저장하지 않습니다." in step
+    footer = html.split('<footer class="site-footer', 1)[1]
+    assert "점수나 합격 가능성은 보여 드리지 않습니다." in footer
+
+
 def test_results_show_one_panel_at_a_time():
     """결과를 핵심 탭에서 시작하며 다운로드와 대화는 별도 컨트롤이다."""
     html = (STATIC / "index.html").read_text(encoding="utf-8")
