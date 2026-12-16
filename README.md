@@ -9,7 +9,7 @@ JD-Lens는 자율 개발 파이프라인(총괄 에이전트 + 역할별 서브�
 
 ## 평가 성적표 (2026-12-14)
 
-골든 공고 4건(152문장, 사람 라벨러 2명)으로 쟀습니다. 다시 만들기: `PYTHONPATH=src python -m jdlens.eval.scorecard [--ai]` → `reports/scorecard.md`
+골든 공고 4건(152문장, 사람 라벨러 2명)으로 쟀습니다. 다시 만들기: `PYTHONPATH=src python -m jdlens.eval.scorecard [--ai]` → `reports/scorecard.md` (골든 원문이 든 [자료 폴더](#저장소와-자료-폴더)가 있어야 합니다)
 
 | 지표 | 기본 모드 (LLM 없음) | AI 모드 (claude-sonnet-5-5) |
 |---|---|---|
@@ -103,6 +103,7 @@ docker compose up
 | `JDLENS_TRUST_PROXY` | `false` | 앞단 프록시의 X-Forwarded-For 신뢰 |
 | `JDLENS_ACCESS_PASSWORD` | (없음) | 설정하면 `/healthz`를 뺀 모든 경로에 접속 비밀번호(HTTP Basic)를 건다. 지인에게 임시 주소로 공유할 때 사용 |
 | `JDLENS_ACCESS_USER` | `jdlens` | 접속 비밀번호의 아이디 |
+| `JDLENS_DATA_DIR` | `../jd-lens-data` | 평가·테스트용 자료 폴더. 앱은 쓰지 않음 |
 | `JDLENS_DEV_MODE` | `false` | `true`면 화면에 AI/기본 모드 표시, 사용량(토큰·비용) 표, AI 단계 실패 이유를 보인다 (개발자용) |
 
 ## 사용 방법
@@ -124,12 +125,24 @@ docker compose up
 
 ## 테스트와 평가
 ```bash
-make test                               # pytest: API 키 없이, 외부 네트워크 차단 상태로 678개
+make test                               # pytest: API 키 없이, 외부 네트워크 차단 상태로 704개
 pytest -m e2e                           # 실제 API (키 필요, 비용 발생 — 사용자 승인 후)
-PYTHONPATH=src python -m jdlens.eval --split test --golden-dir ~/Developer/golden-postings
+PYTHONPATH=src python -m jdlens.eval --split test
 make eval-compare                       # 초기 프로토타입(git 태그 v1-archive)과 같은 채점기로 비교
 ```
-골든 공고 원문과 라벨은 저장소 밖(`~/Developer/golden-postings`)에 둡니다.
+
+### 저장소와 자료 폴더
+이 저장소에는 코드와 문서만 둡니다. 실제 공고 원문, 라벨, 실측 원자료처럼 공개하지 않는 것은 저장소 **밖의** 자료 폴더에 둡니다.
+```
+작업 폴더/
+├── jd-lens-ai/        # 이 저장소 (공개)
+└── jd-lens-data/      # 자료 폴더 (비공개, 없어도 됨)
+```
+- 나란히 두면 알아서 찾고, 다른 곳에 두면 `JDLENS_DATA_DIR`로 알려 줍니다.
+- **자료 폴더가 없어도 앱과 테스트는 그대로 돕니다.** 골든 원문이 필요한 테스트만 건너뜁니다.
+- `test_repo_hygiene.py`가 키·문서 파일·실제 공고 문장이 커밋할 파일에 섞이지 않았는지 검사합니다.
+
+### 골든 평가 결과
 
 | 골든 평가 | 고유 재현 | 공통 재현 | macro F1 |
 |---|---|---|---|
@@ -142,7 +155,7 @@ make eval-compare                       # 초기 프로토타입(git 태그 v1-a
 
 ## 프로젝트 구조
 ```
-jd-lens/
+jd-lens-ai/
 ├── PRD.md · DECISION.md · README.md · CLAUDE.md
 ├── docs/PIPELINE.md          # 자율 개발 파이프라인 설계와 실행 기록
 ├── docs/DEPLOY.md            # 웹 배포 준비 사항
@@ -159,7 +172,7 @@ jd-lens/
     │   ├── eval/             # 골든 평가 (python -m jdlens.eval)
     │   ├── web/              # FastAPI 앱, 속도 제한, static/ 화면
     │   └── data/baselines/ai_infra.yaml
-    └── tests/                # 678개 + e2e 16개(실제 API, 기본 실행에서 빠짐)
+    └── tests/                # 704개 + e2e 16개(실제 API, 기본 실행에서 빠짐)
 ```
 
 ## 한계

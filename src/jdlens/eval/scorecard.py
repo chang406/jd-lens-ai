@@ -28,6 +28,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from jdlens.eval.data_dir import measurements_dir
 from jdlens.eval.golden import (
     DEV,
     SPLITS,
@@ -385,7 +386,8 @@ def run(argv: list[str] | None = None) -> int:
     ap.add_argument("--ai", action="store_true", help="AI 모드도 돌린다 (실제 API, 비용 발생)")
     ap.add_argument("--ai-runs", type=int, default=2)
     ap.add_argument("--model", default=None)
-    ap.add_argument("--out", default="reports")
+    ap.add_argument("--out", default="reports", help="요약 표(scorecard.md)를 둘 곳")
+    ap.add_argument("--raw-out", default=None, help="건별 원자료(scorecard.json)를 둘 곳. 기본은 자료 폴더의 measurements/")
     ap.add_argument("--reuse-ai", default=None, help="이전 scorecard.json의 AI 결과를 다시 쓴다 (API 호출 없이 표만 갱신)")
     args = ap.parse_args(argv)
 
@@ -405,7 +407,9 @@ def run(argv: list[str] | None = None) -> int:
         card["ai"] = json.loads(Path(args.reuse_ai).read_text(encoding="utf-8")).get("ai")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "scorecard.json").write_text(json.dumps(card, ensure_ascii=False, indent=2), encoding="utf-8")
+    raw_out = Path(args.raw_out) if args.raw_out else measurements_dir()
+    raw_out.mkdir(parents=True, exist_ok=True)
+    (raw_out / "scorecard.json").write_text(json.dumps(card, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "scorecard.md").write_text(render_md(card), encoding="utf-8")
     print(render_md(card))
     return 0

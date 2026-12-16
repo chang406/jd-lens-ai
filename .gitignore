@@ -1,34 +1,49 @@
-# 환경 변수·로컬 입력
+# 이 저장소는 공개다. 공개하지 않는 자료는 저장소 밖 자료 폴더에 둔다 (CLAUDE.md §6, A52).
+# 아래는 실수로 안에 들어왔을 때를 위한 두 번째 안전장치다.
+
+# ---- 비밀 값
 .env
 .env.*
 !.env.example
-resume*.txt
-my_materials*
-*.local.md
+*.pem
+*.key
 
-# Python
-.venv/
-__pycache__/
-*.pyc
-.pytest_cache/
+# ---- 자료 (저장소 밖이 제자리)
+/jd-lens-data
+/data
+/golden*
+/samples
+/local_samples
+/measurements
+/reports/*
+!/reports/scorecard.md
 
-# 실행 산출물
-.cache/
-
-# OS
-.DS_Store
-
-# 패키지 설치 산출물
-*.egg-info/
-
-# 로컬 샘플
-local_samples/
-
-# 문서 파일
+# ---- 문서·입력 파일
 *.pdf
 *.docx
 *.hwp
 *.hwpx
+resume*.txt
+my_materials*
+*.local.*
 
-# 평가 중간 결과 (최종은 reports/scorecard.md·json)
-reports/scorecard_*.json
+# ---- 임시 작업
+/scratch
+/tmp
+*.log
+*.tmp
+
+# ---- Python·도구
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.cache/
+*.egg-info/
+.claude/settings.local.json
+
+# ---- OS·편집기
+.DS_Store
+.idea/
+.vscode/

@@ -1,18 +1,19 @@
 """골든 라벨 평가 하네스 (F12). 구현과 독립: classify_fn만 있으면 채점한다.
 
-골든 데이터는 저장소 밖에 둔다 (--golden-dir / env JDLENS_GOLDEN_DIR / ~/Developer/golden-postings).
+골든 데이터는 저장소 밖에 둔다 (--golden-dir / env JDLENS_GOLDEN_DIR / 자료 폴더의 golden/, eval/data_dir.py).
 채점은 문장 ID가 아니라 정규화한 텍스트 정렬로 한다.
 """
 from __future__ import annotations
 
 import json
-import os
 import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
+
+from jdlens.eval.data_dir import golden_dir as default_golden_dir
 
 DEV = ("deepfine_366987", "dakicloud_325537")
 TEST = ("upstage_329604", "navercloud_286405")
@@ -29,10 +30,6 @@ SignalsFn = Callable[[str], "list[tuple[list[str], str]]"]
 
 _BULLETS = "●•·-*▪○◦■▶◆※"
 _LEAD = re.compile(r"^[\s" + re.escape(_BULLETS) + r"]*(?:\d+\s*[.)]\s+)?[\s" + re.escape(_BULLETS) + r"]*")
-
-
-def default_golden_dir() -> Path:
-    return Path(os.environ.get("JDLENS_GOLDEN_DIR") or "~/Developer/golden-postings").expanduser()
 
 
 def normalize(text: str) -> str:

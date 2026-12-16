@@ -24,9 +24,13 @@ venv
 
 # 테스트·평가 데이터 (이미지에 넣지 않음)
 src/tests
+jd-lens-data
+data
 golden*/
-golden-postings
-local_samples/
+samples
+local_samples
+measurements
+scratch
 reports
 
 # 문서
