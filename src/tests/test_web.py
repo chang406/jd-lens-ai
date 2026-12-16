@@ -530,7 +530,8 @@ def test_index_has_one_box_for_text_link_and_file():
     """A41: 공고와 내 자료 모두 상자 하나로 글·링크·파일을 받는다. 방식을 고르는 탭은 없다."""
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     js = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert 'role="tab"' not in html
+    dialog = html.split('<dialog id="analysis-dialog"', 1)[1].split('</dialog>', 1)[0]
+    assert 'role="tab"' not in dialog
     for which in ("posting", "materials"):
         for part in ("box", "text", "files", "pick", "input", "error", "kind"):
             assert f'id="{which}-{part}"' in html, (which, part)
@@ -539,23 +540,25 @@ def test_index_has_one_box_for_text_link_and_file():
         assert re.search(r'<input type="file" id="' + which + r'-input" class="visually-hidden"', html)
     for ev in ('"dragover"', '"drop"', '"paste"'):
         assert ev in js
-    assert "Ctrl+A" in html
-    assert 'id="sample-btn"' not in html
+    assert '<dialog id="analysis-dialog"' in html and 'id="demo-posting"' in html
+    assert 'id="posting-step"' in html and 'id="materials-step" class="wizard-step" hidden' in html
     assert 'id="gates-card"' in html and "지원 전에 확인하세요" in html
-    assert 'id="brief-card"' in html and 'id="chat-fab"' in html
 
 
-def test_first_screen_is_brief_and_rest_is_folded():
-    """첫 화면은 한눈에 보기 한 장, 나머지 결과 카드는 접어 둔다 (A17)."""
+def test_results_show_one_panel_at_a_time():
+    """결과를 핵심 탭에서 시작하며 다운로드와 대화는 별도 컨트롤이다."""
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     js = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert html.index('id="brief-card"') < html.index('id="signals-card"')
-    for card in ("gates-card", "signals-card", "materials-card", "proposals-card", "rewrites-card",
-                 "trends-card", "map-card", "usage-card"):
-        assert re.search(r'<details[^>]*id="' + card + '"', html), card
-    assert re.search(r'<details[^>]*id="[a-z-]+-card"[^>]*\bopen\b', html) is None  # 처음엔 모두 접힘
-    assert "function reveal(" in js and "reveal(target)" in js  # 바로가기는 접힌 카드를 펼친다
+    assert html.index('id="result-brief"') < html.index('id="signals-card"')
+    for name in ("overview", "gates", "guide", "materials", "proposals", "evidence", "trends", "notices"):
+        assert f'role="tab" aria-controls="panel-{name}"' in html
+        panel = re.search(r'<div id="panel-' + name + r'"[^>]*>', html).group()
+        assert 'role="tabpanel"' in panel and ('hidden' in panel) == (name != 'overview')
+    assert '<details id="downloads-fold"' in html.split('<header class="results-head">')[1].split('</header>')[0]
+    assert 'id="chat-card" class="chat-popup" role="dialog"' in html
+    assert "selectResultTab(" in js and "reveal(target)" in js
     assert "report.brief" in js
+    assert 'show($("landing"), false);' in js
 
 
 def test_js_uses_evidence_wording_not_proven():
@@ -568,7 +571,8 @@ def test_js_uses_evidence_wording_not_proven():
 
 def test_css_guards_mobile_overflow():
     css = (STATIC / "style.css").read_text(encoding="utf-8")
-    assert re.search(r"\.group \{[^}]*min-width: 0", css)
+    assert re.search(r"\.analysis-dialog \{[^}]*width: min\(560px, calc\(100% - 32px\)\)", css)
+    assert re.search(r"\.source-box textarea \{[^}]*resize: none", css)
     assert "max-width: 100%" in css
     assert "--info: #4b5563" in css
 
@@ -589,14 +593,9 @@ def test_clear_and_new_analysis_controls_exist():
     assert "state.files = { posting: [], materials: [] };" in js
 
 
-def test_section_intros_match_markdown_and_no_weeks_selector():
-    """섹션마다 한 문장 소개가 웹·Markdown에 같게 있고, 준비 기간 선택은 없다 (A18)."""
-    from jdlens.report_md import SECTION_INTROS
+def test_proposal_steps_have_no_weeks_selector():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     js = (STATIC / "app.js").read_text(encoding="utf-8")
-    for key, text in SECTION_INTROS.items():
-        assert text in html, key
-        assert text.count(". ") <= 1, key  # 한두 문장 이내
     assert "opt-weeks" not in html and "prep_weeks" not in js and "주차" not in js
     assert "최소 버전" in js and "확장" in js
 
@@ -614,15 +613,13 @@ def test_usage_card_only_in_dev_mode(monkeypatch):
     assert Settings.from_env({}).dev_mode is False
 
 
-def test_dashboard_template_and_onepager():
-    """첫 화면 대시보드와 PDF 한 장은 고정 템플릿: 분석 데이터로만 채우고 AI를 부르지 않는다 (A20)."""
+def test_result_summary_and_onepager():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     js = (STATIC / "app.js").read_text(encoding="utf-8")
     css = (STATIC / "style.css").read_text(encoding="utf-8")
-    for id_ in ("dash-badges", "dash-common", "brief-points", "dash-trust", "pdf-btn", "onepager"):
+    for id_ in ("result-brief", "brief-points", "pdf-btn", "onepager"):
         assert f'id="{id_}"' in html, id_
-    assert 'id="dash-bar"' not in html  # 문장 구성은 막대 대신 숫자 세 칸 (A38)
-    assert 'id="dash-comp"' in html and "renderComposition(report)" in js
+    assert 'id="dash-comp"' not in html and "sentText(report, id)" in js
     assert "공고 원문" in js and "window.print()" in js and "op-do" in js
     assert "/api/" not in js.split("function buildOnepager")[1].split("function onPdf")[0]  # 한 장 요약은 서버·AI 호출 없음
     assert "@media print" in css and "body.print-onepager" in css
@@ -726,13 +723,12 @@ def test_emphasis_rules():
     js = (STATIC / "app.js").read_text(encoding="utf-8")
     css = (STATIC / "style.css").read_text(encoding="utf-8")
     rules = css.split("강조 규칙 (DECISION A38)")[1]
-    # 헤드라인과 한 장 요약 모두 같은 함수로 신호 이름에 형광펜
-    assert js.count("markedHeadline(b.headline") == 2
-    # 원문을 보여 주는 네 곳(한눈에 보기 타일, 신호 카드, 근거 모아 보기, 대화 근거)이 모두 같은 인용 모양
+    assert "markedHeadline(b.headline" in js
+    # 상세 근거와 대화 인용은 공통 서식을 사용한다.
     assert js.count('className: "src-quote"') >= 3 and "chip-sent src-quote" in js
     assert ".src-quote" in rules and "border-left" in rules.split(".src-quote, ")[1].split("}")[0]
     # 할 일 문장에는 형광펜(그라데이션)을 쓰지 않는다
-    action = rules.split(".sig-guide .dd-action, .tile-action {")[1].split("}")[0]
+    action = rules.split(".sig-guide .dd-action {")[1].split("}")[0]
     assert "background: none" in action and "gradient" not in action
     # 원문 위치로 옮긴 문장은 채움 없이 테두리만
     # 원문 위치로 옮긴 동안은 나머지 원문 형광펜을 끄고 흐리게, 옮긴 문장만 테두리로 (노란 채움 없음)

@@ -56,9 +56,8 @@ def test_markdown_uses_filled_intros_and_reverify_rebuilds():
     assert r2.brief.intros == section_intros(r2) and r2.brief.intros.get("brief") != "가짜 머리말"
 
 
-def test_web_marks_intro_lines_and_fills_them():
+def test_web_omits_the_report_introductions():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     js = (STATIC / "app.js").read_text(encoding="utf-8")
-    for key in SECTION_INTROS:
-        assert f'data-intro="{key}"' in html, key
-    assert "renderIntros(report);" in js and "report.brief.intros" in js
+    assert all(text not in html for text in SECTION_INTROS.values())
+    assert "report.brief.intros" not in js
