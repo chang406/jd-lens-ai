@@ -559,7 +559,7 @@ h1, h2, h3, h4 { letter-spacing: -0.025em; }
 .hero-title em { font-style: normal; color: var(--primary); background: linear-gradient(transparent 68%, var(--primary-soft) 68%); }
 .hero-sub { max-width: 46em; margin: 18px 0 0; font-size: 1.08rem; color: var(--muted); }
 .hero-points { list-style: none; padding: 0; margin: 34px 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
-.hero-points li { display: grid; gap: 4px; padding-top: 14px; border-top: 2px solid var(--text); }
+.hero-points li { display: grid; align-content: start; gap: 4px; padding-top: 14px; border-top: 2px solid var(--text); }
 .hero-points li:first-child { border-top-color: var(--primary); }
 .hero-points b { font-size: 1.02rem; }
 .hero-points span { color: var(--muted); font-size: 0.92rem; }
@@ -694,27 +694,31 @@ details.fold[open] > *:not(summary) { animation: rise .3s var(--ease) both; }
 .hero-points li { border-top: 2px solid var(--text); }
 .hero-points li:first-child { border-top-color: var(--text); }
 .hero-points b { background: linear-gradient(transparent 60%, var(--marker) 60%); justify-self: start; }
-.concept-art { position: relative; height: 320px; }
+.concept-art { position: relative; height: 345px; }
 .paper { position: absolute; inset: 10px 30px 10px 0; background: var(--paper); border-radius: 6px; padding: 22px 24px; transform: rotate(-2deg);
   box-shadow: 0 1px 0 var(--border), 0 20px 40px -26px rgba(31,36,51,.6); font-size: .92rem; color: var(--muted); }
-.paper p { margin: 0 0 10px; }
-.paper p:first-child { font-weight: 800; color: var(--text); }
-.paper .hit { color: var(--text); font-weight: 700; background: linear-gradient(transparent 55%, var(--marker) 55%); }
-.paper p:nth-child(2), .paper p:nth-child(3), .paper p:nth-child(5) { text-decoration: line-through 1.5px var(--muted); }
-.loupe { position: absolute; right: 0; top: 118px; width: 190px; height: 190px; border-radius: 50%; overflow: hidden; z-index: 1;
+.paper p { margin: 0 0 7px; }
+.paper .paper-head { font-weight: 800; color: var(--text); }
+.paper .paper-head:not(:first-child) { margin-top: 12px; }
+.paper .memo { margin-top: 14px; padding-left: 10px; border-left: 4px solid var(--ink); color: var(--text); font-weight: 700; }
+.paper .memo small { display: block; font-size: .72rem; color: var(--muted); }
+/* 형광펜은 글자에만: 칸 전체에 칠하면 마지막 줄만, 렌즈 끝까지 번진다 (A43) */
+.concept-art mark { color: inherit; background: linear-gradient(transparent 56%, var(--marker) 56%); }
+.paper .hit { color: var(--text); font-weight: 700; }
+.paper .cut { text-decoration: line-through 1.5px var(--muted); }
+.loupe { position: absolute; right: 0; top: 143px; width: 190px; height: 190px; border-radius: 50%; overflow: hidden; z-index: 1;
   background: var(--paper); border: 10px solid var(--ink); box-shadow: 0 0 0 3px var(--brass), inset 0 0 30px rgba(255,255,255,.15), 0 24px 40px -18px rgba(0,0,0,.5);
   display: grid; place-items: center; }
-.concept-art::after { content: ""; position: absolute; width: 20px; height: 96px; background: var(--ink); border-radius: 10px; right: 6px; top: 286px; transform: rotate(-45deg); box-shadow: 0 0 0 3px var(--brass); }
-.loupe p { margin: 0; font-size: 1.55rem; font-weight: 800; color: var(--text); line-height: 1.25; text-align: center; padding: 0 14px;
-  background: linear-gradient(transparent 58%, var(--marker) 58%); }
+.concept-art::after { content: ""; position: absolute; width: 20px; height: 96px; background: var(--ink); border-radius: 10px; right: 6px; top: 311px; transform: rotate(-45deg); box-shadow: 0 0 0 3px var(--brass); }
+.loupe p { margin: 0; font-size: 1.4rem; font-weight: 800; color: var(--text); line-height: 1.25; text-align: center; }
 .concept-art .loupe { animation: loupe-in .9s .3s var(--ease) both; }
 @keyframes loupe-in { from { transform: translate(-40px, -30px) scale(.9); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (max-width: 860px) {
   .hero { grid-template-columns: 1fr; }
-  .hero > .concept-art { grid-column: 1; grid-row: auto; margin-top: 24px; height: 260px; }
-  .loupe { width: 150px; height: 150px; top: 96px; border-width: 8px; }
-  .loupe p { font-size: 1.2rem; }
-  .concept-art::after { top: 230px; height: 72px; right: 0; }
+  .hero > .concept-art { grid-column: 1; grid-row: auto; margin-top: 24px; height: 330px; max-width: 460px; }
+  .loupe { width: 118px; height: 118px; top: 14px; border-width: 7px; }
+  .loupe p { font-size: .98rem; }
+  .concept-art::after { top: 116px; height: 56px; width: 14px; right: 0; }
 }
 
 /* 로고: 작은 돋보기 */
