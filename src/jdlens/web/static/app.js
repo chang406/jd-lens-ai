@@ -894,6 +894,7 @@
     return true;
   }
 
+  function signalAnchor(sid) { return "signal-" + String(sid).replace(/[^A-Za-z0-9_-]/g, "_"); }
   function signalById(report, sid) {
     return (report.signals || []).filter(function (s) { return s.signal_id === sid; })[0] || null;
   }
@@ -1113,7 +1114,7 @@
       }
       var card = el("article", {
         className: "signal level-" + (s.level === "strong" ? "strong" : "medium"),
-        id: "signal-" + String(s.signal_id).replace(/[^A-Za-z0-9_-]/g, "_"),
+        id: signalAnchor(s.signal_id),
         dataset: { signal: s.signal_id }
       },
         el("div", { className: "signal-head" },
@@ -1352,6 +1353,14 @@
     });
   }
 
+  // 신호 이름표: 한눈에 보기와 같은 강도 막대. 누르면 그 신호 카드로 간다.
+  function signalChip(report, sid) {
+    var s = signalById(report, sid);
+    if (!s) return el("span", { className: "sig-chip" }, signalName(report, sid));
+    return el("a", { className: "sig-chip", href: "#" + signalAnchor(sid), onclick: onJumpLink },
+      el("span", { className: "meter meter-" + s.level, role: "img", "aria-label": "강도 " + LEVEL[s.level] }, el("i", null), el("i", null), el("i", null)), s.name);
+  }
+
   function renderRewrites(report) {
     var card = $("rewrites-card");
     var box = $("rewrites");
@@ -1362,13 +1371,13 @@
     setCount("rewrites-count", list.length ? list.length + "줄" : "");
     list.forEach(function (r) {
       var before = lineText(report, r.line_id);
-      var linked = (r.signal_ids || []).map(function (sid) { return signalName(report, sid); }).join(", ");
+      var chips = (r.signal_ids || []).map(function (sid) { return signalChip(report, sid); });
       box.appendChild(el("div", { className: "rewrite" },
-        el("div", { className: "rw-before" }, el("span", { className: "rw-label" }, "고치기 전 · " + r.line_id + "번 줄"),
+        el("div", { className: "rw-before" }, el("span", { className: "rw-label" }, "고치기 전 · 내 자료 " + r.line_id + "번 줄"),
           el("p", null, before === null ? "" : before)),
-        el("div", { className: "rw-after" }, el("span", { className: "rw-label" }, "고친 뒤"),
+        el("div", { className: "rw-after" }, el("span", { className: "rw-label" }, "이렇게 고쳐 보세요"),
           el("p", null, withBlanks(r.after)),
-          linked ? el("p", { className: "rw-signal" }, "보여 주는 신호: " + linked) : null)));
+          chips.length ? el("div", { className: "rw-signals" }, el("span", { className: "rw-signals-label" }, "이 문장이 보여 주는 신호"), chips) : null)));
     });
   }
 
