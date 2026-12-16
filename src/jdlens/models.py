@@ -220,6 +220,9 @@ class CompanyPost(BaseModel):
     title: str
     url: str
     summary: str
+    problem: str = Field(default="", description="글이 다룬 문제. 문제를 푼 이야기가 아니면 세 칸 모두 빈칸")
+    solution: str = Field(default="", description="푼 방법")
+    result: str = Field(default="", description="달라진 점. 글에 없으면 빈칸")
     quote: str = Field(description="글 원문 인용 (V2가 글 본문과 대조)")
     published_at: date | None = Field(default=None, description="글에 날짜 표시가 없으면 None")
     checked_on: date

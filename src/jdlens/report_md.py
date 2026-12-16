@@ -42,7 +42,7 @@ SECTION_INTROS = {
     "requirements": "자격 요건의 흔한 항목이 내 자료에 언급되는지만 본 것이니, 안 보이는 항목은 자료에 한 줄 더할지 판단하세요.",
     "proposals": "신호를 직접 보여 줄 프로젝트 2개로, 최소 버전부터 만들고 시간이 되면 확장하세요.",
     "rewrites": "내 자료 문장을 이 공고의 신호에 맞게 고친 예시이니, [채워 넣기]는 실제 사실로만 채우세요.",
-    "trends": "회사 사이트·블로그·기사에서 직접 확인한 내용만 출처와 함께 모았어요. '가설' 표시가 붙은 것은 짐작이니 사실과 구분해 면접 준비에 참고하세요.",
+    "trends": "회사 사이트와 블로그, 기사를 대신 읽고 지원에 필요한 것만 정리했어요. '가설' 표시가 붙은 것은 짐작이니 사실과 구분해 주세요.",
     "map": "신호와 걸림 조건마다 근거가 된 공고 문장만 모았어요. 공고 전체는 맨 아래 '원문 전체 보기'를 펼치면 보여요.",
     "chat": "공고에 대해 물으면 근거 문장과 함께 답하고, 공고에 없는 내용은 없다고 답해요.",
     "excluded": "검증 규칙에 걸려 결과에서 뺀 항목이라 보통은 읽지 않아도 돼요.",
@@ -318,6 +318,9 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
         for p in prof.posts:
             when = p.published_at.isoformat() if p.published_at else f"날짜 표시 없음, {p.checked_on.isoformat()} 확인"
             w(f"- **{_esc(p.title)}** ({when}): {_esc(p.summary)}")
+            for name, text in (("문제", p.problem), ("해결", p.solution), ("결과", p.result)):
+                if text:
+                    w(f"  - {name}: {_esc(text)}")
             w(f"  > {_esc(p.quote)}")
             if p.signal_ids:
                 w(f"  이어지는 신호: {_esc(', '.join(names.get(s, s) for s in p.signal_ids))}")

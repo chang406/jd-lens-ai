@@ -126,7 +126,7 @@ docker compose up
 
 ## 테스트와 평가
 ```bash
-make test                               # pytest: API 키 없이, 외부 네트워크 차단 상태로 748개
+make test                               # pytest: API 키 없이, 외부 네트워크 차단 상태로 751개
 pytest -m e2e                           # 실제 API (키 필요, 비용 발생 — 사용자 승인 후)
 PYTHONPATH=src python -m jdlens.eval --split test
 make eval-compare                       # 초기 프로토타입(git 태그 v1-archive)과 같은 채점기로 비교

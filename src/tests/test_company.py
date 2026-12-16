@@ -189,6 +189,11 @@ def test_post_found_by_search_joins_the_candidates():
         assert ("깊은 기술 이야기" in p.calls[p.tasks_called().index("company_posts")]["user"]) is shown
 
 
+def test_company_blog_address_given_as_homepage_still_finds_the_site():
+    r, _, web = run(site_url=BLOG + "/")
+    assert web.searches == [] and (r.value.site_url, r.value.blog_url) == (SITE + "/", BLOG + "/")
+
+
 # ------------------------------------------------------------------ 근거 검사
 
 
@@ -203,6 +208,25 @@ def test_ungrounded_posts_are_dropped(change, reason):
     draft["posts"][0].update(change)
     r, _, _ = run(draft=draft)
     assert r.value.posts == [] and r.value.notes and [v.rule for v in r.violations] == ["V2"] and reason in r.violations[0].reason
+
+
+def test_business_line_falls_back_to_the_sites_own_description():
+    """하는 일이 검증에서 빠져도 카드 첫 문장은 비지 않는다: 회사가 첫 화면에 적은 소개를 그대로 쓴다."""
+    pages = copy.deepcopy(PAGES)
+    pages[SITE + "/"].update(description="We build inspection tools.", text="We build inspection tools.\n가나")
+    r, _, _ = run(pages, site_url=SITE + "/", draft={"notes": [{**DRAFT["notes"][0], "quote": "지어낸 소개 문장입니다."}]})
+    assert [(n.kind, n.summary, n.quote) for n in r.value.notes] == [("business", "We build inspection tools.", "We build inspection tools.")]
+
+
+def test_story_needs_both_problem_and_solution():
+    draft = copy.deepcopy(DRAFT)
+    draft["posts"][0].update(problem="작업이 자주 실패했습니다.", solution="", result="편해졌습니다.")
+    post = run(draft=draft)[0].value.posts[0]
+    assert (post.problem, post.solution, post.result) == ("", "", "")
+    draft["posts"][0].update(solution="다시 올라가게 했습니다.", result="실패가 90% 줄었습니다.")
+    assert run(draft=draft)[0].value.posts == []  # 나눠 쓴 글의 숫자도 검사한다
+    draft["posts"][0]["result"] = ""
+    assert run(draft=draft)[0].value.posts[0].solution
 
 
 def test_unknown_signal_drops_the_guess():
@@ -339,7 +363,8 @@ def test_feed_with_entities_is_refused():
 def test_links_include_menus_and_feed_address():
     html = ('<html><head><link rel="alternate" type="application/rss+xml" href="/feed.xml"></head><body>'
             '<nav><a href="/company#top">회사 소개</a><a href="mailto:a@b.c">메일</a><a href="javascript:void(0)">x</a></nav><p>글</p></body></html>')
-    r = _fetch(html, browse=True)
+    r = _fetch(html.replace("<head>", '<head><meta name="description" content="우리는 장비를 만듭니다">'), browse=True)
+    assert r.description == "우리는 장비를 만듭니다" and "우리는 장비를 만듭니다" in r.text
     assert [(x.url, x.label) for x in r.links] == [(BLOG + "/company", "회사 소개")] and r.feed_url == BLOG + "/feed.xml"
     assert _fetch(html).links == []
 

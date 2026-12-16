@@ -67,6 +67,7 @@ class FetchResult(BaseModel):
     published_at: date | None = None
     error: str | None = None
     links: list[PageLink] = []  # browse=True일 때만: 페이지의 http(s) 링크 (메뉴·푸터 포함)
+    description: str = ""  # browse=True일 때만: 페이지가 스스로 적은 소개 문구. 본문 맨 앞에도 넣는다
     feed_url: str | None = None  # browse=True일 때만: 페이지가 알려 주는 새 글 목록 주소
     entries: list[FeedEntry] = []  # 새 글 목록(RSS·Atom)을 열었을 때의 글들
 
@@ -698,6 +699,18 @@ def page_links(html: str, base: str) -> tuple[list[PageLink], str | None]:
     return [PageLink(url=u, label=t) for u, t in found.items()], feed
 
 
+def page_description(html: str) -> str:
+    """페이지가 스스로 적은 소개 문구 (meta description). 회사 첫 화면은 이 한 줄이 가장 또렷한 소개인 곳이 많다."""
+    soup = BeautifulSoup(html[:_HEAD_CHARS], "html.parser")
+    for attrs in ({"name": "description"}, {"property": "og:description"}):
+        tag = soup.find("meta", attrs=attrs)
+        if isinstance(tag, Tag):
+            text = re.sub(r"\s+", " ", str(tag.get("content") or "")).strip()
+            if text:
+                return text[:300]
+    return ""
+
+
 def _feed_date(value: str | None) -> date | None:
     if not value:
         return None
@@ -786,10 +799,12 @@ def fetch_url(
                                text="\n".join(e.title for e in entries))
         links: list[PageLink] = []
         feed_url: str | None = None
+        description = ""
         if ctype == "text/html":
             if browse:
                 text_raw = _cut_big_html(text_raw)
                 links, feed_url = page_links(text_raw, final)
+                description = page_description(text_raw)
             text, title, pub = html_to_text(text_raw)
             pub = pub or _url_date(final)  # 페이지에 날짜 표시가 없을 때만
             if len(text) < THIN_PAGE_CHARS:
@@ -798,8 +813,10 @@ def fetch_url(
                     text = (text + "\n" + extra).strip()
         else:
             text, title, pub = text_raw.strip(), None, None
+        if description and description not in text:
+            text = f"{description}\n{text}"
         return FetchResult(url=url, final_url=final, fetched_at=now, title=title, text=text, published_at=pub,
-                           links=links, feed_url=feed_url)
+                           links=links, feed_url=feed_url, description=description)
     except _Blocked as e:
         return FetchResult(url=url, fetched_at=now, error=str(e))
     except Exception as e:  # 네트워크 오류 등: 예외 대신 사유

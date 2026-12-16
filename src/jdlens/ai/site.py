@@ -49,6 +49,14 @@ def on_hosts(url: str, domains: Iterable[str]) -> bool:
     return any(host == d or host.endswith("." + d) for d in domains)
 
 
+_BLOG_HOST_RE = re.compile(r"^(?:tech-?|dev-?)?blog\.|^tech\.", re.I)
+
+
+def is_blog(url: str) -> bool:
+    """주소만 봐도 블로그인가 (blog.회사.com, 회사.tistory.com)."""
+    return on_hosts(url, BLOG_HOSTS) or bool(_BLOG_HOST_RE.match(host_of(url)))
+
+
 def site_key(url: str) -> str:
     """같은 회사 사이트인지 비교할 이름: blog.a.co.kr → a.co.kr, www.a.com → a.com."""
     parts = host_of(url).split(".")

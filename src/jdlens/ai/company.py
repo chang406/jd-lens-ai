@@ -20,7 +20,7 @@ from jdlens.ai.enrich import (
 from jdlens.ai.news import DayCache, squash
 from jdlens.ai.provider import BudgetExceeded, LLMProvider, WebTools, _to_date
 from jdlens.ai.site import (
-    BLOG_HOSTS, PostCandidate, blog_home, home_candidates, host_of, is_careers,
+    BLOG_HOSTS, PostCandidate, blog_home, home_candidates, host_of, is_blog, is_careers,
     is_careers_host, is_index, mentions, official_results, on_hosts, post_candidates, recent_enough, site_key, site_root,
     sort_links,
 )
@@ -57,6 +57,9 @@ class CompanyNoteDraft(_Draft):
 class CompanyPostDraft(_Draft):
     url: str
     summary: str = Field(min_length=1, max_length=400)
+    problem: str = Field(default="", max_length=300)
+    solution: str = Field(default="", max_length=400)
+    result: str = Field(default="", max_length=300)
     quote: str = Field(description="글 본문 원문 인용 (V2가 대조)")
     signal_ids: list[str] = Field(default_factory=list)
     guess: str = Field(default="", max_length=300)
@@ -215,8 +218,8 @@ def _gather(finder: _Finder, today: date, user_url: str | None, posting_urls: Se
     out = CompanySources()
     tech = other = None
     home = finder.home(user_url, posting_urls)
-    if home is not None and on_hosts(home[0], BLOG_HOSTS):
-        tech = home[0]  # 홈페이지 대신 블로그 주소를 적어 준 경우
+    if home is not None and is_blog(home[0]):
+        tech, home = home[0], None  # 홈페이지 대신 블로그 주소를 적어 준 경우
     elif home is not None:
         tech, other = _read_site(finder, out, *home)
     try:
@@ -348,20 +351,27 @@ def _check(
         per_kind[n.kind] = per_kind.get(n.kind, 0) + 1
         notes.append(CompanyNote(note_id=f"C{len(notes) + 1}", kind=n.kind, summary=n.summary.strip(), url=n.url,
                                  quote=quote, checked_on=today))
+    about = normalize_ws(str((pages.get(profile.site_url or "") or {}).get("description") or ""))
+    if not per_kind.get("business") and len(about) >= MIN_QUOTE_CHARS:
+        # 하는 일은 카드의 첫 문장이라 비워 두지 않는다: 회사가 첫 화면에 스스로 적은 소개를 그대로 쓴다
+        notes.insert(0, CompanyNote(note_id="C0", kind="business", summary=about, url=str(profile.site_url), quote=about,
+                                    checked_on=today))
     posts: list[CompanyPost] = []
     known = {s.signal_id for s in signals}
     for i, d in enumerate(draft.posts, 1):
         quote = normalize_ws(d.quote)
-        problem = _quote_problem(d.url, quote, d.summary, opened)
+        problem = _quote_problem(d.url, quote, " ".join((d.summary, d.problem, d.solution, d.result)), opened)
         if problem:
             violations.append(Violation(rule="V2", item_id=f"{P_POST}AI{i}", reason=problem))
             continue
         if len(posts) >= MAX_POSTS or any(p.url == d.url for p in posts):
             continue
         ids = [s for s in _dedupe(d.signal_ids) if s in known]
+        story = d.problem.strip() and d.solution.strip()  # 둘 다 있어야 문제 → 해결로 보인다
         posts.append(CompanyPost(
             post_id=f"B{len(posts) + 1}", title=opened[d.url]["title"], url=d.url, summary=d.summary.strip(), quote=quote,
-            published_at=opened[d.url]["published_at"], checked_on=today, signal_ids=ids,
+            problem=d.problem.strip() if story else "", solution=d.solution.strip() if story else "",
+            result=d.result.strip() if story else "", published_at=opened[d.url]["published_at"], checked_on=today, signal_ids=ids,
             guess=d.guess.strip() if ids else "", question=d.question.strip()))
     out = profile.model_copy(update={"notes": notes, "posts": posts})
     return Enriched(out, used_ai=bool(notes or posts), violations=violations)

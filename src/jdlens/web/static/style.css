@@ -195,9 +195,7 @@ q { quotes: "“" "”"; }
 .checklist { list-style: "☐ "; }
 
 /* 회사 알아보기 */
-.company-links { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 4px 0 16px; font-size: 0.9rem; }
 .company-missing { margin: 4px 0 16px; padding: 10px 14px; border: 1px dashed var(--border); border-radius: 8px; }
-.post-guess { margin: 6px 0 0; }
 .fact-list, .hyp-list { list-style: none; padding: 0; margin: 0; }
 .fact-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted); }
 blockquote { margin: 6px 0 0; padding: 4px 12px; border-left: 3px solid var(--border); color: var(--muted); font-size: 0.9rem; }
@@ -1056,3 +1054,26 @@ a.sig-chip:hover { box-shadow: 0 0 0 2px var(--ink); }
   .evidence-lines li { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .diag-gap { flex-direction: column; gap: 4px; }
 }
+
+/* 회사 알아보기: 정리한 내용이 먼저, 주소는 맨 뒤 (A51) */
+.co-panel { margin: 0 0 12px; padding: 18px 20px; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--border); }
+.co-kicker { margin: 0 0 8px; color: var(--muted); font-size: .86rem; font-weight: 700; }
+.co-panel p { margin: 0; }
+.co-lead { font-size: 1.3rem; font-weight: 700; line-height: 1.45; }
+.co-note + .co-note { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.co-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.co-grid .co-panel { margin: 0; }
+.co-post-title { margin: 0 0 12px; color: var(--text); font-size: 1.12rem; line-height: 1.45; }
+.co-story { margin: 0; display: grid; gap: 8px; }
+.co-story > div { display: grid; grid-template-columns: 48px 1fr; gap: 10px; }
+.co-story dt { color: var(--muted); font-size: .86rem; font-weight: 700; line-height: 1.85; }
+.co-story dd { margin: 0; }
+.co-guess { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border); }
+.co-panel .co-guess-label { margin-bottom: 4px; color: var(--muted); font-size: .84rem; }
+.co-question { font-weight: 700; }
+.co-evidence { margin-top: 10px; }
+.co-evidence > summary, .co-sources > summary { cursor: pointer; color: var(--muted); font-size: .84rem; }
+.co-evidence blockquote { margin: 8px 0 4px; }
+#news-panel .fact:first-child { border-top: 0; padding-top: 0; }
+#company-sources { margin-top: 4px; }
+.co-sources ul { margin: 8px 0; padding-left: 1.2em; }

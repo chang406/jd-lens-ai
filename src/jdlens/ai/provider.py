@@ -239,7 +239,7 @@ class WebTools(Protocol):
         ...
 
     def fetch_page(self, url: str) -> dict:
-        """{url, text, published_at: date | None} + 있으면 {title, links: [{url, label}], feed_url,
+        """{url, text, published_at: date | None} + 있으면 {title, description, links: [{url, label}], feed_url,
         entries: [{url, title, published_at}]} (회사 알아보기가 쓴다, A51)"""
         ...
 
@@ -700,6 +700,7 @@ class AnthropicProvider:
             "title": _get(result, "title") or "",
             "links": [{"url": _get(x, "url"), "label": _get(x, "label", "")} for x in _get(result, "links") or []],
             "feed_url": _get(result, "feed_url"),
+            "description": _get(result, "description") or "",
             "entries": [{"url": _get(x, "url"), "title": _get(x, "title", ""),
                          "published_at": _to_date(_get(x, "published_at"))} for x in _get(result, "entries") or []],
         }
