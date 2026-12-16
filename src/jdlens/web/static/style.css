@@ -573,12 +573,12 @@ input:focus, textarea:focus { outline: none; border-color: var(--primary); backg
 
 /* 분석 중 단계 */
 .progress-steps { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 8px; }
-.progress-steps li { display: flex; align-items: center; gap: 12px; color: var(--muted); opacity: .45; transition: opacity .3s var(--ease), color .3s var(--ease); }
-.progress-steps li::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; border: 2px solid currentColor; box-sizing: border-box; }
-.progress-steps li.now { opacity: 1; color: var(--text); font-weight: 650; }
-.progress-steps li.now::before { border-color: var(--primary); background: var(--primary); animation: pulse 1.2s var(--ease) infinite; }
-.progress-steps li.done { opacity: .8; }
-.progress-steps li.done::before { background: var(--text); border-color: var(--text); }
+.progress-steps > li { display: flex; align-items: center; gap: 12px; color: var(--muted); opacity: .45; transition: opacity .3s var(--ease), color .3s var(--ease); }
+.progress-steps > li::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; border: 2px solid currentColor; box-sizing: border-box; }
+.progress-steps > li.now { opacity: 1; color: var(--text); font-weight: 650; }
+.progress-steps > li.now::before { border-color: var(--primary); background: var(--primary); animation: pulse 1.2s var(--ease) infinite; }
+.progress-steps > li.done { opacity: .8; }
+.progress-steps > li.done::before { background: var(--text); border-color: var(--text); }
 @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 var(--primary-soft); } 50% { box-shadow: 0 0 0 6px var(--primary-soft); } }
 
 /* 결과 */
@@ -717,17 +717,24 @@ details.fold[open] > *:not(summary) { animation: rise .3s var(--ease) both; }
 .link-btn, a { color: var(--primary); }
 
 /* 분석 중: 돋보기가 단계를 훑는다 */
-.progress-steps li::before { display: none; }
-.progress-steps li { padding-left: 26px; position: relative; display: block; width: fit-content; background-clip: content-box; }
-.progress-steps li::after { content: ""; position: absolute; left: 4px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--border); }
-.progress-steps li.done { text-decoration: none; }
-.progress-steps li.done::after { background: var(--text); }
-.progress-steps li.now { color: var(--text); }
-.progress-steps li.now span { background-image: linear-gradient(transparent 58%, var(--marker) 58%); background-repeat: no-repeat; background-size: 100% 100%; }
-.progress-steps li.now::after {
+.progress-steps > li::before { display: none; }
+.progress-steps > li { padding-left: 26px; position: relative; display: block; width: fit-content; background-clip: content-box; }
+.progress-steps > li::after { content: ""; position: absolute; left: 4px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: var(--border); }
+.progress-steps > li.done { text-decoration: none; }
+.progress-steps > li.done::after { background: var(--text); }
+.progress-steps > li.now { color: var(--text); }
+.progress-steps > li.now > span { background-image: linear-gradient(transparent 58%, var(--marker) 58%); background-repeat: no-repeat; background-size: 100% 100%; }
+.progress-steps > li.now::after {
   width: 12px; height: 12px; margin-top: -8px; left: 0; background: transparent; border: 2.5px solid var(--text); border-radius: 50%;
   box-shadow: 7px 7px 0 -5px var(--text); animation: scan 1.1s var(--ease) infinite alternate;
 }
+/* 함께 도는 단계: 큰 줄 하나 + 작은 항목 (A49) */
+.progress-steps > li.progress-group::after { top: .8em; }
+.progress-sub { list-style: none; margin: 4px 0 2px; padding: 0; display: grid; gap: 2px; font-size: .86rem; font-weight: 400; color: var(--muted); }
+.progress-sub li { position: relative; padding-left: 20px; }
+.progress-sub li::before { content: ""; position: absolute; left: 5px; top: .72em; width: 5px; height: 5px; margin-top: -2px; border-radius: 50%; background: var(--border); }
+.progress-sub li.done { color: var(--text); }
+.progress-sub li.done::before { left: 4px; top: .34em; width: 5px; height: 9px; margin: 0; border: solid var(--text); border-width: 0 2px 2px 0; border-radius: 0; background: none; transform: rotate(45deg); }
 @keyframes scan { from { transform: translateX(0) rotate(0); } to { transform: translateX(4px) rotate(-12deg); } }
 
 /* 한눈에 보기: 지운 것 → 형광펜 */

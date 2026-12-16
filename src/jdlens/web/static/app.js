@@ -451,7 +451,7 @@
   }
 
   // 분석 중 진행 표시 (A46): 서버가 보낸 단계 목록을 그리고, 서버가 시작·끝을 알릴 때만 바꾼다.
-  // 여러 단계가 함께 돌면 여러 줄이 함께 진행 중으로 보인다.
+  // 함께 도는 단계(group이 같은 단계)는 한 줄로 묶고, 그 아래 작은 항목에 끝나는 대로 체크를 붙인다 (A49).
   var progressTimer = null;
   function startProgress() {
     var t0 = Date.now();
@@ -468,15 +468,34 @@
   function planProgress(steps) {
     var ol = $("progress");
     clear(ol);
-    (steps || []).forEach(function (st) { ol.appendChild(el("li", { dataset: { step: st.id } }, el("span", null, st.label))); });
+    var group = null;
+    (steps || []).forEach(function (st) {
+      var item = el("li", { dataset: { step: st.id } }, el("span", null, st.label));
+      if (!st.group) { group = null; ol.appendChild(item); return; }
+      if (!group || group.dataset.group !== st.group) {
+        group = el("li", { className: "progress-group", dataset: { group: st.group } }, el("span", null, st.group), el("ul", { className: "progress-sub" }));
+        ol.appendChild(group);
+      }
+      group.lastChild.appendChild(item);
+    });
   }
   function progressItem(id) {
-    return Array.prototype.filter.call($("progress").children, function (li) { return li.dataset.step === id; })[0] || null;
+    return Array.prototype.filter.call($("progress").querySelectorAll("li"), function (li) { return li.dataset.step === id; })[0] || null;
   }
   function markProgress(id, mark) {
     var li = progressItem(id);
     if (!li) return;
-    li.className = mark === "done" ? "done" : "now";
+    setProgress(li, mark);
+    var group = li.parentNode.parentNode;
+    if (!group.dataset.group) return;
+    var total = li.parentNode.children.length, done = li.parentNode.querySelectorAll(".done").length;
+    group.firstChild.textContent = group.dataset.group + " (" + done + "/" + total + " 완료)";
+    setProgress(group, done === total ? "done" : "now");
+  }
+  function setProgress(li, mark) {
+    li.classList.toggle("done", mark === "done");
+    li.classList.toggle("now", mark !== "done");
+    if (li.dataset.group) return;  // 묶음은 제목의 (n/m 완료)가 상태를 말한다
     if (mark === "done") li.setAttribute("aria-label", li.textContent + " 끝"); else li.removeAttribute("aria-label");
   }
   function noteProgress(id, text) {

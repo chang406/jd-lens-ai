@@ -169,10 +169,24 @@ def test_stream_sends_plan_steps_partials_and_final():
     ev = _events(_client().post("/api/analyze", json=BODY, headers={"Accept": NDJSON}))
     plan = [s["id"] for s in ev[0]["steps"]]
     assert ev[0]["event"] == "plan" and plan == ["posting", "rules", "signals", "materials", "trends", "rewrites", "proposals"]
+    # 함께 도는 단계만 한 줄로 묶는다 (A49)
+    groups = {s["id"]: s["group"] for s in ev[0]["steps"] if "group" in s}
+    assert set(groups) == {"materials", "trends", "rewrites"}
+    assert set(groups.values()) == {"내 자료·회사 소식·이력서 문장을 함께 살피는 중"}
     started = [e["step"] for e in ev if e["event"] == "step" and e["state"] == "start"]
     assert set(started) == set(plan)  # 목록에 적은 단계는 모두 실제로 돈다
     assert [e["event"] for e in ev].count("report") >= 5 and ev[-1]["event"] == "done"
     assert ev[-1]["report"]["pending"] == [] and ev[-1]["report"]["signals"]
+
+
+@pytest.mark.parametrize("change,group,ids", [
+    ({"want_trends": False}, "내 자료·이력서 문장을 함께 살피는 중", ["materials", "rewrites"]),
+    ({"materials": None}, None, ["trends"]),  # 하나뿐이면 묶지 않는다
+])
+def test_plan_groups_only_steps_of_this_request(change, group, ids):
+    ev = _events(_client().post("/api/analyze", json={**BODY, **change}, headers={"Accept": NDJSON}))
+    mid = [s for s in ev[0]["steps"] if s["id"] in ("materials", "trends", "rewrites")]
+    assert [s["id"] for s in mid] == ids and {s.get("group") for s in mid} == {group}
 
 
 def test_stream_final_equals_plain_json():

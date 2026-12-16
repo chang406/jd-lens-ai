@@ -590,22 +590,29 @@ def create_app(
         return {"status": "ok", "mode": _mode_available(), "version": VERSION, "dev": settings.dev_mode}
 
     def _plan(req: AnalyzeRequest, *, link: bool, posting_file: bool, files: bool, materials: bool) -> list[dict]:
-        """이번 요청이 실제로 밟을 단계 (화면의 진행 목록, A46)."""
+        """이번 요청이 실제로 밟을 단계 (화면의 진행 목록, A46). 함께 도는 단계에는 같은 group을 적는다 (A49)."""
         ai = settings.ai_enabled
+        together: list[tuple[str, str, str]] = []  # (단계, 묶음 제목에 쓸 이름, 항목 글)
         steps = [("files", "올린 파일에서 글자를 꺼내는 중")] if posting_file or files else []
         steps.append(("posting", "공고 페이지를 여는 중" if link else "공고를 문장으로 나누는 중"))
         steps.append(("rules", "같은 직무 공고에 흔한 요건을 걸러 내는 중"))
         if ai:
             steps.append(("signals", "이 공고만의 신호와 가이드를 쓰는 중"))
             if materials:
-                steps.append(("materials", "내 자료에서 신호마다 근거를 찾는 중"))
+                together.append(("materials", "내 자료", "신호마다 내 자료에서 근거 찾기"))
             if req.want_trends:
-                steps.append(("trends", "회사 최근 소식을 찾아 읽는 중"))
+                together.append(("trends", "회사 소식", "회사 최근 소식 찾아 읽기"))
             if materials:
-                steps.append(("rewrites", "이력서 문장을 다듬는 중"))
-            if req.want_proposals:
-                steps.append(("proposals", "포트폴리오 제안을 쓰는 중"))
-        return [{"id": k, "label": v} for k, v in steps]
+                together.append(("rewrites", "이력서 문장", "이력서 문장 다듬기"))
+            if len(together) == 1:  # 내 자료가 없으면 소식 하나뿐이라 묶을 것이 없다
+                steps.append(("trends", "회사 최근 소식을 찾아 읽는 중"))
+        out = [{"id": k, "label": v} for k, v in steps]
+        if len(together) > 1:
+            group = "·".join(name for _, name, _ in together) + "을 함께 살피는 중"
+            out.extend({"id": k, "label": v, "group": group} for k, _, v in together)
+        if ai and req.want_proposals:
+            out.append({"id": "proposals", "label": "포트폴리오 제안을 쓰는 중"})
+        return out
 
     def _read_upload(name: str, data: bytes, field: str, spent: list[float], reading: list[Usage],
                      emit: Emit) -> FileText:
