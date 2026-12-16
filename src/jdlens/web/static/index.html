@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <meta name="color-scheme" content="light">
   <title>JD-Lens — 채용공고에서 이 회사만의 신호 찾기</title>
   <link rel="icon" href="data:,">
@@ -20,279 +20,303 @@
     </div>
   </header>
 
-  <section class="hero wrap" aria-labelledby="hero-title">
-    <p class="hero-kicker">채용공고 읽기 도우미</p>
-    <h1 id="hero-title" class="hero-title">그 공고가 <em>진짜</em> 원하는 것만,<br>원문 문장 그대로 짚어 드려요.</h1>
-    <p class="tagline hero-sub">같은 직무 공고에 흔한 요건은 걸러 내고, 이 공고만의 신호와 지원 전에 확인할 조건을 원문에서 찾아요. 그리고 신호마다 무엇을 준비하면 좋을지 가이드 초안까지 드려요.</p>
-    <ul class="hero-points" aria-label="JD-Lens가 하는 일">
-      <li><b>흔한 요건은 걸러요</b><span>“Python 가능자” 같은 건 차별점이 아니니까요</span></li>
-      <li><b>이 공고만의 신호를 찾아요</b><span>회사가 따로 강조한 것을 원문 문장과 함께 짚어요</span></li>
-      <li><b>신호마다 가이드 초안</b><span>뜻과 할 일을 정리하고 포트폴리오 제안으로 이어 드려요</span></li>
-    </ul>
-    <p class="disclaimer">지금은 AI 인프라 직무 공고에 가장 잘 맞아요.<br>회사 공식 입장이 아니며, 기준일 기준의 공개 자료 분석입니다.</p>
-    <!-- 그림 속 공고는 분석기 결과와 같아야 한다: test_hero.py가 실제로 돌려 맞춰 본다 (A43) -->
-    <div class="concept-art" aria-hidden="true">
-        <div class="paper">
-          <p class="paper-head">[자격 요건]</p>
-          <p class="cut">· Python 가능자</p>
-          <p class="cut">· 원활한 커뮤니케이션</p>
-          <p class="paper-head">[주요 업무]</p>
-          <p class="cut">· 서비스 개발 및 운영</p>
-          <p class="hit">· <mark>핵심 기능을 기획부터 출시까지 주도</mark></p>
-          <p class="memo"><small>가이드 초안 · 할 일</small>직접 이끈 경험을 ‘내가 내린<br>결정’ 중심으로 정리하세요</p>
-        </div>
-        <div class="loupe"><p><mark>기획부터</mark><br><mark>출시까지</mark></p></div>
-    </div>
-  </section>
-
   <main id="main" class="wrap">
-    <section class="card input-card" id="input-card" aria-labelledby="form-title">
-      <div id="input-summary" class="input-summary" hidden>
-        <p class="input-summary-text"><span class="input-summary-label">입력</span> <span id="input-summary-text"></span></p>
-        <div class="btn-row">
-          <button type="button" id="reopen-btn" class="btn" aria-controls="form-wrap" aria-expanded="false">다시 입력</button>
-          <button type="button" id="new-btn" class="btn">새로 분석</button>
+    <section id="landing" class="hero" aria-labelledby="hero-title">
+      <figure class="hero-figure">
+        <div class="preview-document">
+          <div class="preview-heading">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10zM13 3v7h7M8 14h8m-8 3h5"/></svg>
+            샘플 채용공고
+          </div>
+          <ul class="preview-lines">
+            <li><del>서비스 개발 및 운영</del></li>
+            <li><del>Python 가능자</del></li>
+            <li><del>원활한 커뮤니케이션</del></li>
+            <li class="preview-focus">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 1.9 6.1L20 10l-6.1 1.9L12 18l-1.9-6.1L4 10l6.1-1.9L12 2zm7 13v6m-3-3h6"/></svg>
+              <mark>핵심 기능을 기획부터 출시까지 주도</mark>
+            </li>
+          </ul>
         </div>
-      </div>
-
-      <div id="form-wrap">
-        <div class="form-title-row">
-          <h2 id="form-title" tabindex="-1">어떤 공고를 볼까요?</h2>
-          <div class="btn-row">
-            <button type="button" id="clear-btn" class="btn">입력 모두 지우기</button>
-          </div>
+      </figure>
+      <div class="hero-copy">
+        <h1 id="hero-title" class="hero-title">채용공고의 핵심,<br> 원문에서 찾기</h1>
+        <p class="hero-sub">흔한 요건을 걸러 내고, 지원할 때 챙길 내용을 짚어 드려요.</p>
+        <div class="hero-actions">
+          <button type="button" id="start-btn" class="btn hero-cta" aria-haspopup="dialog" aria-controls="analysis-dialog">
+            공고 분석 시작
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+          </button>
+          <button type="button" id="demo-btn" class="btn text-btn" aria-haspopup="dialog" aria-controls="analysis-dialog">샘플로 체험</button>
         </div>
-        <p id="sample-status" class="hint" aria-live="polite"></p>
-        <form id="analyze-form" novalidate>
-          <!-- 공고는 칸 하나로 받는다: 글·링크·파일을 구분해 고르지 않아도 알아본다 (A41) -->
-          <label for="posting-text">채용공고</label>
-          <div id="posting-box" class="source-box">
-            <textarea id="posting-text" name="text" rows="7" aria-describedby="posting-kind text-hint posting-error" placeholder="공고 링크나 공고 글을 그대로 붙여넣어 주세요.&#10;&#10;글은 공고 페이지에서 Ctrl+A(맥은 ⌘A)로 전체 선택해 복사하면 돼요."></textarea>
-            <p id="posting-kind" class="kind-line" aria-live="polite" hidden></p>
-              <ul id="posting-files" class="file-list" aria-label="올린 파일" hidden></ul>
-              <div class="drop-bar">
-                <span class="drop-ico" aria-hidden="true"></span>
-                <p class="drop-text"><b class="when-mouse">파일을 여기로 끌어다 놓으세요</b><b class="when-touch">파일로 올릴 수도 있어요</b><span>PDF, Word(.docx), txt, md · 1개</span></p>
-                <button type="button" id="posting-pick" class="btn">파일 고르기</button>
-                <input type="file" id="posting-input" class="visually-hidden" tabindex="-1" aria-hidden="true" accept=".pdf,.docx,.txt,.md">
-              </div>
-              <p class="drop-veil" aria-hidden="true">여기에 놓으면 올라가요</p>
-          </div>
-          <div id="posting-error" class="field-error" role="alert" hidden></div>
-          <p id="text-hint" class="hint">메뉴·추천 공고·하단 안내는 저희가 걸러 내고 공고 본문만 분석해요. 넣은 글과 파일은 저장하지 않아요. <span id="posting-count-wrap"><span id="posting-count">0</span>자</span></p>
-
-          <fieldset class="group">
-            <legend>내 자료 (선택)</legend>
-            <p class="hint">이력서·포트폴리오를 넣으면 신호별로 자료에 근거가 보이는지 확인합니다. 연락처는 가려지고, 서버에 저장하지 않습니다.</p>
-            <p id="image-pdf-hint" class="hint" hidden>이미지로 된 PDF는 AI가 파일을 직접 보고 읽어요. 이때는 파일 속 연락처가 가려지지 않은 채 AI에 전달돼요.</p>
-            <label for="materials-text">이력서·포트폴리오</label>
-            <div id="materials-box" class="source-box">
-              <textarea id="materials-text" name="materials" rows="5" aria-describedby="materials-kind materials-error" placeholder="이력서·포트폴리오 내용이나 링크를 붙여넣어 주세요.&#10;링크는 한 줄에 하나씩, 3개까지 읽어요. 글·링크·파일을 함께 넣어도 돼요."></textarea>
-              <p id="materials-kind" class="kind-line" aria-live="polite" hidden></p>
-              <ul id="materials-files" class="file-list" aria-label="올린 파일" hidden></ul>
-              <div class="drop-bar">
-                <span class="drop-ico" aria-hidden="true"></span>
-                <p class="drop-text"><b class="when-mouse">파일을 여기로 끌어다 놓으세요</b><b class="when-touch">파일로 올릴 수도 있어요</b><span>PDF, Word(.docx), txt, md · 5개, 합계 20MB까지</span></p>
-                <button type="button" id="materials-pick" class="btn">파일 고르기</button>
-                <input type="file" id="materials-input" class="visually-hidden" tabindex="-1" aria-hidden="true" accept=".pdf,.docx,.txt,.md" multiple>
-              </div>
-              <p class="drop-veil" aria-hidden="true">여기에 놓으면 올라가요</p>
-            </div>
-            <div id="materials-error" class="field-error" role="alert" hidden></div>
-          </fieldset>
-
-          <fieldset class="group">
-            <legend>옵션</legend>
-            <div class="check-row">
-              <input type="checkbox" id="opt-proposals" name="want_proposals" checked>
-              <label for="opt-proposals">포트폴리오 제안</label>
-            </div>
-            <div id="trends-row" hidden>
-            <div class="check-row">
-              <input type="checkbox" id="opt-trends" name="want_trends" disabled aria-describedby="trends-hint">
-              <label for="opt-trends">회사 알아보기</label>
-            </div>
-            <p id="trends-hint" class="hint">회사 공식 사이트, 테크 블로그, 최근 소식을 대신 찾아 읽고 출처·날짜와 함께 보여 드립니다.</p>
-            </div>
-            <div id="company-row" class="sub-row" hidden>
-              <label for="opt-company">회사 이름 (선택)</label>
-              <input type="text" id="opt-company" name="company" maxlength="100" autocomplete="organization" placeholder="비워 두면 공고에서 찾아요" aria-describedby="company-hint">
-              <p id="company-hint" class="hint">공고 제목이나 본문에서 회사 이름을 찾아 써요. 못 찾을 때만 결과에서 알려 드리니, 그때 적어 주세요.</p>
-              <label for="opt-company-url">회사 홈페이지 (선택)</label>
-              <input type="text" id="opt-company-url" name="company_url" maxlength="300" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" aria-describedby="company-url-hint">
-              <p id="company-url-hint" class="hint">비워 두면 직접 찾아요. 이름이 흔한 회사는 주소를 적으면 더 정확해요.</p>
-            </div>
-          </fieldset>
-
-          <div class="actions">
-            <button type="submit" id="analyze-btn" class="btn btn-primary">분석하기</button>
-            <span id="form-status" class="status" role="status" aria-live="polite"></span>
-          </div>
-          <div id="form-error" class="alert alert-error" role="alert" hidden></div>
-        </form>
       </div>
     </section>
 
+    <template id="demo-posting">[주요 업무]
+- 핵심 기능을 기획부터 출시까지 주도
+- 서비스 개발 및 운영
+
+[자격 요건]
+- Python 가능자
+- 원활한 커뮤니케이션</template>
+    <template id="file-remove-icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></template>
+
+    <dialog id="analysis-dialog" class="analysis-dialog" aria-labelledby="wizard-title">
+      <div class="wizard-head">
+        <ol class="wizard-steps" aria-label="입력 단계">
+          <li id="posting-indicator" aria-current="step"><span>1</span>채용공고</li>
+          <li id="materials-indicator"><span>2</span>내 자료</li>
+        </ol>
+        <button type="button" id="wizard-close" class="btn icon-btn" aria-label="닫기">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="wizard-content">
+        <h2 id="wizard-title" tabindex="-1">어떤 공고를 볼까요?</h2>
+        <form id="analyze-form" novalidate>
+          <div id="wizard-fields" class="wizard-fields">
+            <section id="posting-step" class="wizard-step">
+              <label for="posting-text" class="visually-hidden">채용공고</label>
+              <div id="posting-box" class="source-box">
+                <textarea id="posting-text" name="text" rows="5" aria-describedby="posting-kind posting-error" placeholder="공고 링크나 본문을 붙여넣으세요."></textarea>
+                <p id="posting-kind" class="kind-line" aria-live="polite" hidden></p>
+                <ul id="posting-files" class="file-list" aria-label="올린 파일" hidden></ul>
+                <div class="drop-bar">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4"/></svg>
+                  <p class="drop-text"><b class="when-mouse">파일 끌어놓기</b><b class="when-touch">파일 올리기</b><span>PDF, DOCX, TXT, MD · 1개</span></p>
+                  <button type="button" id="posting-pick" class="btn">파일 고르기</button>
+                  <input type="file" id="posting-input" class="visually-hidden" tabindex="-1" aria-hidden="true" accept=".pdf,.docx,.txt,.md">
+                </div>
+                <p class="drop-veil" aria-hidden="true">여기에 놓으면 올라가요</p>
+              </div>
+              <div id="posting-error" class="field-error" role="alert" hidden></div>
+              <p id="posting-count-wrap" class="hint wizard-count" hidden><span id="posting-count">0</span>자</p>
+            </section>
+
+            <section id="materials-step" class="wizard-step" hidden>
+              <p class="wizard-lead">이력서나 포트폴리오를 넣으면 공고와 맞는 경험을 짚어 드려요.</p>
+              <label for="materials-text" class="visually-hidden">이력서·포트폴리오</label>
+              <div id="materials-box" class="source-box">
+                <textarea id="materials-text" name="materials" rows="4" aria-describedby="materials-kind materials-error" placeholder="이력서·포트폴리오 내용이나 링크를 붙여넣으세요.&#10;링크는 한 줄에 하나씩."></textarea>
+                <p id="materials-kind" class="kind-line" aria-live="polite" hidden></p>
+                <ul id="materials-files" class="file-list" aria-label="올린 파일" hidden></ul>
+                <div class="drop-bar">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4"/></svg>
+                  <p class="drop-text"><b class="when-mouse">파일 끌어놓기</b><b class="when-touch">파일 올리기</b><span>PDF, DOCX, TXT, MD · 5개, 합계 20MB</span></p>
+                  <button type="button" id="materials-pick" class="btn">파일 고르기</button>
+                  <input type="file" id="materials-input" class="visually-hidden" tabindex="-1" aria-hidden="true" accept=".pdf,.docx,.txt,.md" multiple>
+                </div>
+                <p class="drop-veil" aria-hidden="true">여기에 놓으면 올라가요</p>
+              </div>
+              <div id="materials-error" class="field-error" role="alert" hidden></div>
+              <p id="image-pdf-hint" class="hint" hidden>이미지로 된 PDF는 파일 속 연락처가 가려지지 않은 채 AI에 전달돼요.</p>
+
+              <details class="wizard-options">
+                <summary>분석 옵션</summary>
+                <div class="check-row">
+                  <input type="checkbox" id="opt-proposals" name="want_proposals" checked>
+                  <label for="opt-proposals">포트폴리오 제안</label>
+                </div>
+                <div id="trends-row" hidden>
+                  <div class="check-row">
+                    <input type="checkbox" id="opt-trends" name="want_trends" disabled>
+                    <label for="opt-trends">회사 알아보기</label>
+                  </div>
+                </div>
+                <div id="company-row" class="sub-row" hidden>
+                  <label for="opt-company">회사 이름 (선택)</label>
+                  <input type="text" id="opt-company" name="company" maxlength="100" autocomplete="organization" placeholder="비워 두면 공고에서 찾아요">
+                  <label for="opt-company-url">회사 홈페이지 (선택)</label>
+                  <input type="text" id="opt-company-url" name="company_url" maxlength="300" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://">
+                </div>
+              </details>
+            </section>
+
+            <div id="form-error" class="alert alert-error" role="alert" hidden></div>
+          </div>
+          <div class="wizard-actions">
+            <button type="button" id="clear-btn" class="btn text-btn">입력 모두 지우기</button>
+            <button type="button" id="wizard-back" class="btn text-btn" hidden>이전</button>
+            <button type="submit" id="analyze-btn" class="btn hero-cta">다음</button>
+          </div>
+        </form>
+      </div>
+    </dialog>
+
     <!-- 분석 중 진행: 서버가 단계를 시작하고 끝낼 때만 바뀐다 (A46) -->
-    <section id="progress-card" class="card progress-card" aria-labelledby="progress-title" hidden>
+    <section id="progress-card" class="progress-card" aria-labelledby="progress-title" hidden>
       <div class="progress-head">
         <h2 id="progress-title" tabindex="-1">분석하고 있어요</h2>
-        <span id="progress-time" class="muted" aria-hidden="true"></span>
+        <div class="btn-row">
+          <span id="progress-time" class="muted" aria-hidden="true"></span>
+          <button type="button" id="cancel-analysis" class="btn text-btn">분석 취소</button>
+        </div>
       </div>
       <p id="progress-lead" class="hint" role="status"></p>
       <ol id="progress" class="progress-steps"></ol>
     </section>
 
     <section id="results" class="results" hidden aria-labelledby="results-title">
-      <div class="results-head">
-        <h2 id="results-title" tabindex="-1">분석 결과</h2>
-        <div class="downloads">
-          <button type="button" id="dl-md" class="btn">Markdown 내려받기</button>
-          <button type="button" id="dl-json" class="btn">JSON 내려받기</button>
+      <header class="results-head">
+        <div>
+          <h2 id="results-title" tabindex="-1">분석 결과</h2>
+          <p id="report-meta" class="meta"></p>
         </div>
-      </div>
-      <p id="report-meta" class="meta"></p>
-      <p id="dl-error" class="alert alert-error" role="alert" hidden></p>
-
-      <div id="posting-warning" class="card warn-card" role="note" aria-labelledby="posting-warning-title" hidden>
-        <h3 id="posting-warning-title">채용공고가 맞는지 확인해 주세요</h3>
-        <p id="posting-warning-text"></p>
-      </div>
-
-      <section id="brief-card" class="card brief-card dash" aria-labelledby="brief-title">
-        <div class="dash-top">
-          <h3 id="brief-title" class="brief-kicker">한눈에 보기</h3>
-          <button type="button" id="pdf-btn" class="btn btn-small">PDF 한 장으로 저장</button>
+        <div class="btn-row result-actions">
+          <button type="button" id="reopen-btn" class="btn text-btn" aria-haspopup="dialog" aria-controls="analysis-dialog">입력 수정</button>
+          <button type="button" id="new-btn" class="btn" aria-haspopup="dialog" aria-controls="analysis-dialog">새로 분석</button>
         </div>
-        <p class="intro-line" data-intro="brief">흔한 요건은 걸러 내고 이 공고만의 신호를 원문 근거와 함께 모았어요. 신호를 누르면 근거 문장이 펼쳐져요.</p>
-        <p id="brief-headline" class="brief-headline"></p>
-        <div id="dash-badges" class="dash-badges" hidden></div>
-
-        <div id="dash-compare" class="dash-compare">
-          <div class="dash-col dash-col-common">
-            <h4>같은 직무 공고에 흔한 것</h4>
-            <p class="dash-sub">직무 기준 목록과 겹친 요건이라 차별점이 아니에요</p>
-            <div id="dash-common" class="chips"></div>
+        <details id="downloads-fold" class="download-menu">
+          <summary class="btn download-trigger" aria-label="결과 내려받기" title="결과 내려받기">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></svg>
+            <span>내려받기</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </summary>
+          <div class="downloads">
+            <button type="button" id="pdf-btn" class="btn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10zM13 3v7h7m-12 4h8m-8 3h5"/></svg>PDF 한 장</button>
+            <button type="button" id="dl-md" class="btn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M6.5 15V9l2.5 3 2.5-3v6m5-6v6m-2-2 2 2 2-2"/></svg>Markdown</button>
+            <button type="button" id="dl-json" class="btn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H8a2 2 0 0 0-2 2v3a3 3 0 0 1-3 3 3 3 0 0 1 3 3v3a2 2 0 0 0 2 2h2m4-16h2a2 2 0 0 1 2 2v3a3 3 0 0 0 3 3 3 3 0 0 0-3 3v3a2 2 0 0 1-2 2h-2"/></svg>JSON</button>
+            <p id="dl-error" class="alert alert-error" role="alert" hidden></p>
           </div>
-          <div class="dash-arrow" aria-hidden="true"></div>
-          <div class="dash-col dash-col-unique">
-            <h4>이 공고만의 신호</h4>
-            <p class="dash-sub">누르면 원문 근거가 펼쳐져요<span id="verdict-hint" hidden> · 카드의 표시는 내 자료에 적혀 있는지예요</span></p>
-            <ol id="brief-points" class="sig-tiles"></ol>
-          </div>
-        </div>
+        </details>
+      </header>
+      <div id="result-tabs" class="result-tabs" role="tablist" aria-label="분석 결과 섹션">
+        <button type="button" id="tab-overview" role="tab" aria-controls="panel-overview" aria-selected="true">핵심</button>
+        <button type="button" id="tab-gates" role="tab" aria-controls="panel-gates" aria-selected="false" tabindex="-1" hidden>지원 조건</button>
+        <button type="button" id="tab-guide" role="tab" aria-controls="panel-guide" aria-selected="false" tabindex="-1" hidden>준비 방법</button>
+        <button type="button" id="tab-materials" role="tab" aria-controls="panel-materials" aria-selected="false" tabindex="-1" hidden>내 자료</button>
+        <button type="button" id="tab-proposals" role="tab" aria-controls="panel-proposals" aria-selected="false" tabindex="-1" hidden>포트폴리오</button>
+        <button type="button" id="tab-evidence" role="tab" aria-controls="panel-evidence" aria-selected="false" tabindex="-1">원문 근거</button>
+        <button type="button" id="tab-trends" role="tab" aria-controls="panel-trends" aria-selected="false" tabindex="-1" hidden>회사 알아보기</button>
+        <button type="button" id="tab-notices" role="tab" aria-controls="panel-notices" aria-selected="false" tabindex="-1" hidden>분석 안내</button>
+      </div>
+      <div id="panel-overview" class="result-panel" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
+        <div id="posting-warning" class="warn-card" role="note" aria-labelledby="posting-warning-title" hidden>
+          <h3 id="posting-warning-title">채용공고가 맞는지 확인해 주세요</h3>
+          <p id="posting-warning-text"></p>
+      </div>
 
-
-        <div id="dash-comp" class="dash-comp" role="img" hidden></div>
-        <ul id="dash-trust" class="dash-trust" aria-label="일반 AI 채팅과 다른 점"></ul>
-        <ul id="brief-notes" class="brief-notes" hidden></ul>
-        <div class="brief-action">
-          <span class="brief-action-label">지금 할 일</span>
-          <a id="brief-action" href="#proposals-card" class="brief-action-link"></a>
-        </div>
+      <section id="result-brief" class="result-brief" aria-labelledby="brief-title">
+        <h3 id="brief-title">이 공고만의 신호</h3>
+        <ul id="brief-points" class="result-points"></ul>
       </section>
+      </div>
 
-      <ul id="notices" class="notices"></ul>
+      <div id="panel-gates" class="result-panel" role="tabpanel" aria-labelledby="tab-gates" tabindex="0" hidden>
+        <section id="gates-card" class="result-section jump-target" hidden>
+          <header><h3 id="gates-title" tabindex="-1">지원 전에 확인하세요</h3><span id="gates-count" class="fold-count"></span></header>
+          <ul id="gates" class="gate-list"></ul>
+        </section>
+      </div>
 
-      <p class="more-head">자세히 보기 <span class="muted">· 궁금한 것만 펼쳐 보세요</span></p>
+      <div id="panel-guide" class="result-panel" role="tabpanel" aria-labelledby="tab-guide" tabindex="0" hidden>
+        <section class="result-section jump-target" id="signals-card">
+          <header><h3 id="signals-title" tabindex="-1">신호별 준비 방법</h3><span id="signals-count" class="fold-count"></span></header>
+          <div id="signals" class="signal-grid"></div>
+        </section>
+      </div>
 
-      <details id="gates-card" class="card fold jump-target" hidden>
-        <summary><h3 id="gates-title" tabindex="-1">지원 전에 확인하세요</h3><span id="gates-count" class="fold-count"></span></summary>
-        <p class="intro-line" data-intro="gates">지원 자격을 가르는 조건이니, 원문 문장이 내 상황과 맞는지만 확인하세요.</p>
-        <ul id="gates" class="gate-list"></ul>
-      </details>
-
-      <details class="card fold jump-target" id="signals-card">
-        <summary><h3 id="signals-title" tabindex="-1">이 공고만의 신호</h3><span id="signals-count" class="fold-count"></span></summary>
-        <p class="intro-line" data-intro="signals">이 공고가 특히 강조하는 요구예요. 카드마다 무슨 뜻인지와 할 일을 먼저 보고, 근거 문장은 필요할 때 펼쳐 보세요.</p>
-        <div id="signals" class="signal-grid"></div>
-      </details>
-
-      <details class="card fold jump-target" id="materials-card" hidden>
-        <summary><h3 id="materials-title" tabindex="-1">내 자료</h3><span id="materials-count" class="fold-count"></span></summary>
-        <p class="intro-line" data-intro="materials">내 자료에 신호마다 관련 문장이 보이는지 본 결과로, '안 적혀 있음'은 실력이 없다는 말이 아니라 보강할 곳이라는 뜻이에요.</p>
-        <ul id="material-sources" class="material-sources" aria-label="읽은 자료"></ul>
-        <div id="diagnosis-block">
-          <h4 class="sub-title">신호별 근거</h4>
-          <div id="coverage" class="cover-row"></div>
-          <p id="diagnosis-empty" class="empty-state" hidden></p>
-          <ul id="diagnosis-list" class="diag-list"></ul>
-        </div>
-        <div id="checks-block">
-          <h4 class="sub-title">공통 요건이 내 자료에 보이나요</h4>
-          <p class="intro-line" data-intro="requirements">자격 요건의 흔한 항목이 내 자료에 언급되는지만 본 것이니, 안 보이는 항목은 자료에 한 줄 더할지 판단하세요.</p>
-          <p id="checks-empty" class="empty-state" hidden></p>
-          <div id="checks" class="checks-grid"></div>
-        </div>
-      </details>
-
-      <details class="card fold jump-target" id="proposals-card" hidden>
-        <summary><h3 id="proposals-title" tabindex="-1">포트폴리오 제안</h3><span id="proposals-count" class="fold-count"></span></summary>
-        <p class="intro-line" data-intro="proposals">신호를 직접 보여 줄 프로젝트 2개로, 최소 버전부터 만들고 시간이 되면 확장하세요.</p>
-        <div id="proposals" class="proposal-list"></div>
-      </details>
-
-      <details class="card fold" id="rewrites-card" hidden>
-        <summary><h3 id="rewrites-title">이력서 문장 고쳐 쓰기</h3><span id="rewrites-count" class="fold-count"></span></summary>
-        <p class="intro-line" data-intro="rewrites">내 자료 문장을 이 공고의 신호에 맞게 고친 예시이니, [채워 넣기]는 실제 사실로만 채우세요.</p>
-        <div id="rewrites"></div>
-      </details>
-
-      <details class="card fold" id="trends-card" hidden>
-        <summary><h3 id="trends-title">회사 알아보기</h3><span id="trends-count" class="fold-count"></span></summary>
-        <p class="intro-line" data-intro="trends">회사 사이트와 블로그, 기사를 대신 읽고 지원에 필요한 것만 정리했어요. '가설' 표시가 붙은 것은 짐작이니 사실과 구분해 주세요.</p>
-        <div id="company-body"></div>
-        <section id="news-panel" class="co-panel" aria-labelledby="facts-title">
-          <h4 class="co-kicker" id="facts-title">요즘 이 회사</h4>
-          <ul id="facts" class="fact-list"></ul>
-          <div id="hypotheses-wrap" hidden>
-            <ul id="hypotheses" class="hyp-list"></ul>
+      <div id="panel-materials" class="result-panel" role="tabpanel" aria-labelledby="tab-materials" tabindex="0" hidden>
+        <section class="result-section jump-target" id="materials-card" hidden>
+          <header><h3 id="materials-title" tabindex="-1">내 자료</h3><span id="materials-count" class="fold-count"></span></header>
+          <ul id="material-sources" class="material-sources" aria-label="읽은 자료"></ul>
+          <div id="diagnosis-block">
+            <h4 class="sub-title">신호별 근거</h4>
+            <div id="coverage" class="cover-row"></div>
+            <p id="diagnosis-empty" class="empty-state" hidden></p>
+            <ul id="diagnosis-list" class="diag-list"></ul>
+          </div>
+          <div id="checks-block">
+            <h4 class="sub-title">공통 요건이 내 자료에 보이나요</h4>
+            <p id="checks-empty" class="empty-state" hidden></p>
+            <div id="checks" class="checks-grid"></div>
           </div>
         </section>
-        <div id="company-sources"></div>
-      </details>
 
-      <details class="card fold jump-target" id="map-card">
-        <summary><h3 id="map-title" tabindex="-1">근거 문장 모아 보기</h3><span id="map-count" class="fold-count"></span></summary>
-        <p class="intro-line" data-intro="map">신호와 걸림 조건마다 근거가 된 공고 문장만 모았어요. 공고 전체는 맨 아래 '원문 전체 보기'를 펼치면 보여요.</p>
-        <div id="evidence-groups" class="evidence-groups"></div>
-        <details id="original-fold" class="sub-fold original-fold">
-          <summary>원문 전체 보기</summary>
-          <div id="sentence-map"></div>
-        </details>
-      </details>
+        <section class="result-section" id="rewrites-card" hidden>
+          <header><h3 id="rewrites-title">이력서 문장 고쳐 쓰기</h3><span id="rewrites-count" class="fold-count"></span></header>
+          <p class="hint">[채워 넣기]에는 실제 경험을 적으세요.</p>
+          <div id="rewrites"></div>
+        </section>
+      </div>
 
-      <details id="excluded-card" class="card fold" hidden>
-        <summary><h3 id="excluded-summary">제외 0건</h3></summary>
-        <p class="intro-line" data-intro="excluded">검증 규칙에 걸려 결과에서 뺀 항목이라 보통은 읽지 않아도 돼요.</p>
-        <ul id="excluded"></ul>
-      </details>
+      <div id="panel-proposals" class="result-panel" role="tabpanel" aria-labelledby="tab-proposals" tabindex="0" hidden>
+        <section class="result-section jump-target" id="proposals-card" hidden>
+          <header><h3 id="proposals-title" tabindex="-1">포트폴리오 제안</h3><span id="proposals-count" class="fold-count"></span></header>
+          <div id="proposals" class="proposal-list"></div>
+        </section>
+      </div>
 
-      <details class="card fold" id="usage-card" hidden>
-        <summary><h3 id="usage-title">사용량</h3></summary>
-        <dl id="usage" class="usage"></dl>
-      </details>
+      <div id="panel-trends" class="result-panel" role="tabpanel" aria-labelledby="tab-trends" tabindex="0" hidden>
+        <section class="result-section" id="trends-card" hidden>
+          <header><h3 id="trends-title">회사 알아보기</h3><span id="trends-count" class="fold-count"></span></header>
+          <div id="company-body"></div>
+          <section id="news-panel" class="co-panel" aria-labelledby="facts-title" hidden>
+            <h4 class="co-kicker" id="facts-title">요즘 이 회사</h4>
+            <ul id="facts" class="fact-list"></ul>
+            <div id="hypotheses-wrap" hidden>
+              <ul id="hypotheses" class="hyp-list"></ul>
+            </div>
+          </section>
+          <div id="company-sources"></div>
+          <p class="hint">회사 공식 입장이 아니며, 기준일 기준의 공개 자료 분석입니다.</p>
+        </section>
+      </div>
 
-      <section class="card chat jump-target" id="chat-card" aria-labelledby="chat-title">
-        <h3 id="chat-title" tabindex="-1">공고와 대화하기</h3>
-        <p class="intro-line" data-intro="chat">공고에 대해 물으면 근거 문장과 함께 답하고, 공고에 없는 내용은 없다고 답해요.</p>
-        <div id="chat-log" class="chat-log" aria-live="polite"></div>
-        <form id="chat-form" class="chat-form">
-          <label for="chat-input" class="visually-hidden">질문</label>
-          <input type="text" id="chat-input" maxlength="500" placeholder="예: 이 팀은 어떤 문제를 가장 중요하게 보나요?" autocomplete="off">
-          <button type="submit" id="chat-btn" class="btn btn-primary">묻기</button>
-        </form>
-      </section>
+      <div id="panel-evidence" class="result-panel" role="tabpanel" aria-labelledby="tab-evidence" tabindex="0" hidden>
+        <section class="result-section jump-target" id="map-card">
+          <header><h3 id="map-title" tabindex="-1">근거 문장 모아 보기</h3><span id="map-count" class="fold-count"></span></header>
+          <div id="evidence-groups" class="evidence-groups"></div>
+          <details id="original-fold" class="sub-fold original-fold">
+            <summary>원문 전체 보기</summary>
+            <div id="sentence-map"></div>
+          </details>
+        </section>
+      </div>
+
+      <div class="chat-widget">
+        <button type="button" id="chat-toggle" class="btn chat-launch" aria-controls="chat-card" aria-haspopup="dialog" aria-expanded="false">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.5-3.1A7.5 7.5 0 1 1 20 11.5zM9 11h7m-7 3h4"/></svg>
+          공고에 질문하기
+        </button>
+        <section id="chat-card" class="chat-popup" role="dialog" aria-labelledby="chat-title" hidden>
+          <header class="chat-head">
+            <h3 id="chat-title">공고에 질문하기</h3>
+            <button type="button" id="chat-close" class="btn icon-btn" aria-label="대화창 닫기"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+          </header>
+          <div id="chat-log" class="chat-log" role="log" aria-label="대화 내용"></div>
+          <form id="chat-form" class="chat-form">
+            <label for="chat-input" class="visually-hidden">질문</label>
+            <input type="text" id="chat-input" maxlength="500" placeholder="공고에 대해 물어보세요" autocomplete="off">
+            <button type="submit" id="chat-btn" class="btn" aria-label="질문 보내기"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+          </form>
+        </section>
+      </div>
+
+      <div id="panel-notices" class="result-panel" role="tabpanel" aria-labelledby="tab-notices" tabindex="0" hidden>
+        <section class="result-section" id="notices-fold" hidden>
+          <header><h3>분석 안내</h3><span id="notices-count" class="fold-count"></span></header>
+          <ul id="notices" class="notices"></ul>
+        </section>
+
+        <section id="excluded-card" class="result-section" hidden>
+          <header><h3 id="excluded-summary">제외 0건</h3></header>
+          <ul id="excluded"></ul>
+        </section>
+
+        <section class="result-section" id="usage-card" hidden>
+          <header><h3 id="usage-title">사용량</h3></header>
+          <dl id="usage" class="usage"></dl>
+        </section>
+      </div>
     </section>
   </main>
-
-  <a id="chat-fab" class="chat-fab" href="#chat-card" hidden>공고에 질문하기</a>
 
   <!-- PDF 한 장 요약: 인쇄할 때만 보인다 (같은 분석 데이터, AI 호출 없음, A20) -->
   <section id="onepager" class="onepager" aria-hidden="true"></section>
 
   <footer class="site-footer wrap">
-    <p>JD-Lens · 입력한 공고와 내 자료는 서버에 저장하지 않습니다. 점수나 합격 가능성은 보여 드리지 않습니다.</p>
+    <p>입력한 공고와 내 자료는 서버에 저장하지 않아요.</p>
   </footer>
 </body>
 </html>
