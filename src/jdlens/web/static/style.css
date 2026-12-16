@@ -556,6 +556,20 @@ input:focus, textarea:focus { outline: none; border-color: var(--primary); backg
 /* 첫 화면 */
 #main, .site-header .wrap, .site-footer { max-width: 1256px; }
 #main > :is(#progress-card, #results) { max-width: 860px; margin-inline: auto; }
+body:has(#landing:not([hidden])) {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 100svh;
+}
+body:has(#landing:not([hidden])) > #main {
+  display: grid;
+  align-items: center;
+  width: 100%;
+}
+body:has(#landing:not([hidden])) > .site-footer {
+  width: 100%;
+  padding-bottom: clamp(16px, 2vh, 24px);
+}
 body:has(#landing[hidden]) { background: var(--paper); }
 body:has(#landing[hidden]) :is(.site-header .wrap, .site-footer) { max-width: 916px; }
 body:has(#results:not([hidden])) .site-footer { padding-bottom: 76px; }
