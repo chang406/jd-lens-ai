@@ -751,7 +751,7 @@ input:focus, textarea:focus { border-color: var(--ink); }
 .file-remove { display: grid; place-items: center; flex: none; width: 42px; height: 42px; padding: 0; color: var(--muted); background: none; border: 0; cursor: pointer; }
 .file-remove:hover { color: var(--text); background: var(--surface-2); border-radius: 5px; }
 .file-bad { background: var(--error-bg); }
-.file-bad .file-ext { background: var(--error); }
+.file-bad .file-ext { color: var(--error); }
 .field-error { white-space: pre-line; }
 /* 파일을 끌고 들어오면 놓을 수 있는 상자를 먼저 알려 주고, 상자 위에서는 덮개로 확인시킨다 */
 .dragging-file .drop-bar { border-color: var(--ink); background: var(--strong-bg); }
@@ -765,7 +765,7 @@ input:focus, textarea:focus { border-color: var(--ink); }
 
 body:has(.analysis-dialog[open]) { overflow: hidden; }
 .analysis-dialog {
-  width: min(560px, calc(100% - 32px)); height: min(500px, calc(100dvh - 32px)); padding: 0;
+  width: min(560px, calc(100% - 32px)); height: min(600px, calc(100dvh - 32px)); padding: 0;
   border: 1px solid var(--border); border-radius: 13px; background: var(--surface); color: var(--text);
   overflow: hidden; box-shadow: 0 20px 62px #16171a33;
 }
@@ -804,7 +804,7 @@ body:has(.analysis-dialog[open]) { overflow: hidden; }
 }
 .progress-head .btn-row { align-items: center; }
 @media (max-width: 480px) {
-  .analysis-dialog { width: calc(100% - 20px); height: min(500px, calc(100dvh - 20px)); }
+  .analysis-dialog { width: calc(100% - 20px); height: min(600px, calc(100dvh - 20px)); }
   .wizard-head { padding: 8px 14px; }
   .wizard-content { padding-inline: 14px; }
   .wizard-step .drop-bar svg { display: none; }

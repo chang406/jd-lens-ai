@@ -554,6 +554,16 @@ def test_trust_notices_stay_on_screen():
     assert "점수나 합격 가능성은 보여 드리지 않습니다." in footer
 
 
+def test_company_option_is_not_folded_and_starts_off():
+    """회사 알아보기는 접힌 옵션 밖에서 바로 보이고, 비용이 들어 기본은 꺼져 있다."""
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    step = html.split('id="materials-step"', 1)[1].split("</section>", 1)[0]
+    fold = step.split('<details class="wizard-options">', 1)[1].split("</details>", 1)[0]
+    assert 'id="opt-trends"' in step and 'id="company-row"' in step
+    assert 'id="opt-trends"' not in fold and 'id="company-row"' not in fold
+    assert "checked" not in re.search(r'<input[^>]*id="opt-trends"[^>]*>', step).group()
+
+
 def test_results_show_one_panel_at_a_time():
     """결과를 핵심 탭에서 시작하며 다운로드와 대화는 별도 컨트롤이다."""
     html = (STATIC / "index.html").read_text(encoding="utf-8")
