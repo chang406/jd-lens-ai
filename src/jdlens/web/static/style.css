@@ -221,6 +221,10 @@ q { quotes: "“" "”"; }
 .checklist { list-style: "☐ "; }
 
 /* 회사 알아보기 */
+.company-auto { margin: 2px 0 0; font-size: .9rem; color: var(--muted); }
+.company-auto .btn.text-btn { min-height: 32px; padding-inline: 4px; color: var(--text); text-decoration: underline; }
+.company-fix { margin: 8px 0 0; font-size: .9rem; color: var(--muted); }
+.company-fix .btn.text-btn { min-height: 32px; padding-inline: 4px; color: var(--text); text-decoration: underline; }
 .company-missing { margin: 4px 0 16px; padding: 10px 14px; border: 1px dashed var(--border); border-radius: 8px; }
 .fact-list, .hyp-list { list-style: none; padding: 0; margin: 0; }
 .fact-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted); }
@@ -236,6 +240,10 @@ blockquote { margin: 6px 0 0; padding: 4px 12px; border-left: 3px solid var(--bo
 /* 대화 */
 .chat-log { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 12px; overflow-y: auto; overscroll-behavior: contain; }
 .chat-log:empty { padding: 0; }
+.chat-starters { display: grid; gap: 6px; }
+.chat-starters p { margin: 0 0 2px; font-size: .85rem; }
+.starter-btn { text-align: left; font: inherit; font-size: .92rem; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--paper); color: var(--text); cursor: pointer; }
+.starter-btn:hover { border-color: var(--ink); }
 .msg { border-radius: 10px; padding: 10px 14px; max-width: 100%; }
 .msg-q { background: var(--notice-bg); align-self: flex-end; }
 .msg-a { background: var(--surface-2); }

@@ -209,3 +209,52 @@ def test_heading_like_never_evidence(pe):
     assert is_heading_like("[제품 영역의 주인으로 일합니다]") and not is_heading_like("문제를 [끝까지] 해결합니다")
     for q in ["제품 영역의 주인은?", "주인으로 일하나요?"]:
         assert all(not is_heading_like(p.text_of(i)) for i in answer(q, p, js).sent_ids)
+
+
+def _signal(sid, name, sent, level="strong", tier="required"):
+    from jdlens.models import Signal
+    return Signal(signal_id=sid, name=name, sent_ids=[sent], score=5, level=level, tier=tier)
+
+
+def test_starters_gate_then_missing_signal():
+    """시작 질문: 걸림 조건 → 내 자료에 없는 신호 순서, 모두 그 문장을 근거로 답이 나온다 (A57)."""
+    from jdlens.engine.chat import MAX_STARTERS, starter_questions
+    from jdlens.engine.gates import find_gates
+    from jdlens.models import Diagnosis
+    p = parse_posting((FIX / "posting_wanted_style.txt").read_text(encoding="utf-8"))
+    js = classify(p, load_baseline())
+    gates = find_gates(p, js)
+    assert gates
+    k8s = next(s.sent_id for s in p.sentences if "Kubernetes" in s.text)
+    sig = _signal("S1", "Kubernetes 운영", k8s)
+    diag = [Diagnosis(signal_id="S1", verdict="missing")]
+    qs = starter_questions(p, js, [sig], diag, gates)
+    assert qs[0].startswith(gates[0].label) and qs[1].startswith("Kubernetes 운영")
+    assert 1 <= len(qs) <= MAX_STARTERS
+    assert all(answer(q, p, js).found for q in qs)
+    assert k8s in answer(qs[1], p, js).sent_ids
+    assert qs == starter_questions(p, js, [sig], diag, gates)
+
+
+def test_starters_skip_proven_and_unanswerable(ctx):
+    """내 자료에 있는 신호와 공고에서 답을 못 찾는 질문은 시작 질문이 되지 않는다."""
+    from jdlens.engine.chat import starter_questions
+    from jdlens.models import Diagnosis
+    p, js = ctx
+    sent = next(s.sent_id for s in p.sentences if "Terraform" in s.text)
+    proven = _signal("S1", "Terraform", sent)
+    nowhere = _signal("S2", "양자 컴퓨팅 연구", sent)  # "연구"가 소개 문장의 "연구자"와만 겹친다
+    qs = starter_questions(p, js, [proven, nowhere],
+                           [Diagnosis(signal_id="S1", verdict="proven", line_ids=[1]),
+                            Diagnosis(signal_id="S2", verdict="missing")], [])
+    assert not any(q.startswith(("Terraform", "양자")) for q in qs)
+    assert all(answer(q, p, js).found for q in qs)
+
+
+def test_starters_without_materials_use_signals(ctx):
+    """내 자료가 없으면(진단 없음) 신호를 강도 순으로 묻는다."""
+    from jdlens.engine.chat import starter_questions
+    p, js = ctx
+    sent = next(s.sent_id for s in p.sentences if "Terraform" in s.text)
+    qs = starter_questions(p, js, [_signal("S1", "Terraform", sent, level="medium", tier="preferred")], [], [])
+    assert qs[0] == "Terraform, 꼭 있어야 하나요?" and len(qs) == 3

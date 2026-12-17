@@ -430,6 +430,7 @@
     // 파일을 복사해 칸에 붙여넣기 (글이 함께 있으면 글이 먼저다)
     $(which + "-text").addEventListener("paste", function (ev) {
       var cb = ev.clipboardData;
+      if (which === "posting") setTimeout(advanceOnLink, 0);  // 붙여넣은 글이 칸에 들어간 뒤 본다
       if (!cb || !cb.files || !cb.files.length || cb.getData("text/plain")) return;
       ev.preventDefault();
       addFiles(which, cb.files);
@@ -463,7 +464,7 @@
     var v = $(which + "-text").value;
     if (state.busy || (which === "posting" && state.files.posting.length)) return false;
     if (!link) return !v.trim() && !clip.closed[which];
-    if (clip.used[link]) return false;
+    if (clip.used[link] || which === "materials" && $("posting-text").value.indexOf(link) >= 0) return false;
     return which === "posting" ? !v.trim() : v.indexOf(link) < 0 && linkCount(v) < MAX_LINKS;
   }
 
@@ -523,6 +524,7 @@
     hideClip(which);
     box.dispatchEvent(new Event("input"));
     box.focus();
+    if (which === "posting") advanceOnLink();
   }
 
   function onClipUse(which) {
@@ -557,6 +559,21 @@
     document.addEventListener("visibilitychange", recheck);
   }
 
+  // 공고 칸에 링크 하나만 붙여넣으면 "다음"을 누르지 않아도 내 자료 단계로 넘어간다.
+  // 안내 줄("링크네요…")을 잠깐 보여 준 뒤 넘어가고, 그 사이 칸이 바뀌면 넘어가지 않는다.
+  var ADVANCE_MS = 700;
+  var advanceTimer = null;
+
+  function advanceOnLink() {
+    clearTimeout(advanceTimer);
+    var value = $("posting-text").value;
+    if (!clipLink(value) || state.files.posting.length) return;
+    advanceTimer = setTimeout(function () {
+      if (state.busy || !$("analysis-dialog").open || $("posting-step").hidden || $("posting-text").value !== value) return;
+      setWizardStep("materials");
+    }, ADVANCE_MS);
+  }
+
   /** 상자 밖에 떨어뜨려도 브라우저가 파일을 열며 화면을 떠나지 않게 한다. */
   function guardWindowDrop() {
     var depth = 0;
@@ -573,6 +590,24 @@
 
   function syncOptionRows() {
     show($("company-row"), $("opt-trends").checked && !$("opt-trends").disabled);
+  }
+
+  /** 회사 이름·홈페이지는 대부분 공고에서 찾으니 접어 두고, 적은 값이 있거나 고치려 할 때만 편다. */
+  function showCompanyFields(on) {
+    on = on || !!($("opt-company").value.trim() || $("opt-company-url").value.trim());
+    show($("company-fields"), on);
+    show($("company-auto"), !on);
+    $("company-edit").setAttribute("aria-expanded", on ? "true" : "false");
+  }
+
+  /** 결과에서 회사가 틀렸을 때: 입력은 그대로 두고 내 자료 단계의 회사 칸을 열어 준다. */
+  function fixCompany(focusId) {
+    if (state.busy) return;
+    $("opt-trends").checked = true;
+    syncOptionRows();
+    showCompanyFields(true);
+    openWizard("materials");
+    $(focusId).focus();
   }
 
   function updateAnalyzeLabel() {
@@ -694,6 +729,7 @@
     renderFiles("materials");
     $("opt-company").value = "";
     $("opt-company-url").value = "";
+    showCompanyFields(false);
     hideClip("posting");
     hideClip("materials");
     updateCount();
@@ -733,6 +769,8 @@
     $("posting-indicator").setAttribute("aria-current", isPosting ? "step" : "false");
     $("materials-indicator").setAttribute("aria-current", isPosting ? "false" : "step");
     $("wizard-title").textContent = isPosting ? "어떤 공고를 볼까요?" : "내 자료를 추가할까요?";
+    if (!isPosting) $("wizard-options").open = true;  // 내 자료 단계에서는 옵션을 펼쳐 두고 바로 고르게 한다
+    if (isPosting) clearTimeout(advanceTimer);
     updateAnalyzeLabel();
     $("wizard-fields").scrollTop = 0;
     $("wizard-title").focus({ preventScroll: true });
@@ -927,6 +965,7 @@
     function landed(part) { return !before || isPending(before, part) !== isPending(report, part); }
     var last = !(report.pending || []).length;
     state.report = report;
+    if (!$("chat-card").hidden) renderStarters();
     if (report.mode) setMode(report.mode === "ai" ? "ai" : state.mode);
     show($("dl-error"), false);
     ["dl-md", "dl-json", "pdf-btn"].forEach(function (id) { $(id).disabled = !last; });
@@ -1512,7 +1551,8 @@
     if (!prof) return;
     if (!prof.site_url) {
       box.appendChild(el("p", { className: "company-missing" },
-        "회사 공식 사이트를 찾지 못했어요. 옵션의 '회사 홈페이지'에 주소를 적고 다시 분석하면 읽어 볼게요."));
+        "회사 공식 사이트를 찾지 못했어요. ",
+        el("button", { type: "button", className: "btn text-btn", onclick: function () { fixCompany("opt-company-url"); } }, "홈페이지 주소 적기")));
     }
     function notes(kind) { return (prof.notes || []).filter(function (n) { return n.kind === kind; }); }
     function noteItem(n, cls) {
@@ -1530,6 +1570,10 @@
       return list.length ? coPanel(k[1], list.map(function (n) { return noteItem(n); })) : null;
     }).filter(Boolean);
     if (small.length) box.appendChild(el("div", { className: "co-grid" }, small));
+    if (prof.site_url) {
+      box.appendChild(el("p", { className: "company-fix" }, "찾은 회사가 다른가요? ",
+        el("button", { type: "button", className: "btn text-btn", onclick: function () { fixCompany("opt-company"); } }, "회사 바꾸기")));
+    }
     (prof.posts || []).forEach(function (p, i) {
       var chips = (p.signal_ids || []).map(function (sid) { return signalChip(report, sid); });
       var story = p.problem && p.solution
@@ -1657,7 +1701,25 @@
 
   // ---------------------------------------------------------------- 대화
 
+  /** 대화가 비어 있으면 시작 질문 버튼을 보인다. 질문은 엔진이 답을 찾는 것만 서버가 골라 준다 (A57). */
+  function renderStarters() {
+    var log = $("chat-log");
+    if (log.querySelector(".msg")) return;
+    clear(log);
+    var qs = (state.report && state.report.chat_starters) || [];
+    if (!qs.length) return;
+    log.appendChild(el("div", { className: "chat-starters", id: "chat-starters" },
+      el("p", { className: "muted" }, "이런 걸 물어볼 수 있어요"),
+      qs.map(function (q) {
+        return el("button", { type: "button", className: "starter-btn", onclick: function () {
+          $("chat-input").value = q;
+          $("chat-form").requestSubmit();
+        } }, q);
+      })));
+  }
+
   function setChatOpen(open, focus) {
+    if (open) renderStarters();
     show($("chat-card"), open);
     $("chat-toggle").setAttribute("aria-expanded", String(open));
     if (focus) $(open ? "chat-input" : "chat-toggle").focus({ preventScroll: true });
@@ -1682,6 +1744,8 @@
     var btn = $("chat-btn");
     btn.disabled = true;
     var log = $("chat-log");
+    var starters = $("chat-starters");
+    if (starters) log.removeChild(starters);
     log.appendChild(el("div", { className: "msg msg-q" }, el("span", { className: "who" }, "질문"), q));
     var pending = el("div", { className: "msg msg-a pending" }, el("span", { className: "ico-loupe", "aria-hidden": "true" }), " 공고를 훑어보는 중…");
     log.appendChild(pending);
@@ -1805,6 +1869,7 @@
     $("cancel-analysis").addEventListener("click", cancelAnalysis);
     $("opt-proposals").addEventListener("change", syncOptionRows);
     $("opt-trends").addEventListener("change", syncOptionRows);
+    $("company-edit").addEventListener("click", function () { showCompanyFields(true); $("opt-company").focus(); });
     $("analyze-form").addEventListener("submit", onSubmit);
     resultTabs().forEach(function (tab) {
       tab.addEventListener("click", function () { activateResultTab(tab); });

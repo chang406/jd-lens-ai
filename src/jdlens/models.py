@@ -347,5 +347,6 @@ class Report(BaseModel):
     pending: list[str] = Field(
         default_factory=list, description="아직 만드는 중인 부분: signals, materials, company, trends, proposals, rewrites. 다 끝난 리포트는 비어 있다 (A46)")
     brief: Brief | None = Field(default=None, description="첫 화면 요약. 검증을 마친 결과로만 만든다")
+    chat_starters: list[str] = Field(default_factory=list, description="대화창 시작 질문. 엔진이 답을 찾는 질문만 (A57)")
     material_sources: list[MaterialSource] = Field(default_factory=list, description="내 자료 읽기 상태")
     company: str | None = Field(default=None, max_length=100, description="동향 검색에 쓴 회사 이름 (직접 입력 또는 공고에서 찾음)")

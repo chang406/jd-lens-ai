@@ -558,7 +558,7 @@ def test_company_option_is_not_folded_and_starts_off():
     """회사 알아보기는 접힌 옵션 밖에서 바로 보이고, 비용이 들어 기본은 꺼져 있다."""
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     step = html.split('id="materials-step"', 1)[1].split("</section>", 1)[0]
-    fold = step.split('<details class="wizard-options">', 1)[1].split("</details>", 1)[0]
+    fold = step.split('<details id="wizard-options" class="wizard-options">', 1)[1].split("</details>", 1)[0]
     assert 'id="opt-trends"' in step and 'id="company-row"' in step
     assert 'id="opt-trends"' not in fold and 'id="company-row"' not in fold
     assert "checked" not in re.search(r'<input[^>]*id="opt-trends"[^>]*>', step).group()
@@ -771,3 +771,21 @@ def test_clipboard_link_offer():
     clip_code = js.split("var clip = ")[1].split("function guardWindowDrop")[0]
     assert "/api/" not in clip_code and "fetch(" not in clip_code and "console." not in clip_code
     assert 'addEventListener("focus"' in clip_code and "visibilitychange" in clip_code
+
+
+def test_link_paste_advances_and_company_folds():
+    """공고 칸에 링크만 붙여넣으면 내 자료 단계로, 그 단계는 옵션을 펼쳐 두고 회사 칸은 접어 둔다."""
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    adv = js.split("function advanceOnLink")[1].split("function guardWindowDrop")[0]
+    assert "clipLink(value)" in adv and '$("posting-text").value !== value' in adv and 'setWizardStep("materials")' in adv
+    assert 'setTimeout(advanceOnLink, 0)' in js and '$("wizard-options").open = true' in js
+    fields = html.split('id="company-fields"', 1)[1].split("</div>", 1)[0]
+    assert re.match(r'\s*hidden>', fields) and 'id="opt-company"' in fields and 'id="opt-company-url"' in fields
+    assert 'id="company-edit"' in html and "function fixCompany" in js and "회사 바꾸기" in js
+
+
+def test_chat_starters_render_as_buttons():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    body = js.split("function renderStarters")[1].split("function setChatOpen")[0]
+    assert "chat_starters" in body and 'log.querySelector(".msg")' in body and "requestSubmit" in body

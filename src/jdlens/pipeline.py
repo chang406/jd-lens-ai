@@ -27,6 +27,7 @@ from jdlens.ai.provider import LLMProvider, NullProvider, WebTools
 from jdlens.ai.site import posting_sites
 from jdlens.engine.baseline import Baseline, load_baseline
 from jdlens.engine.classify import classify, looks_like_posting
+from jdlens.engine.chat import starter_questions
 from jdlens.engine.diagnose import coverage as engine_coverage
 from jdlens.engine.diagnose import diagnose as engine_diagnose
 from jdlens.engine.gates import find_gates
@@ -386,6 +387,7 @@ def analyze(
         )
         report = apply(report, verify(report, ctx))
         report.brief = make_brief(report)
+        report.chat_starters = _starters(report)
         return report
 
     if runner is None:
@@ -702,10 +704,18 @@ def reverify(report: Report, *, baseline: Baseline | None = None) -> Report:
     if added:
         r.notices = _dedupe([*r.notices, REVERIFY_NOTICE.format(n=added)])
     r.brief = make_brief(r)  # 클라이언트가 보낸 요약은 믿지 않고 다시 만든다
+    r.chat_starters = _starters(r)
     return r
 
 
 # ---------------------------------------------------------------- 대화 (F6)
+def _starters(report: Report) -> list[str]:
+    """시작 질문은 신호·진단이 다 나온 뒤에만 만든다 (중간 결과에서 바뀌며 깜빡이지 않게)."""
+    if "signals" in report.pending or "materials" in report.pending:
+        return []
+    return starter_questions(report.posting, report.judgements, report.signals, report.diagnoses, report.gates)
+
+
 
 
 def chat(
