@@ -105,6 +105,7 @@ docker compose up
 | `JDLENS_ACCESS_PASSWORD` | (없음) | 설정하면 `/healthz`를 뺀 모든 경로에 접속 비밀번호(HTTP Basic)를 건다. 지인에게 임시 주소로 공유할 때 사용 |
 | `JDLENS_ACCESS_USER` | `jdlens` | 접속 비밀번호의 아이디 |
 | `JDLENS_DATA_DIR` | `../jd-lens-data` | 평가·테스트용 자료 폴더. 앱은 쓰지 않음 |
+| `JDLENS_TRENDS_FOCUS` | `true` | 회사 동향 요약에 기사의 관련 문단만 보낸다. `false`면 앞에서부터 잘라 보낸다 (비교 실행용, A58). 단계마다 숫자만 담은 `jdlens.trace` 로그 줄이 남는다 |
 | `JDLENS_DEV_MODE` | `false` | `true`면 화면에 AI/기본 모드 표시, 사용량(토큰·비용) 표, AI 단계 실패 이유를 보인다 (개발자용) |
 
 ## 사용 방법
