@@ -972,3 +972,16 @@ a.sig-chip:hover { box-shadow: 0 0 0 2px var(--ink); }
 .co-tile:hover { box-shadow: 0 0 0 2px var(--ink); }
 .co-tile span { color: var(--muted); font-size: .86rem; }
 .co-tile .co-tile-host { font-size: .78rem; }
+
+/* ---- 필수 / 업무 / 우대 구분 (F13, DECISION A54): 강도 배지(둥근 알약)와 겹치지 않게 네모난 테두리형 ---- */
+.tier-badge { display: inline-block; font-size: .72rem; font-weight: 800; line-height: 1; padding: 3px 6px; border-radius: 4px; border: 1.5px solid currentColor; background: transparent; white-space: nowrap; vertical-align: 2px; margin-left: 8px; letter-spacing: .02em; }
+.tier-required { color: var(--strong); }
+.tier-duties { color: var(--text); }
+.tier-preferred { color: var(--muted); border-style: dashed; }
+.signal-head .tier-badge { margin-left: 0; }
+.result-point > .tier-badge { margin: 0 0 6px; }
+.diag-head h5 .tier-badge { font-size: .7rem; }
+.check-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.check-status { flex: none; font-size: .78rem; font-weight: 700; color: var(--proven); }
+.check-missing .check-status { color: var(--muted); }
+.check-tier-preferred h5 { color: var(--muted); }

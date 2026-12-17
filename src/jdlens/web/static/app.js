@@ -15,6 +15,10 @@
   var GATE_KIND = { experience: "경력", education: "학력", other: "조건" };
   var SECTION = { intro: "회사·팀 소개", duties: "주요 업무", required: "자격 요건", preferred: "우대 사항", etc: "기타" };
   var SECTION_ORDER = ["intro", "duties", "required", "preferred", "etc"];
+  // 필수/우대 구분 (F13): 근거 문장 섹션 중 가장 무거운 것. 소개·기타는 배지 없음.
+  var TIER = { required: "필수", duties: "업무", preferred: "우대" };
+  var TIER_ORDER = ["required", "duties", "preferred", "intro", "etc"];
+  var REQ_GROUP = { required: "필수 요건", duties: "주요 업무", preferred: "우대 사항" };
   var BREAKDOWN = {
     emphasis: "강조 표현이 있습니다",
     position: "회사·팀 소개 또는 주요 업무에 나옵니다",
@@ -163,6 +167,23 @@
   }
 
   /** 판정 태그: 아이콘(✓ · 반원 · 점선 원)과 글자. 색만으로 구분하지 않는다. 누르는 기능은 없다 (A47). */
+  function tierRank(tier) {
+    var i = TIER_ORDER.indexOf(tier);
+    return i < 0 ? TIER_ORDER.length : i;
+  }
+
+  function tierBadge(tier) {
+    var label = TIER[tier];
+    return label ? el("span", { className: "tier-badge tier-" + tier, title: SECTION[tier] + "에 나온 요구" }, label) : null;
+  }
+
+  function byTier(list, tierOf) {
+    // 안정 정렬: 같은 구분 안에서는 원래 순서
+    return list.map(function (x, i) { return { x: x, i: i, r: tierRank(tierOf(x)) }; })
+      .sort(function (a, b) { return a.r - b.r || a.i - b.i; })
+      .map(function (o) { return o.x; });
+  }
+
   function verdictTag(verdict, count) {
     var v = VERDICT[verdict] ? verdict : "missing";
     return el("span", { className: "v-tag v-" + v }, el("span", { className: "v-ico", "aria-hidden": "true" }),
@@ -950,7 +971,7 @@
       var signal = signalById(report, point.signal_id);
       var quote = ((signal && signal.sent_ids) || []).map(function (id) { return sentText(report, id); }).find(Boolean);
       list.appendChild(el("li", { className: "result-point" },
-        quote === point.name ? null : el("h4", null, point.name),
+        quote === point.name ? tierBadge(point.tier) : el("h4", null, point.name, tierBadge(point.tier)),
         quote ? el("q", { className: "result-quote" }, quote) : null));
     });
     if (!points.length) list.appendChild(el("li", { className: "muted" }, "뚜렷한 신호를 찾지 못했어요."));
@@ -978,7 +999,7 @@
       var q = sig ? sentText(report, sig.sent_ids[0]) : null;
       if (q && q.length > 90) q = q.slice(0, 89) + "…";
       sigs.appendChild(el("div", { className: "op-sig" },
-        el("strong", null, (pt.level === "strong" ? "■■■ " : "■■□ ") + pt.name),
+        el("strong", null, (pt.level === "strong" ? "■■■ " : "■■□ ") + pt.name + (TIER[pt.tier] ? " [" + TIER[pt.tier] + "]" : "")),
         sig && sig.meaning ? el("p", null, el("b", null, "의미 "), sig.meaning) : el("p", null, pt.reason || ""),
         sig && sig.action ? el("p", { className: "op-do" }, el("b", null, "할 일 "), sig.action) : null,
         q ? el("blockquote", null, "근거: " + q) : null));
@@ -1052,7 +1073,8 @@
       },
         el("div", { className: "signal-head" },
           el("span", { className: "lv-badge " + (s.level === "strong" ? "lv-strong" : "lv-medium") }, LEVEL[s.level] || "보통"),
-          el("h4", null, el("span", { className: "mark" + (s.level === "strong" ? "" : " mark-medium") }, s.name))),
+          el("h4", null, el("span", { className: "mark" + (s.level === "strong" ? "" : " mark-medium") }, s.name)),
+          tierBadge(s.tier)),
         guideLines(s),
         el("details", { className: "evidence-fold" },
           el("summary", null, "근거 보기 (" + quotes.childNodes.length + "문장)"),
@@ -1225,9 +1247,10 @@
     });
     var listBox = $("diagnosis-list");
     clear(listBox);
-    diags.forEach(function (d) {
+    function sigTier(d) { var s = signalById(report, d.signal_id); return s ? s.tier : "etc"; }
+    byTier(diags, sigTier).forEach(function (d) {
       listBox.appendChild(el("li", { className: "diag" },
-        el("div", { className: "diag-head" }, el("h5", null, signalName(report, d.signal_id)), verdictTag(d.verdict)),
+        el("div", { className: "diag-head" }, el("h5", null, signalName(report, d.signal_id), tierBadge(sigTier(d))), verdictTag(d.verdict)),
         d.note ? el("p", { className: "diag-note" }, leadText(d.note, d.focus)) : null,
         materialLines(report, d.line_ids),
         d.gap ? el("p", { className: "diag-gap" }, el("span", { className: "gap-label" }, "보강할 점"), el("span", null, d.gap)) : null));
@@ -1238,24 +1261,33 @@
     var box = $("checks");
     clear(box);
     show($("checks-empty"), !checks.length);
-    $("checks-empty").textContent = "자격 요건에서 확인할 공통 요건을 찾지 못했습니다.";
+    $("checks-empty").textContent = "자격 요건·주요 업무·우대 사항에서 확인할 공통 요건을 찾지 못했습니다.";
     if (!checks.length) return;
-    var found = checks.filter(function (c) { return c.status === "found"; });
-    var missing = checks.filter(function (c) { return c.status !== "found"; });
-    function group(title, cls, list, withLines) {
+    // 필수 요건 → 주요 업무 → 우대 사항 묶음 (F13). 묶음 안에서는 보임 → 안 보임.
+    function group(tier, list) {
       var ul = el("ul", { className: "check-list" });
-      list.forEach(function (c) {
+      var found = list.filter(function (c) { return c.status === "found"; });
+      found.concat(list.filter(function (c) { return c.status !== "found"; })).forEach(function (c) {
+        var ok = c.status === "found";
         var src = sentText(report, c.sent_id);
-        ul.appendChild(el("li", { className: "check " + cls },
-          el("strong", null, c.item),
+        ul.appendChild(el("li", { className: "check " + (ok ? "check-found" : "check-missing") },
+          el("div", { className: "check-head" },
+            el("strong", null, c.item),
+            el("span", { className: "check-status" }, ok ? "내 자료에 보임" : "안 보임")),
           src !== null ? el("p", { className: "check-src" }, el("span", { className: "section-tag" }, "공고: "), el("q", null, src)) : null,
-          withLines ? materialLines(report, c.line_ids) : null));
+          ok ? materialLines(report, c.line_ids) : null));
       });
-      return el("div", { className: "check-group" }, el("h5", null, title + " (" + list.length + "개)"), ul);
+      return el("div", { className: "check-group check-tier-" + tier },
+        el("h5", null, (REQ_GROUP[tier] || SECTION[tier] || tier) + " (" + list.length + "개 중 " + found.length + "개 보임)"), ul);
     }
-    if (found.length) box.appendChild(group("내 자료에 보이는 것", "check-found", found, true));
-    if (missing.length) box.appendChild(group("내 자료에 안 보이는 것", "check-missing", missing, false));
-    box.classList.toggle("one", !missing.length || !found.length);
+    var groups = 0;
+    TIER_ORDER.forEach(function (tier) {
+      var list = checks.filter(function (c) { return (c.tier || "required") === tier; });
+      if (!list.length) return;
+      box.appendChild(group(tier, list));
+      groups += 1;
+    });
+    box.classList.toggle("one", groups < 2);
   }
 
   function renderProposals(report) {
