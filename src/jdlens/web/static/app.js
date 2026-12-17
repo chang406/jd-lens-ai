@@ -1251,10 +1251,10 @@
       var k = groupKey(d);
       if (keys.length > 1 && k !== lastKey) {
         var n = sorted.filter(function (x) { return groupKey(x) === k; }).length;
-        listBox.appendChild(el("li", { className: "diag-group" }, (REQ_GROUP[k] || "그 밖의 내용") + "에서 나온 신호 " + n + "개"));
+        listBox.appendChild(el("li", { className: "diag-group step-head" }, (REQ_GROUP[k] || "그 밖의 내용") + "에서 나온 신호 " + n + "개"));
       }
       lastKey = k;
-      listBox.appendChild(el("li", { className: "diag" },
+      listBox.appendChild(el("li", { className: "diag" + (keys.length > 1 ? " step-item" : "") },
         el("div", { className: "diag-head" }, el("h5", null, signalName(report, d.signal_id)), verdictTag(d.verdict)),
         d.note ? el("p", { className: "diag-note" }, leadText(d.note, d.focus)) : null,
         materialLines(report, d.line_ids),
@@ -1283,7 +1283,7 @@
           ok ? materialLines(report, c.line_ids) : null));
       });
       return el("div", { className: "check-group check-tier-" + tier },
-        el("h5", null, (REQ_GROUP[tier] || SECTION[tier] || tier) + " (" + list.length + "개 중 " + found.length + "개 보임)"), ul);
+        el("h5", { className: "step-head" }, (REQ_GROUP[tier] || SECTION[tier] || tier) + " (" + list.length + "개 중 " + found.length + "개 보임)"), ul);
     }
     var groups = 0;
     TIER_ORDER.forEach(function (tier) {

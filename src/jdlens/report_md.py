@@ -228,10 +228,11 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
         # 배지 대신 묶음 제목: 신호의 강도 표시와 한 줄에 섞지 않는다 (A54).
         diags = sorted(report.diagnoses, key=lambda d: tier_rank(sig_tier.get(d.signal_id, "etc")))
         keys = [group_of(sig_tier.get(d.signal_id, "etc")) for d in diags]
-        last = None
+        last, step = None, 0
         for d, key in zip(diags, keys):
             if len(set(keys)) > 1 and key != last:
-                w(f"**{key}에서 나온 신호 {keys.count(key)}개**")
+                step += 1  # 채울 순서 번호 (화면의 ①②③과 같다)
+                w(f"**{step}. {key}에서 나온 신호 {keys.count(key)}개**")
                 w("")
             last = key
             name = sig_name.get(d.signal_id, d.signal_id)
@@ -259,12 +260,12 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
         w(f"공통 요건 {len(report.requirement_checks)}개 중 {len(found)}개가 내 자료에 보여요.")
         w("")
         # 필수 요건 → 주요 업무 → 우대 사항 묶음 (F13). 묶음 안에서는 보임 → 안 보임.
-        for tier in TIER_ORDER:
+        tiers = [t for t in TIER_ORDER if any(c.tier == t for c in report.requirement_checks)]
+        for step, tier in enumerate(tiers, 1):
             group = [c for c in report.requirement_checks if c.tier == tier]
-            if not group:
-                continue
             seen = sum(1 for c in group if c.status == "found")
-            w(f"### {REQ_GROUP_LABELS.get(tier, SECTION_LABELS.get(tier, tier))} ({len(group)}개 중 {seen}개 보임)")
+            num = f"{step}. " if len(tiers) > 1 else ""
+            w(f"### {num}{REQ_GROUP_LABELS.get(tier, SECTION_LABELS.get(tier, tier))} ({len(group)}개 중 {seen}개 보임)")
             w("")
             for c in sorted(group, key=lambda c: c.status != "found"):
                 text = report.posting.text_of(c.sent_id)

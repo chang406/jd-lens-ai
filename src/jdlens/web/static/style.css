@@ -981,3 +981,10 @@ a.sig-chip:hover { box-shadow: 0 0 0 2px var(--ink); }
 .check-status { flex: none; font-size: .78rem; font-weight: 700; color: var(--proven); }
 .check-missing .check-status { color: var(--muted); }
 .check-tier-preferred h5 { color: var(--muted); }
+/* 채울 순서: 묶음 제목에 ①②③ 번호와, 같은 묶음 항목을 잇는 세로선 (설명 문장 없이 순서를 읽게) */
+#diagnosis-list, #checks { counter-reset: step; }
+.step-head { counter-increment: step; display: flex; align-items: center; gap: 8px; }
+.step-head::before { content: counter(step); flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--paper); font-size: .78rem; font-weight: 800; line-height: 1; }
+#checks.one .step-head::before { content: none; }
+.diag.step-item { margin-left: 10px; padding-left: 20px; border-left: 2px solid var(--border); border-top: 0; }
+.diag-group.step-head { color: var(--text); margin-top: 18px; }

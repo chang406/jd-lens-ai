@@ -111,10 +111,9 @@ def test_markdown_groups_by_tier():
     # 강도 표시와 섞지 않게 배지는 없고, 진단은 묶음 제목으로 나눈다
     heads = [ln for ln in md.splitlines() if ln.startswith("### S") or ln.startswith("- 강함") or ln.startswith("- 보통")]
     assert heads and not any("[주요 업무]" in ln or "[우대]" in ln or "[필수]" in ln for ln in heads)
-    assert "**주요 업무에서 나온 신호 1개**" in md and "**우대 사항에서 나온 신호 1개**" in md
-    assert "### 필수 요건" in md and "### 우대 사항" in md
-    # 공통 요건 묶음 순서: 필수 → 업무 → 우대
-    assert md.index("### 필수 요건") < md.index("### 주요 업무") < md.index("### 우대 사항")
+    assert "**1. 주요 업무에서 나온 신호 1개**" in md and "**2. 우대 사항에서 나온 신호 1개**" in md
+    # 공통 요건 묶음 순서(채울 순서 번호): 필수 → 업무 → 우대
+    assert md.index("### 1. 필수 요건") < md.index("### 2. 주요 업무") < md.index("### 3. 우대 사항")
     # 진단도 필수 → 업무 → 우대 순
     diag = md[md.index("## 내 자료 진단"):]
     order = [s.signal_id for s in sorted(r.signals, key=lambda s: tier_rank(s.tier))]
