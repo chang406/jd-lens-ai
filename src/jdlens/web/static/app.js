@@ -9,7 +9,7 @@
   var LEVEL = { strong: "강함", medium: "보통" };
   var CLS = { unique: "고유", common: "공통", info: "정보" };
   // 판정은 "자료에 근거 문장이 보이는가"만 본다: 실력 평가처럼 읽히지 않게 쓴다 (A47)
-  var VERDICT = { proven: "자료에 있음", partial: "일부만 있음", missing: "자료에 없음" };
+  var VERDICT = { proven: "내 자료에 있음", partial: "일부만 있음", missing: "내 자료에 없음" };
   var LINES_SHOWN = 2; // 근거 줄은 이만큼만 먼저 보이고 나머지는 접는다
   var HIRING_KIND = { entry: "지원 자격", employment: "고용 형태" };
   var GATE_KIND = { experience: "경력", education: "학력", other: "조건" };
