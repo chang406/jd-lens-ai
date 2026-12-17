@@ -22,7 +22,7 @@ import re
 from jdlens.engine.baseline import has_hangul, load_baseline, normalize
 from jdlens.engine.classify import content_tokens, strip_bullet
 from jdlens.engine.signals import topic_units
-from jdlens.models import SECTION_LABELS, ChatAnswer, Posting, SentenceJudgement
+from jdlens.models import SECTION_LABELS, ChatAnswer, Diagnosis, Gate, Posting, SentenceJudgement, Signal
 
 K1 = 1.5
 B = 0.75
@@ -357,3 +357,45 @@ def answer(
         frame = intents[0][2] if intents else "질문과 가장 관련 있는 내용을 공고에서 찾았어요."
     text = f"{prefix}{frame} 근거 문장은 {_where(ids, smap)} 항목에 있어요. 아래 문장을 확인해 주세요."
     return ChatAnswer(question=question, answer=text, sent_ids=ids, found=True)
+
+
+# ---------------------------------------------------------------- 시작 질문 (A57)
+MAX_STARTERS = 3
+_TIER_RANK = {"required": 0, "duties": 1, "preferred": 2, "intro": 3, "etc": 4}
+_FALLBACK_STARTERS = ("근무 형태는 어떻게 되나요?", "이 공고는 어떤 사람을 원하나요?", "우대 사항은 뭐예요?", "주요 업무는 뭐예요?")
+
+
+def starter_questions(
+    posting: Posting,
+    judgements: list[SentenceJudgement] | None,
+    signals: list[Signal],
+    diagnoses: list[Diagnosis],
+    gates: list[Gate],
+) -> list[str]:
+    """대화창을 처음 열면 보일 질문. 걸림 조건 → 내 자료에 없거나 일부만 있는 신호 → 일반 질문 순서.
+
+    이 엔진이 공고에서 답을 찾고, 그 근거가 걸림 조건·신호 자신의 문장을 가리키는 질문만 남긴다.
+    같은 입력이면 같은 질문이다.
+    """
+    # (질문, 답의 근거가 이 문장 중 하나를 가리켜야 한다 — 없으면 None)
+    cands: list[tuple[str, set[str] | None]] = [(f"{g.label} 조건, 꼭 맞춰야 하나요?", set(g.sent_ids)) for g in gates]
+    verdict = {d.signal_id: d.verdict for d in diagnoses}
+    # 내 자료가 없으면 진단이 없으니 신호 전부를 강도 순으로 본다
+    weak = [s for s in signals if not diagnoses or verdict.get(s.signal_id) in ("missing", "partial")]
+    weak.sort(key=lambda s: (verdict.get(s.signal_id) == "partial", s.level != "strong", _TIER_RANK.get(s.tier, 9), -s.score))
+    cands.extend((f"{s.name}, 꼭 있어야 하나요?", set(s.sent_ids)) for s in weak)
+    cands.extend((q, None) for q in _FALLBACK_STARTERS)
+    out: list[str] = []
+    seen_ids: set[tuple[str, ...]] = set()
+    for q, must in cands:
+        if len(out) >= MAX_STARTERS or q in out or len(q) > 80:
+            continue
+        ans = answer(q, posting, judgements)
+        key = tuple(ans.sent_ids)
+        if not ans.found or key in seen_ids:  # 같은 문장을 가리키는 질문은 하나만
+            continue
+        if must is not None and not must & set(ans.sent_ids):  # 낱말 조각만 겹친 엉뚱한 답은 버린다
+            continue
+        seen_ids.add(key)
+        out.append(q)
+    return out

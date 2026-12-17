@@ -128,6 +128,15 @@ def test_analyze_accepts_posting():
     assert r.posting is posting or r.posting == posting
 
 
+def test_report_has_chat_starters():
+    """다 끝난 리포트에는 대화 시작 질문이 붙고, 진행 중인 리포트에는 없다 (A57)."""
+    r = analyze_text(TEXT_A, materials_text="Python 프로젝트 1년", today=TODAY)
+    assert 1 <= len(r.chat_starters) <= 3 and not r.pending
+    partial = r.model_copy(update={"pending": ["signals"]})
+    from jdlens.pipeline import _starters
+    assert _starters(partial) == []
+
+
 # ------------------------------------------------------------------ 회사 이름
 
 
