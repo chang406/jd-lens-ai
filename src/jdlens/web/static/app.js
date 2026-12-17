@@ -16,7 +16,7 @@
   var SECTION = { intro: "회사·팀 소개", duties: "주요 업무", required: "자격 요건", preferred: "우대 사항", etc: "기타" };
   var SECTION_ORDER = ["intro", "duties", "required", "preferred", "etc"];
   // 필수/우대 구분 (F13): 근거 문장 섹션 중 가장 무거운 것. 소개·기타는 배지 없음.
-  var TIER = { required: "필수", duties: "업무", preferred: "우대" };
+  var TIER = { required: "필수", duties: "주요 업무", preferred: "우대" };
   var TIER_ORDER = ["required", "duties", "preferred", "intro", "etc"];
   var REQ_GROUP = { required: "필수 요건", duties: "주요 업무", preferred: "우대 사항" };
   var BREAKDOWN = {

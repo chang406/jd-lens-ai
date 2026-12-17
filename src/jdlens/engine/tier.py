@@ -13,7 +13,7 @@ from jdlens.models import Posting, Signal, Tier
 TIER_ORDER: tuple[Tier, ...] = ("required", "duties", "preferred", "intro", "etc")
 _RANK = {t: i for i, t in enumerate(TIER_ORDER)}
 # 화면·Markdown 배지. 소개·기타는 배지 없음.
-TIER_LABELS: dict[str, str] = {"required": "필수", "duties": "업무", "preferred": "우대"}
+TIER_LABELS: dict[str, str] = {"required": "필수", "duties": "주요 업무", "preferred": "우대"}
 
 
 def tier_rank(tier: str) -> int:
