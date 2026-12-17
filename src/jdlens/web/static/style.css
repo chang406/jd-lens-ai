@@ -972,3 +972,17 @@ a.sig-chip:hover { box-shadow: 0 0 0 2px var(--ink); }
 .co-tile:hover { box-shadow: 0 0 0 2px var(--ink); }
 .co-tile span { color: var(--muted); font-size: .86rem; }
 .co-tile .co-tile-host { font-size: .78rem; }
+
+/* ---- 필수 / 주요 업무 / 우대 구분 (F13, DECISION A54): 배지 대신 묶음 제목. 강도 배지와 한 줄에 섞지 않는다 ---- */
+.diag-group { margin-top: 10px; padding-top: 6px; font-size: .85rem; font-weight: 800; color: var(--muted); letter-spacing: .02em; }
+.diag-group:first-child { margin-top: 0; padding-top: 0; }
+.diag-group + .diag { border-top: 0; padding-top: 4px; }
+.check-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+.check-tier-preferred h5 { color: var(--muted); }
+/* 채울 순서: 묶음 제목에 ①②③ 번호와, 같은 묶음 항목을 잇는 세로선 (설명 문장 없이 순서를 읽게) */
+#diagnosis-list, #checks { counter-reset: step; }
+.step-head { counter-increment: step; display: flex; align-items: center; gap: 8px; }
+.step-head::before { content: counter(step); flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: var(--paper); font-size: .78rem; font-weight: 800; line-height: 1; }
+#checks.one .step-head::before { content: none; }
+.diag.step-item { margin-left: 10px; padding-left: 20px; border-left: 2px solid var(--border); border-top: 0; }
+.diag-group.step-head { color: var(--text); margin-top: 18px; }

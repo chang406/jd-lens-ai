@@ -36,6 +36,7 @@ from jdlens.engine.materials import load_materials
 from jdlens.engine.propose import propose as engine_propose
 from jdlens.engine.requirements import check_requirements
 from jdlens.engine.signals import build_signals, score_group
+from jdlens.engine.tier import assign_tiers
 from jdlens.intake.capture import (
     Capture, apply_bounds, check_bounds, engine_bounds, mask_light, needs_trim, normalize_paste, number_lines,
 )
@@ -388,7 +389,7 @@ def analyze(
         return report
 
     if runner is None:
-        signals = fill_guides(signals, posting)
+        signals = assign_tiers(fill_guides(signals, posting), posting)
         if materials is not None:
             diagnoses = engine_diagnose(signals, posting, materials, baseline)
         if options.want_proposals and signals:
@@ -439,7 +440,7 @@ def analyze(
                 ),
                 signals,
             )
-            signals = fill_guides(signals, posting)
+            signals = assign_tiers(fill_guides(signals, posting), posting)
             pending.remove("signals")
             if not signals:  # 검증에서 모두 빠졌다: 신호에 기대는 단계는 할 일이 없다
                 pending = [p for p in pending if p in ("company", "trends")]
@@ -682,7 +683,7 @@ def reverify(report: Report, *, baseline: Baseline | None = None) -> Report:
         if level is not None:
             sg.level = level  # type: ignore[assignment]
         kept.append(sg)
-    r.signals = fill_guides(kept, r.posting)
+    r.signals = assign_tiers(fill_guides(kept, r.posting), r.posting)
     ctx = VerifyContext(
         posting=r.posting,
         judgements=r.judgements,

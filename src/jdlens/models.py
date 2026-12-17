@@ -14,6 +14,8 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 SectionName = Literal["intro", "duties", "required", "preferred", "etc"]
+# 신호·공통 요건의 구분 (F13, A54): 근거 문장 섹션 중 무게가 가장 큰 것. 이름은 섹션과 같다.
+Tier = Literal["required", "duties", "preferred", "intro", "etc"]
 SentenceClass = Literal["info", "common", "unique"]
 SignalLevel = Literal["strong", "medium"]
 Verdict = Literal["proven", "partial", "missing"]
@@ -96,6 +98,7 @@ class Signal(BaseModel):
     named_by: Literal["engine", "ai"] = "engine"
     meaning: str = Field(default="", max_length=200, description="이 신호가 뜻하는 것 (한 문장)")
     action: str = Field(default="", max_length=200, description="지원자가 할 일 (한 문장)")
+    tier: Tier = Field(default="etc", description="필수/업무/우대 구분. 코드가 sent_ids 섹션으로 정한다 (F13)")
 
 
 # ---------------- F4 내 자료 ----------------
@@ -158,6 +161,7 @@ class RequirementCheck(BaseModel):
     item: str = Field(description="일치한 기준선 항목 이름")
     status: Literal["found", "not_found"]
     line_ids: list[int] = Field(default_factory=list)
+    tier: Tier = Field(default="required", description="문장 섹션 (F13)")
 
 
 # ---------------- F5 포폴 제안 / F8 고쳐 쓰기 ----------------
@@ -288,6 +292,7 @@ class BriefPoint(BaseModel):
     level: SignalLevel
     reason: str = Field(description="왜 이 공고만의 신호인지 한 줄 (근거 문장 수와 판단 이유, 점수 숫자 없음)")
     verdict: Verdict | None = Field(default=None, description="내 자료가 있으면 그 신호의 판정")
+    tier: Tier = "etc"
 
 
 class Brief(BaseModel):

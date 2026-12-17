@@ -9,12 +9,15 @@
   var LEVEL = { strong: "강함", medium: "보통" };
   var CLS = { unique: "고유", common: "공통", info: "정보" };
   // 판정은 "자료에 근거 문장이 보이는가"만 본다: 실력 평가처럼 읽히지 않게 쓴다 (A47)
-  var VERDICT = { proven: "내 자료에 있음", partial: "일부 있음", missing: "안 적혀 있음" };
+  var VERDICT = { proven: "내 자료에 있음", partial: "일부만 있음", missing: "내 자료에 없음" };
   var LINES_SHOWN = 2; // 근거 줄은 이만큼만 먼저 보이고 나머지는 접는다
   var HIRING_KIND = { entry: "지원 자격", employment: "고용 형태" };
   var GATE_KIND = { experience: "경력", education: "학력", other: "조건" };
   var SECTION = { intro: "회사·팀 소개", duties: "주요 업무", required: "자격 요건", preferred: "우대 사항", etc: "기타" };
   var SECTION_ORDER = ["intro", "duties", "required", "preferred", "etc"];
+  // 필수/우대 구분 (F13): 근거 문장 섹션 중 가장 무거운 것. 내 자료 탭에서 묶음 제목으로만 보인다.
+  var TIER_ORDER = ["required", "duties", "preferred", "intro", "etc"];
+  var REQ_GROUP = { required: "필수 요건", duties: "주요 업무", preferred: "우대 사항" };
   var BREAKDOWN = {
     emphasis: "강조 표현이 있습니다",
     position: "회사·팀 소개 또는 주요 업무에 나옵니다",
@@ -163,6 +166,18 @@
   }
 
   /** 판정 태그: 아이콘(✓ · 반원 · 점선 원)과 글자. 색만으로 구분하지 않는다. 누르는 기능은 없다 (A47). */
+  function tierRank(tier) {
+    var i = TIER_ORDER.indexOf(tier);
+    return i < 0 ? TIER_ORDER.length : i;
+  }
+
+  function byTier(list, tierOf) {
+    // 안정 정렬: 같은 구분 안에서는 원래 순서
+    return list.map(function (x, i) { return { x: x, i: i, r: tierRank(tierOf(x)) }; })
+      .sort(function (a, b) { return a.r - b.r || a.i - b.i; })
+      .map(function (o) { return o.x; });
+  }
+
   function verdictTag(verdict, count) {
     var v = VERDICT[verdict] ? verdict : "missing";
     return el("span", { className: "v-tag v-" + v }, el("span", { className: "v-ico", "aria-hidden": "true" }),
@@ -1225,8 +1240,21 @@
     });
     var listBox = $("diagnosis-list");
     clear(listBox);
-    diags.forEach(function (d) {
-      listBox.appendChild(el("li", { className: "diag" },
+    function sigTier(d) { var s = signalById(report, d.signal_id); return s ? s.tier : "etc"; }
+    // 신호 카드는 강도(이 공고만의 정도)만 보이고, 여기서는 공고의 어느 칸에서 나왔는지로 묶어 채울 순서를 보인다 (A54).
+    // 배지 대신 묶음 제목을 쓴다: 강도 배지와 한 줄에 섞이면 무엇이 더 중요한지 헷갈린다.
+    var groupKey = function (d) { var t = sigTier(d); return REQ_GROUP[t] ? t : "other"; };
+    var sorted = byTier(diags, sigTier);
+    var keys = sorted.map(groupKey).filter(function (k, i, a) { return a.indexOf(k) === i; });
+    var lastKey = null;
+    sorted.forEach(function (d) {
+      var k = groupKey(d);
+      if (keys.length > 1 && k !== lastKey) {
+        var n = sorted.filter(function (x) { return groupKey(x) === k; }).length;
+        listBox.appendChild(el("li", { className: "diag-group step-head" }, (REQ_GROUP[k] || "그 밖의 내용") + "에서 나온 신호 " + n + "개"));
+      }
+      lastKey = k;
+      listBox.appendChild(el("li", { className: "diag" + (keys.length > 1 ? " step-item" : "") },
         el("div", { className: "diag-head" }, el("h5", null, signalName(report, d.signal_id)), verdictTag(d.verdict)),
         d.note ? el("p", { className: "diag-note" }, leadText(d.note, d.focus)) : null,
         materialLines(report, d.line_ids),
@@ -1238,24 +1266,33 @@
     var box = $("checks");
     clear(box);
     show($("checks-empty"), !checks.length);
-    $("checks-empty").textContent = "자격 요건에서 확인할 공통 요건을 찾지 못했습니다.";
+    $("checks-empty").textContent = "자격 요건·주요 업무·우대 사항에서 확인할 공통 요건을 찾지 못했습니다.";
     if (!checks.length) return;
-    var found = checks.filter(function (c) { return c.status === "found"; });
-    var missing = checks.filter(function (c) { return c.status !== "found"; });
-    function group(title, cls, list, withLines) {
+    // 필수 요건 → 주요 업무 → 우대 사항 묶음 (F13). 묶음 안에서는 있음 → 없음.
+    function group(tier, list) {
       var ul = el("ul", { className: "check-list" });
-      list.forEach(function (c) {
+      var found = list.filter(function (c) { return c.status === "found"; });
+      found.concat(list.filter(function (c) { return c.status !== "found"; })).forEach(function (c) {
+        var ok = c.status === "found";
         var src = sentText(report, c.sent_id);
-        ul.appendChild(el("li", { className: "check " + cls },
-          el("strong", null, c.item),
+        ul.appendChild(el("li", { className: "check " + (ok ? "check-found" : "check-missing") },
+          el("div", { className: "check-head" },
+            el("strong", null, c.item),
+            verdictTag(ok ? "proven" : "missing")),
           src !== null ? el("p", { className: "check-src" }, el("span", { className: "section-tag" }, "공고: "), el("q", null, src)) : null,
-          withLines ? materialLines(report, c.line_ids) : null));
+          ok ? materialLines(report, c.line_ids) : null));
       });
-      return el("div", { className: "check-group" }, el("h5", null, title + " (" + list.length + "개)"), ul);
+      return el("div", { className: "check-group check-tier-" + tier },
+        el("h5", { className: "step-head" }, (REQ_GROUP[tier] || SECTION[tier] || tier) + " (" + list.length + "개 중 " + found.length + "개 있음)"), ul);
     }
-    if (found.length) box.appendChild(group("내 자료에 보이는 것", "check-found", found, true));
-    if (missing.length) box.appendChild(group("내 자료에 안 보이는 것", "check-missing", missing, false));
-    box.classList.toggle("one", !missing.length || !found.length);
+    var groups = 0;
+    TIER_ORDER.forEach(function (tier) {
+      var list = checks.filter(function (c) { return (c.tier || "required") === tier; });
+      if (!list.length) return;
+      box.appendChild(group(tier, list));
+      groups += 1;
+    });
+    box.classList.toggle("one", groups < 2);
   }
 
   function renderProposals(report) {

@@ -41,6 +41,7 @@ from jdlens.engine.classify import (
     tag_kind,
     tag_value,
 )
+from jdlens.engine.tier import signal_tier
 from jdlens.models import Posting, Sentence, SentenceJudgement, Signal
 
 STRONG_MIN = 6
@@ -782,4 +783,5 @@ def build_signals(
                 named_by="engine",
             )
         )
+        signals[-1].tier = signal_tier(signals[-1], posting)
     return signals

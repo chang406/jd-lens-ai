@@ -4,12 +4,13 @@
 - 한 줄 요약: 가장 강한 신호 1~3개를 이어 쓴 문장 ("이 공고가 가장 강조하는 건 A이고, B와 C도 눈에 띄어요.")
 - 핵심 신호 최대 3개: 이름 + 왜 신호인지 한 줄(근거 문장 수, 가장 앞선 판단 이유) + 내 자료 판정
 - 걸림 조건·내 자료 한 문장씩
-- 지금 할 일 1개 (제안 > 내 자료 보강 > 이력서 첫 줄 > 공고 원문)
+- 지금 할 일 1개 (제안 > 내 자료 보강(필수 → 업무 → 우대 순) > 이력서 첫 줄 > 공고 원문)
 새 사실을 만들지 않는다: 모든 낱말은 신호 이름·제안 제목·걸림 조건 이름·점수 항목 이름에서 온다.
 웹 화면과 Markdown 내보내기가 같은 함수를 쓴다.
 """
 from __future__ import annotations
 
+from jdlens.engine.tier import tier_rank
 from jdlens.models import Brief, BriefPoint, Report, Signal
 
 MAX_POINTS = 3
@@ -97,7 +98,7 @@ def section_intros(report: Report) -> dict[str, str]:
     if report.materials is not None and report.diagnoses:
         seen = sum(1 for d in report.diagnoses if d.verdict != "missing")
         out["materials"] = (f"내 자료가 이 회사에 맞는지는 감으로 알기 어려워서, 신호 {len(report.diagnoses)}개마다 "
-                            f"관련 문장이 보이는지 짚었고 {seen}개에서 보였어요. '안 적혀 있음'은 실력이 "
+                            f"관련 문장이 보이는지 짚었고 {seen}개에서 보였어요. '내 자료에 없음'은 실력이 "
                             "없다는 말이 아니라 보강할 곳이라는 뜻이에요.")
     if report.proposals:
         out["proposals"] = (f"어디에나 내는 포트폴리오로는 이 공고의 신호가 드러나지 않아요. 신호를 직접 보여 줄 "
@@ -110,7 +111,7 @@ def make_brief(report: Report) -> Brief:
     verdict = {d.signal_id: d.verdict for d in report.diagnoses}
     points = [
         BriefPoint(signal_id=s.signal_id, name=s.name, level=s.level,
-                   reason=_reason(s), verdict=verdict.get(s.signal_id))
+                   reason=_reason(s), verdict=verdict.get(s.signal_id), tier=s.tier)
         for s in ranked[:MAX_POINTS]
     ]
     if ranked:
@@ -138,7 +139,9 @@ def make_brief(report: Report) -> Brief:
         action = f"'{p.title}'{josa(p.title, '을', '를')} 최소 버전까지 만들어 보세요."
         target = "proposals-card"
     else:
-        missing = next((s for s in ranked if verdict.get(s.signal_id) == "missing"), None)
+        # 필수 → 업무 → 우대 순으로 채운다 (F13, A54). 같은 구분 안에서는 신호 순위.
+        by_tier = sorted(ranked, key=lambda s: tier_rank(s.tier))
+        missing = next((s for s in by_tier if verdict.get(s.signal_id) == "missing"), None)
         if missing is not None:
             action, target = f"내 자료에 '{missing.name}' 관련 경험을 한 줄 더하세요.", "materials-card"
         elif ranked:

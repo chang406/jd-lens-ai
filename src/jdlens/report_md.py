@@ -6,14 +6,15 @@
 from __future__ import annotations
 
 from jdlens.brief import make_brief
+from jdlens.engine.tier import TIER_ORDER, tier_rank
 from jdlens.models import SECTION_LABELS, Brief, Report
 
 DISCLAIMER = "회사 공식 입장이 아니며, 기준일 기준의 공개 자료 분석입니다."
 LEVEL_LABELS = {"strong": "강함", "medium": "보통"}
-VERDICT_LABELS = {"proven": "내 자료에 있음", "partial": "일부 있음", "missing": "안 적혀 있음"}
+VERDICT_LABELS = {"proven": "내 자료에 있음", "partial": "일부만 있음", "missing": "내 자료에 없음"}
 KIND_LABELS = {"new": "새 프로젝트", "reinforce": "기존 자료 보강"}
 GATE_KIND_LABELS = {"experience": "경력", "education": "학력", "other": "그 밖의 조건"}
-REQ_STATUS_LABELS = {"found": "내 자료에 보임", "not_found": "내 자료에 안 보임"}
+REQ_STATUS_LABELS = {"found": "내 자료에 있음", "not_found": "내 자료에 없음"}
 NOT_POSTING_WARNING = "입력한 글이 채용공고처럼 보이지 않아요. 아래 결과는 참고만 해 주세요."
 MODE_LABELS = {"basic": "기본 모드 (LLM 없이 규칙으로 분석)", "ai": "AI 모드 (규칙 분석 + AI 보강)"}
 RULE_LABELS = {
@@ -38,8 +39,8 @@ SECTION_INTROS = {
     "brief": "흔한 요건은 걸러 내고 이 공고만의 신호를 원문 근거와 함께 모았어요. 신호를 누르면 근거 문장이 펼쳐져요.",
     "gates": "지원 자격을 가르는 조건이니, 원문 문장이 내 상황과 맞는지만 확인하세요.",
     "signals": "이 공고가 특히 강조하는 요구예요. 카드마다 무슨 뜻인지와 할 일을 먼저 보고, 근거 문장은 필요할 때 펼쳐 보세요.",
-    "materials": "내 자료에 신호마다 관련 문장이 보이는지 본 결과로, '안 적혀 있음'은 실력이 없다는 말이 아니라 보강할 곳이라는 뜻이에요.",
-    "requirements": "자격 요건의 흔한 항목이 내 자료에 언급되는지만 본 것이니, 안 보이는 항목은 자료에 한 줄 더할지 판단하세요.",
+    "materials": "내 자료에 신호마다 관련 문장이 보이는지 본 결과로, '내 자료에 없음'은 실력이 없다는 말이 아니라 보강할 곳이라는 뜻이에요.",
+    "requirements": "자격 요건·주요 업무·우대 사항의 흔한 항목이 내 자료에 언급되는지만 본 것이니, 안 보이는 항목은 자료에 한 줄 더할지 판단하세요.",
     "proposals": "신호를 직접 보여 줄 프로젝트 2개로, 최소 버전부터 만들고 시간이 되면 확장하세요.",
     "rewrites": "내 자료 문장을 이 공고의 신호에 맞게 고친 예시이니, [채워 넣기]는 실제 사실로만 채우세요.",
     "trends": "회사 사이트와 블로그, 기사를 대신 읽고 지원에 필요한 것만 정리했어요. '가설' 표시가 붙은 것은 짐작이니 사실과 구분해 주세요.",
@@ -91,13 +92,22 @@ def _quote_line(report: Report, line_id: int) -> str | None:
     return f"> {_esc(text)} `[줄 {line_id}]`"
 
 
+# 공통 요건 묶음 이름 (F13): 섹션 이름과 같다
+REQ_GROUP_LABELS = {"required": "필수 요건", "duties": "주요 업무", "preferred": "우대 사항"}
+
+
+def group_of(tier: str) -> str:
+    """진단 묶음 이름 (F13). 소개·기타는 '그 밖의 내용'."""
+    return REQ_GROUP_LABELS.get(tier, "그 밖의 내용")
+
+
 def coverage_line(report: Report) -> str:
     """커버리지 한 줄. 강한 신호가 없으면 "0개 중 0개" 대신 보통 신호 기준으로 말한다."""
     c = report.coverage
     if c is None:
         return ""
     if c.strong_total:
-        return f"강한 신호 {c.strong_total}개 중 내 자료에 있음 {c.strong_proven}개, 일부 있음 {c.strong_partial}개입니다."
+        return f"강한 신호 {c.strong_total}개 중 내 자료에 있음 {c.strong_proven}개, 일부만 있음 {c.strong_partial}개입니다."
     verdict = {d.signal_id: d.verdict for d in report.diagnoses}
     medium = [s.signal_id for s in report.signals if s.level == "medium"]
     if not medium:
@@ -105,7 +115,7 @@ def coverage_line(report: Report) -> str:
     proven = sum(1 for sid in medium if verdict.get(sid) == "proven")
     partial = sum(1 for sid in medium if verdict.get(sid) == "partial")
     return (f"강한 신호가 없어 보통 신호 기준으로 요약해요: 보통 신호 {len(medium)}개 중 "
-            f"내 자료에 있음 {proven}개, 일부 있음 {partial}개입니다.")
+            f"내 자료에 있음 {proven}개, 일부만 있음 {partial}개입니다.")
 
 
 def to_markdown(report: Report, *, include_usage: bool = False) -> str:
@@ -177,6 +187,7 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
         w("")
 
     sig_name = {s.signal_id: s.name for s in report.signals}
+    sig_tier = {s.signal_id: s.tier for s in report.signals}
 
     # ---- 신호
     w("## 이 공고만의 신호")
@@ -213,7 +224,17 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
         if line:
             w(line)
             w("")
-        for d in report.diagnoses:
+        # 필수 요건 → 주요 업무 → 우대 사항 묶음 (F13). 같은 묶음 안에서는 원래 순서.
+        # 배지 대신 묶음 제목: 신호의 강도 표시와 한 줄에 섞지 않는다 (A54).
+        diags = sorted(report.diagnoses, key=lambda d: tier_rank(sig_tier.get(d.signal_id, "etc")))
+        keys = [group_of(sig_tier.get(d.signal_id, "etc")) for d in diags]
+        last, step = None, 0
+        for d, key in zip(diags, keys):
+            if len(set(keys)) > 1 and key != last:
+                step += 1  # 채울 순서 번호 (화면의 ①②③과 같다)
+                w(f"**{step}. {key}에서 나온 신호 {keys.count(key)}개**")
+                w("")
+            last = key
             name = sig_name.get(d.signal_id, d.signal_id)
             w(f"### {_esc(d.signal_id)}. {_esc(name)} — {VERDICT_LABELS.get(d.verdict, d.verdict)}")
             w("")
@@ -238,13 +259,21 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
         w("")
         w(f"공통 요건 {len(report.requirement_checks)}개 중 {len(found)}개가 내 자료에 보여요.")
         w("")
-        for c in report.requirement_checks:
-            text = report.posting.text_of(c.sent_id)
-            if text is None:
-                continue
-            lines = f" — 내 자료 줄 {', '.join(map(str, c.line_ids))}" if c.line_ids else ""
-            w(f"- [{REQ_STATUS_LABELS.get(c.status, c.status)}] {_esc(c.item)}: {_esc(text)} `[{c.sent_id}]`{lines}")
-        w("")
+        # 필수 요건 → 주요 업무 → 우대 사항 묶음 (F13). 묶음 안에서는 있음 → 없음.
+        tiers = [t for t in TIER_ORDER if any(c.tier == t for c in report.requirement_checks)]
+        for step, tier in enumerate(tiers, 1):
+            group = [c for c in report.requirement_checks if c.tier == tier]
+            seen = sum(1 for c in group if c.status == "found")
+            num = f"{step}. " if len(tiers) > 1 else ""
+            w(f"### {num}{REQ_GROUP_LABELS.get(tier, SECTION_LABELS.get(tier, tier))} ({len(group)}개 중 {seen}개 있음)")
+            w("")
+            for c in sorted(group, key=lambda c: c.status != "found"):
+                text = report.posting.text_of(c.sent_id)
+                if text is None:
+                    continue
+                lines = f" — 내 자료 줄 {', '.join(map(str, c.line_ids))}" if c.line_ids else ""
+                w(f"- [{REQ_STATUS_LABELS.get(c.status, c.status)}] {_esc(c.item)}: {_esc(text)} `[{c.sent_id}]`{lines}")
+            w("")
 
     # ---- 제안
     if report.proposals:
