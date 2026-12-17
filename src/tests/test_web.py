@@ -756,3 +756,18 @@ def test_emphasis_rules():
     assert "#sentence-map.focusing .sentence:not(.hl)" in rules
     assert 'classList.add("focusing")' in js and 'classList.remove("focusing")' in js
 
+
+
+def test_clipboard_link_offer():
+    """복사한 링크 붙여넣기 제안: 권한이 있을 때만 미리 읽고, 클립보드 글은 서버로 보내지 않는다."""
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    for which in ("posting", "materials"):
+        for part in ("clip", "clip-text", "clip-use", "clip-close"):
+            assert f'id="{which}-{part}"' in html, (which, part)
+    peek = js.split("function peekClipboard")[1].split("function pasteLink")[0]
+    assert '"clipboard-read"' in peek and 'st !== "granted"' in peek
+    assert peek.index('st !== "granted"') < peek.index("readText")  # 권한 확인이 먼저
+    clip_code = js.split("var clip = ")[1].split("function guardWindowDrop")[0]
+    assert "/api/" not in clip_code and "fetch(" not in clip_code and "console." not in clip_code
+    assert 'addEventListener("focus"' in clip_code and "visibilitychange" in clip_code

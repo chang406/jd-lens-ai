@@ -736,6 +736,13 @@ input:focus, textarea:focus { border-color: var(--ink); }
 .source-box textarea { display: block; height: 138px; min-height: 138px; resize: none; background: transparent; border: 0; border-radius: 0; padding: 12px 14px; }
 .source-box textarea:focus { background: transparent; }
 .kind-line { margin: 0; padding: 0 14px 8px; font-size: .85rem; font-weight: 650; color: var(--primary); overflow-wrap: anywhere; }
+/* 복사한 링크 붙여넣기 제안: 칸 안쪽 한 줄 */
+.clip-offer { display: flex; align-items: center; gap: 8px; padding: 0 6px 8px 14px; font-size: .85rem; }
+.clip-text { flex: 1; min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+.clip-text b { color: var(--text); font-weight: 650; }
+.clip-offer .btn-small { flex: none; margin: 0; }
+.clip-close { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; color: var(--muted); background: none; border: 0; border-radius: 5px; font-size: 1.1rem; cursor: pointer; }
+.clip-close:hover { color: var(--text); background: var(--surface-2); }
 .drop-bar { display: flex; align-items: center; gap: 9px; padding: 6px 10px; border-top: 1px solid var(--border); }
 .drop-text { flex: 1; min-width: 0; margin: 0; display: grid; font-size: .92rem; line-height: 1.45; }
 .drop-text span { color: var(--muted); font-size: .82rem; }

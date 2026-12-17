@@ -324,6 +324,7 @@
     setKindLine("materials", !n ? "" : n > MAX_LINKS
       ? "링크가 " + n + "개예요. 앞의 " + MAX_LINKS + "개만 열어서 읽을게요."
       : "링크 " + n + "개를 열어서 읽을게요.");
+    ["posting", "materials"].forEach(function (w) { if (!canOffer(w, clip.link[w])) hideClip(w); });
     updateAnalyzeLabel();
   }
 
@@ -438,6 +439,122 @@
       updateCount();
       updateKinds();
     });
+  }
+
+  // 복사한 링크 붙여넣기 제안: 칸에 들어오거나 다른 창에서 돌아오면 클립보드에 링크가 있는지 본다.
+  // 읽기 권한이 이미 있을 때만 미리 읽어 주소를 보여 준다. 권한이 없으면 칸이 비었을 때 버튼만 두고,
+  // 누르면 브라우저가 권한(또는 붙여넣기 확인)을 묻는다. 클립보드 글은 화면 안에서만 보고 서버로 보내지 않는다.
+  var clip = { link: { posting: null, materials: null }, used: {}, closed: { posting: false, materials: false } };
+
+  /** 클립보드 글이 링크 하나뿐이면 주소(맨 주소는 https://를 붙인다), 아니면 null. */
+  function clipLink(text) {
+    var t = String(text || "").trim();
+    if (!t || t.length > 2048 || /\s/.test(t)) return null;
+    if (/^https?:\/\/[^\s<>"'“”]{3,2040}$/i.test(t)) return t;
+    return BARE_LINK_RE.test(t) ? "https://" + t : null;
+  }
+
+  function linkCount(text) {
+    return text.split("\n").filter(function (ln) { return LINK_LINE_RE.test(ln); }).length;
+  }
+
+  /** 이 칸에 이 링크를 붙여넣자고 할 만한가 (공고는 빈 칸만, 내 자료는 없는 링크를 한도까지). */
+  function canOffer(which, link) {
+    var v = $(which + "-text").value;
+    if (state.busy || (which === "posting" && state.files.posting.length)) return false;
+    if (!link) return !v.trim() && !clip.closed[which];
+    if (clip.used[link]) return false;
+    return which === "posting" ? !v.trim() : v.indexOf(link) < 0 && linkCount(v) < MAX_LINKS;
+  }
+
+  function hideClip(which) {
+    clip.link[which] = null;
+    show($(which + "-clip"), false);
+  }
+
+  function showClip(which, link) {
+    if (!canOffer(which, link)) { hideClip(which); return; }
+    clip.link[which] = link;
+    var text = $(which + "-clip-text");
+    clear(text);
+    if (link) {
+      var shown = link.replace(/^https?:\/\/(www\.)?/i, "");
+      append(text, ["복사한 링크가 있어요 · ", el("b", { text: shown.length > 48 ? shown.slice(0, 47) + "…" : shown })]);
+    } else {
+      append(text, "복사한 링크가 있나요?");
+    }
+    show($(which + "-clip-use"), true);
+    show($(which + "-clip"), true);
+  }
+
+  function clipNote(which, msg) {
+    clip.link[which] = null;
+    $(which + "-clip-text").textContent = msg;
+    show($(which + "-clip-use"), false);
+    show($(which + "-clip"), true);
+  }
+
+  function clipReader() {
+    var cb = navigator.clipboard;
+    return window.isSecureContext && cb && typeof cb.readText === "function" ? cb : null;
+  }
+
+  function peekClipboard(which) {
+    var cb = clipReader();
+    if (!cb || state.busy) return;
+    var query = navigator.permissions && navigator.permissions.query
+      ? navigator.permissions.query({ name: "clipboard-read" }).then(function (p) { return p.state; }, function () { return "unknown"; })
+      : Promise.resolve("unknown");
+    query.then(function (st) {
+      if (st === "denied") { hideClip(which); return; }
+      if (st !== "granted") { showClip(which, null); return; }
+      cb.readText().then(function (t) {
+        var link = clipLink(t);
+        if (link) showClip(which, link); else showClip(which, null);
+      }, function () { showClip(which, null); });
+    });
+  }
+
+  function pasteLink(which, link) {
+    var box = $(which + "-text");
+    clip.used[link] = true;
+    if (which === "posting") box.value = link;
+    else box.value = box.value.replace(/\s+$/, "") + (box.value.trim() ? "\n" : "") + link;
+    hideClip(which);
+    box.dispatchEvent(new Event("input"));
+    box.focus();
+  }
+
+  function onClipUse(which) {
+    if (clip.link[which]) { pasteLink(which, clip.link[which]); return; }
+    var cb = clipReader();
+    if (!cb) { clipNote(which, "칸을 눌러 직접 붙여넣어 주세요."); return; }
+    cb.readText().then(function (t) {
+      var link = clipLink(t);
+      if (link && canOffer(which, link)) pasteLink(which, link);
+      else if (link) clipNote(which, "이미 넣은 링크예요.");
+      else clipNote(which, "복사한 내용이 링크가 아니에요. 글은 칸에 직접 붙여넣어 주세요.");
+    }, function () { clipNote(which, "클립보드를 읽지 못했어요. 칸에 직접 붙여넣어 주세요."); });
+  }
+
+  function setupClip(which) {
+    $(which + "-text").addEventListener("focus", function () { peekClipboard(which); });
+    $(which + "-clip-use").addEventListener("click", function () { onClipUse(which); });
+    $(which + "-clip-close").addEventListener("click", function () {
+      if (clip.link[which]) clip.used[clip.link[which]] = true; else clip.closed[which] = true;
+      hideClip(which);
+      $(which + "-text").focus();
+    });
+  }
+
+  /** 공고 페이지에서 복사하고 돌아오면 지금 보이는 단계의 칸을 다시 살핀다. */
+  function watchClipboardReturn() {
+    function recheck() {
+      if (document.visibilityState === "hidden" || !$("analysis-dialog").open) return;
+      peekClipboard($("posting-step").hidden ? "materials" : "posting");
+    }
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", recheck);
   }
 
   /** 상자 밖에 떨어뜨려도 브라우저가 파일을 열며 화면을 떠나지 않게 한다. */
@@ -577,6 +694,8 @@
     renderFiles("materials");
     $("opt-company").value = "";
     $("opt-company-url").value = "";
+    hideClip("posting");
+    hideClip("materials");
     updateCount();
     if ($("analysis-dialog").open) $("posting-text").focus();
   }
@@ -1669,6 +1788,9 @@
     window.addEventListener("afterprint", function () { document.body.classList.remove("print-onepager"); });
     setupBox("posting");
     setupBox("materials");
+    setupClip("posting");
+    setupClip("materials");
+    watchClipboardReturn();
     guardWindowDrop();
     $("start-btn").addEventListener("click", function () { openWizard("posting"); });
     $("demo-btn").addEventListener("click", openDemo);
