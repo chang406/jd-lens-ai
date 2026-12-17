@@ -125,3 +125,32 @@ def test_github_link_alone_is_not_git_experience():
 
     assert status("GITHUB\ngithub.com/someone\nhttps://github.com/someone/repo") == ["not_found"]
     assert status("GITHUB\nGit 브랜치 전략을 정해 팀원과 코드 리뷰를 했습니다") == ["found"]
+
+
+PREF_POSTING = """\
+주요업무
+- CI/CD 파이프라인 구축
+자격요건
+- Docker 등 컨테이너 사용 경험
+우대사항
+- Kubernetes 운영 경험
+- Terraform 사용 경험
+"""
+
+
+def test_preferred_common_sentences_are_checked_with_tier():
+    """우대 사항의 공통 문장도 따로 묶어 본다 (F13). 순서는 필수 → 업무 → 우대."""
+    p, cs = _checks(PREF_POSTING, MAT)
+    sec = {s.sent_id: s.section for s in p.sentences}
+    assert all(c.tier == sec[c.sent_id] for c in cs)
+    tiers = [c.tier for c in cs]
+    assert "preferred" in tiers and "required" in tiers
+    rank = {"required": 0, "duties": 1, "preferred": 2}
+    assert [rank[t] for t in tiers] == sorted(rank[t] for t in tiers)
+    k8s = next(c for c in cs if p.text_of(c.sent_id) == "Kubernetes 운영 경험")
+    assert k8s.tier == "preferred" and k8s.status == "not_found"
+
+
+def test_without_preferred_section_no_preferred_checks():
+    _, cs = _checks(COMMON_POSTING, MAT)
+    assert cs and all(c.tier in ("required", "duties") for c in cs)
