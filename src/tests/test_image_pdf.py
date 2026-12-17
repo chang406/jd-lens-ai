@@ -100,6 +100,11 @@ def test_join_removes_overlap_but_keeps_real_repeats():
     cut, full = "검산으로 예매한 자리 11건 복구, 합이 어긋나면 자동", "검산으로 애매한 자리 11건 복구, 합이 어긋나면 자동 입력을 멈춤"
     assert T._join([[cut], [full]]) == full
     assert T._join([["도구 A", "도구 B"], ["도구 A"]]) == "도구 A\n도구 B\n도구 A"
+    # 긴 문장이 조각 경계에서 잘리면 잘린 줄과 온전한 줄이 90% 넘게 같다: 온전한 쪽을 남긴다 (A60)
+    cut = "합성 배치 서버와 사내 학습 클러스터를 함께 운영하며 매주 되풀이되는 장애 점검, 사용량 집계, 주간 보고서 작성 같은 반복 작업은 스크립트나 AI"
+    full = cut + " 에이전트로 자동화합니다."
+    assert T._join([["앞 줄", cut], [full, "다음 줄"]]) == f"앞 줄\n{full}\n다음 줄"
+    assert T._join([["앞 줄", full], [cut[5:], "다음 줄"]]) == f"앞 줄\n{full}\n다음 줄"
 
 
 def test_partial_failure_is_noted_and_total_failure_raises():

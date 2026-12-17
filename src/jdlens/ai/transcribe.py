@@ -87,6 +87,8 @@ def _join(chunks: list[list[str]]) -> str:
         while out and lines:
             prev, first = _key(out[-1]), _key(lines[0])
             if first and (first in prev or _alike(first, prev)):
+                if len(first) > len(prev):  # 앞 조각에서 잘려 읽힌 줄: 온전한 쪽을 남긴다
+                    out[-1] = lines[0]
                 lines.pop(0)
             elif len(prev) >= 4 and (first.startswith(prev) or _alike(prev, first[:len(prev)])):
                 out.pop()
