@@ -276,6 +276,11 @@
     if (trends.disabled) trends.checked = false;
     show($("trends-row"), state.mode === "ai");
     show($("image-pdf-hint"), state.mode === "ai");
+    // 캡처 이미지는 AI만 읽는다 (A60): 기본 모드에서는 권하지 않는다
+    var ai = state.mode === "ai";
+    $("posting-text").placeholder = ai ? "공고 링크나 본문, 본문 캡처를 붙여넣으세요." : "공고 링크나 본문을 붙여넣으세요.";
+    $("posting-kinds").textContent = "PDF, DOCX, TXT, MD" + (ai ? ", 캡처 이미지" : "") + " · 1개";
+    $("materials-kinds").textContent = "PDF, DOCX, TXT, MD" + (ai ? ", 캡처 이미지" : "") + " · 5개, 합계 20MB";
     syncOptionRows();
   }
 

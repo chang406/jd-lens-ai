@@ -791,3 +791,12 @@ def test_chat_starters_render_as_buttons():
     js = (STATIC / "app.js").read_text(encoding="utf-8")
     body = js.split("function renderStarters")[1].split("function setChatOpen")[0]
     assert "chat_starters" in body and 'log.querySelector(".msg")' in body and "requestSubmit" in body
+
+
+def test_capture_is_offered_only_in_ai_mode():
+    """캡처 이미지는 AI만 읽는다 (A60): 기본 화면 문구는 캡처를 권하지 않고, AI 모드에서만 덧붙인다."""
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "캡처" not in html.split('id="posting-text"')[1].split(">")[0]
+    assert 'id="posting-kinds">PDF, DOCX, TXT, MD · 1개<' in html
+    assert '(ai ? ", 캡처 이미지" : "")' in js and 'state.mode !== "ai") return "캡처 이미지는 AI 모드에서만' in js
