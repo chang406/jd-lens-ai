@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from jdlens.brief import make_brief
+from jdlens.engine.tier import TIER_LABELS, TIER_ORDER, tier_rank
 from jdlens.models import SECTION_LABELS, Brief, Report
 
 DISCLAIMER = "회사 공식 입장이 아니며, 기준일 기준의 공개 자료 분석입니다."
@@ -39,7 +40,7 @@ SECTION_INTROS = {
     "gates": "지원 자격을 가르는 조건이니, 원문 문장이 내 상황과 맞는지만 확인하세요.",
     "signals": "이 공고가 특히 강조하는 요구예요. 카드마다 무슨 뜻인지와 할 일을 먼저 보고, 근거 문장은 필요할 때 펼쳐 보세요.",
     "materials": "내 자료에 신호마다 관련 문장이 보이는지 본 결과로, '안 적혀 있음'은 실력이 없다는 말이 아니라 보강할 곳이라는 뜻이에요.",
-    "requirements": "자격 요건의 흔한 항목이 내 자료에 언급되는지만 본 것이니, 안 보이는 항목은 자료에 한 줄 더할지 판단하세요.",
+    "requirements": "자격 요건·주요 업무·우대 사항의 흔한 항목이 내 자료에 언급되는지만 본 것이니, 안 보이는 항목은 자료에 한 줄 더할지 판단하세요.",
     "proposals": "신호를 직접 보여 줄 프로젝트 2개로, 최소 버전부터 만들고 시간이 되면 확장하세요.",
     "rewrites": "내 자료 문장을 이 공고의 신호에 맞게 고친 예시이니, [채워 넣기]는 실제 사실로만 채우세요.",
     "trends": "회사 사이트와 블로그, 기사를 대신 읽고 지원에 필요한 것만 정리했어요. '가설' 표시가 붙은 것은 짐작이니 사실과 구분해 주세요.",
@@ -91,6 +92,16 @@ def _quote_line(report: Report, line_id: int) -> str | None:
     return f"> {_esc(text)} `[줄 {line_id}]`"
 
 
+# 공통 요건 묶음 이름 (F13): 섹션 이름과 같다
+REQ_GROUP_LABELS = {"required": "필수 요건", "duties": "주요 업무", "preferred": "우대 사항"}
+
+
+def tier_tag(tier: str) -> str:
+    """이름 뒤에 붙이는 필수/업무/우대 표시 (F13). 소개·기타는 빈칸."""
+    label = TIER_LABELS.get(tier)
+    return f" [{label}]" if label else ""
+
+
 def coverage_line(report: Report) -> str:
     """커버리지 한 줄. 강한 신호가 없으면 "0개 중 0개" 대신 보통 신호 기준으로 말한다."""
     c = report.coverage
@@ -136,7 +147,7 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
     w(f"**{_esc(b.headline)}**")
     w("")
     for pt in b.points:
-        line = f"- {LEVEL_LABELS.get(pt.level, pt.level)} · **{_esc(pt.name)}** — {_esc(pt.reason)}"
+        line = f"- {LEVEL_LABELS.get(pt.level, pt.level)} · **{_esc(pt.name)}**{tier_tag(pt.tier)} — {_esc(pt.reason)}"
         if pt.verdict:
             line += f" (내 자료: {VERDICT_LABELS.get(pt.verdict, pt.verdict)})"
         w(line)
@@ -177,6 +188,7 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
         w("")
 
     sig_name = {s.signal_id: s.name for s in report.signals}
+    sig_tier = {s.signal_id: s.tier for s in report.signals}
 
     # ---- 신호
     w("## 이 공고만의 신호")
@@ -187,7 +199,7 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
         w("이 공고에서 다른 공고와 뚜렷이 다른 신호를 찾지 못했습니다.")
         w("")
     for s in report.signals:
-        w(f"### {_esc(s.signal_id)}. {_esc(s.name)} — {LEVEL_LABELS.get(s.level, s.level)}")
+        w(f"### {_esc(s.signal_id)}. {_esc(s.name)}{tier_tag(s.tier)} — {LEVEL_LABELS.get(s.level, s.level)}")
         w("")
         if s.meaning:
             w(f"- **의미**: {_esc(s.meaning)}")
@@ -213,9 +225,11 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
         if line:
             w(line)
             w("")
-        for d in report.diagnoses:
+        # 필수 → 업무 → 우대 순 (F13). 같은 구분 안에서는 원래 순서.
+        for d in sorted(report.diagnoses, key=lambda d: tier_rank(sig_tier.get(d.signal_id, "etc"))):
             name = sig_name.get(d.signal_id, d.signal_id)
-            w(f"### {_esc(d.signal_id)}. {_esc(name)} — {VERDICT_LABELS.get(d.verdict, d.verdict)}")
+            tag = tier_tag(sig_tier.get(d.signal_id, "etc"))
+            w(f"### {_esc(d.signal_id)}. {_esc(name)}{tag} — {VERDICT_LABELS.get(d.verdict, d.verdict)}")
             w("")
             if d.note:
                 w(_html(d.note))
@@ -238,13 +252,21 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
         w("")
         w(f"공통 요건 {len(report.requirement_checks)}개 중 {len(found)}개가 내 자료에 보여요.")
         w("")
-        for c in report.requirement_checks:
-            text = report.posting.text_of(c.sent_id)
-            if text is None:
+        # 필수 요건 → 주요 업무 → 우대 사항 묶음 (F13). 묶음 안에서는 보임 → 안 보임.
+        for tier in TIER_ORDER:
+            group = [c for c in report.requirement_checks if c.tier == tier]
+            if not group:
                 continue
-            lines = f" — 내 자료 줄 {', '.join(map(str, c.line_ids))}" if c.line_ids else ""
-            w(f"- [{REQ_STATUS_LABELS.get(c.status, c.status)}] {_esc(c.item)}: {_esc(text)} `[{c.sent_id}]`{lines}")
-        w("")
+            seen = sum(1 for c in group if c.status == "found")
+            w(f"### {REQ_GROUP_LABELS.get(tier, SECTION_LABELS.get(tier, tier))} ({len(group)}개 중 {seen}개 보임)")
+            w("")
+            for c in sorted(group, key=lambda c: c.status != "found"):
+                text = report.posting.text_of(c.sent_id)
+                if text is None:
+                    continue
+                lines = f" — 내 자료 줄 {', '.join(map(str, c.line_ids))}" if c.line_ids else ""
+                w(f"- [{REQ_STATUS_LABELS.get(c.status, c.status)}] {_esc(c.item)}: {_esc(text)} `[{c.sent_id}]`{lines}")
+            w("")
 
     # ---- 제안
     if report.proposals:
