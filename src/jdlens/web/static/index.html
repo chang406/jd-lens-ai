@@ -132,26 +132,26 @@
               <div id="materials-error" class="field-error" role="alert" hidden></div>
               <p id="image-pdf-hint" class="hint" hidden>이미지로 된 PDF는 파일 속 연락처가 가려지지 않은 채 AI에 전달돼요.</p>
 
-              <div id="trends-row" hidden>
-                <div class="check-row">
-                  <input type="checkbox" id="opt-trends" name="want_trends" disabled>
-                  <label for="opt-trends">회사 알아보기</label>
-                </div>
-              </div>
-              <div id="company-row" class="sub-row" hidden>
-                <p id="company-auto" class="company-auto">회사는 공고에서 찾아요. <button type="button" id="company-edit" class="btn text-btn" aria-controls="company-fields" aria-expanded="false">직접 적기</button></p>
-                <div id="company-fields" hidden>
-                  <label for="opt-company">회사 이름 (선택)</label>
-                  <input type="text" id="opt-company" name="company" maxlength="100" autocomplete="organization" placeholder="비워 두면 공고에서 찾아요">
-                  <label for="opt-company-url">회사 홈페이지 (선택)</label>
-                  <input type="text" id="opt-company-url" name="company_url" maxlength="300" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://">
-                </div>
-              </div>
               <details id="wizard-options" class="wizard-options">
                 <summary>분석 옵션</summary>
                 <div class="check-row">
                   <input type="checkbox" id="opt-proposals" name="want_proposals" checked>
                   <label for="opt-proposals">포트폴리오 제안</label>
+                </div>
+                <div id="trends-row" hidden>
+                  <div class="check-row">
+                    <input type="checkbox" id="opt-trends" name="want_trends" disabled>
+                    <label for="opt-trends">회사 알아보기</label>
+                  </div>
+                </div>
+                <div id="company-row" class="sub-row" hidden>
+                  <p id="company-auto" class="company-auto">회사는 공고에서 찾아요. <button type="button" id="company-edit" class="btn text-btn" aria-controls="company-fields" aria-expanded="false">직접 적기</button></p>
+                  <div id="company-fields" hidden>
+                    <label for="opt-company">회사 이름 (선택)</label>
+                    <input type="text" id="opt-company" name="company" maxlength="100" autocomplete="organization" placeholder="비워 두면 공고에서 찾아요">
+                    <label for="opt-company-url">회사 홈페이지 (선택)</label>
+                    <input type="text" id="opt-company-url" name="company_url" maxlength="300" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://">
+                  </div>
                 </div>
               </details>
             </section>

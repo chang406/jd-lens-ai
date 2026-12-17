@@ -554,13 +554,15 @@ def test_trust_notices_stay_on_screen():
     assert "점수나 합격 가능성은 보여 드리지 않습니다." in footer
 
 
-def test_company_option_is_not_folded_and_starts_off():
-    """회사 알아보기는 접힌 옵션 밖에서 바로 보이고, 비용이 들어 기본은 꺼져 있다."""
+def test_company_option_in_open_options_and_starts_off():
+    """회사 알아보기는 분석 옵션 안에 있고(내 자료 단계에서 옵션은 펼쳐져 있다), 비용이 들어 기본은 꺼져 있다."""
     html = (STATIC / "index.html").read_text(encoding="utf-8")
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
     step = html.split('id="materials-step"', 1)[1].split("</section>", 1)[0]
     fold = step.split('<details id="wizard-options" class="wizard-options">', 1)[1].split("</details>", 1)[0]
-    assert 'id="opt-trends"' in step and 'id="company-row"' in step
-    assert 'id="opt-trends"' not in fold and 'id="company-row"' not in fold
+    assert 'id="opt-trends"' in fold and 'id="company-row"' in fold and 'id="opt-proposals"' in fold
+    assert fold.index('id="opt-proposals"') < fold.index('id="opt-trends"')  # 비용이 드는 옵션은 뒤에
+    assert '$("wizard-options").open = true' in js
     assert "checked" not in re.search(r'<input[^>]*id="opt-trends"[^>]*>', step).group()
 
 
