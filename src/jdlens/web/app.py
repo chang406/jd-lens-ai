@@ -41,7 +41,7 @@ from jdlens.engine.materials import join_materials
 from jdlens.intake.fetch import FetchResult, fetch_url
 from jdlens.intake.files import PDF_TIME_BUDGET_S, FileReadError, FileText, NoTextError, read_file
 from jdlens.intake.posting import MAX_SENTENCE_CHARS
-from jdlens.intake.source import links_only, material_link
+from jdlens.intake.source import links_only, material_link, posting_body_url
 from jdlens.models import AnalyzeOptions, MaterialSource, Posting, Report, Usage
 from jdlens.web.ratelimit import SlidingWindowLimiter, client_key
 
@@ -447,6 +447,20 @@ def create_app(
         _check_sentences(posting)
         return posting, notices
 
+    def _fetch_posting(url: str) -> FetchResult:
+        """본문이 따로 있는 채용 사이트면 본문 주소를 먼저 읽는다 (A59). 못 읽으면 받은 링크로 돌아간다."""
+        body_url = posting_body_url(url)
+        if body_url is None:
+            return user_fetch(url)
+        fr = user_fetch(body_url)
+        if fr.error or not fr.text.strip():
+            log.info("posting body fetch failed: %s", _fetch_error_kind(fr.error))
+            return user_fetch(url)
+        page = user_fetch(url)  # 본문 칸의 제목은 "채용공고 상세" 같은 일반 이름이다: 제목만 원래 페이지에서
+        if not page.error and (page.title or "").strip():
+            fr = fr.model_copy(update={"title": page.title})
+        return fr
+
     def _posting_from_url(url: str) -> tuple[Posting, list[str]]:
         from jdlens import pipeline
 
@@ -454,13 +468,13 @@ def create_app(
             raise ApiError(400, "URL이 너무 깁니다.", field="posting")
         if not settings.allow_fetch:
             raise ApiError(400, MSG["no_fetch"], need_text=True, field="posting")
-        fr = user_fetch(url)
+        fr = _fetch_posting(url)
         if fr.error or not fr.text.strip():
             # 자세한 사유(해석된 IP 등 내부 정보)는 응답에 싣지 않고 종류만 서버 로그에 남긴다.
             log.info("fetch failed: %s", _fetch_error_kind(fr.error))
             raise ApiError(422, MSG["fetch_fail"], need_text=True, reason=MSG["fetch_reason"], field="posting")
         posting, notices = pipeline.intake_paste(
-            fr.text[: settings.max_input_chars], source_url=fr.final_url or url,
+            fr.text[: settings.max_input_chars], source_url=url if fr.url != url else (fr.final_url or url),
             provider_factory=_trimmer, origin="url", title=fr.title)
         if pipeline.page_lacks_posting(posting, notices):
             # 메뉴·요약 칸만 읽혔다: 엉뚱한 글로 분석(과 AI 비용)을 시작하지 않고 다른 방법을 안내한다.

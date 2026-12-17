@@ -564,7 +564,8 @@ NO_BODY_HINT_FILE = (
 )
 NO_BODY_HINT_URL = (
     "이 주소에서 공고 본문(주요 업무·자격 요건)을 찾지 못했어요. 본문이 따로 떨어진 칸에 있거나 이미지로 된 공고일 수 있어요. "
-    "공고 본문 글자 위를 한 번 클릭한 뒤 Ctrl+A(맥은 ⌘A)로 복사해 붙여넣거나, PDF로 저장해 올려 주세요."
+    "공고 본문 글자 위를 한 번 클릭한 뒤 Ctrl+A(맥은 ⌘A)로 복사해 붙여넣어 주세요. "
+    "복사가 막힌 페이지면 브라우저 인쇄(Ctrl+P, 맥은 ⌘P)에서 'PDF로 저장'을 골라 그 파일을 올려 주세요."
 )
 _NO_BODY = {"paste": NO_BODY_HINT, "url": NO_BODY_HINT_URL, "file": NO_BODY_HINT_FILE}
 
