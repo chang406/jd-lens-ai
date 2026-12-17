@@ -424,6 +424,8 @@ def analyze(
             finders["trends"] = lambda: enrich.find_news(
                 provider, recorder, company, rule_signals, today, news_cache)  # type: ignore[arg-type]
         meter = getattr(provider, "meter", None)
+        # 비교 실행용 스위치 (A58): 실제 공급자의 설정에서 읽고, 없으면 켠다
+        trends_focus = bool(getattr(getattr(provider, "settings", None), "trends_focus", True))
         ahead: dict[str, Future[Any]] = {}
         if finders and (meter is None or meter.room() >= AHEAD_MIN_USD):
             for step in finders:
@@ -470,7 +472,7 @@ def analyze(
             jobs["trends"] = lambda: ai.run(
                 "trends",
                 lambda: enrich.ai_trends(provider, recorder, company, signals, today,  # type: ignore[arg-type]
-                                         found=found.get("trends")),
+                                         found=found.get("trends"), focus=trends_focus),
                 enrich.Trends(),
             )
         if "rewrites" in pending:

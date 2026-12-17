@@ -343,7 +343,8 @@ def test_anthropic_web_search_parses_results():
         {"title": "소식 2", "url": "https://a.example/2", "page_age": ""},
     ]
     tools = client.messages.kwargs[0]["tools"]
-    assert tools == [{"type": WEB_SEARCH_TOOL_TYPE, "name": "web_search", "max_uses": 1}]
+    assert tools == [{"type": WEB_SEARCH_TOOL_TYPE, "name": "web_search", "max_uses": 1,
+                      "user_location": {"type": "approximate", "country": "KR", "timezone": "Asia/Seoul"}}]  # A58
     assert WEB_SEARCH_TOOL_TYPE == "web_search_20250305"  # 목록만 필요: 기본판 (동적 필터링 없음)
     assert p.usage.web_searches == 0  # 횟수는 pipeline 래퍼가 센다 (비용만 여기서)
     assert client.messages.kwargs[0]["model"] == "claude-haiku-5-5"  # 검색은 값싼 모델 (A48)

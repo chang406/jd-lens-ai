@@ -8,7 +8,7 @@ import copy
 import re
 import threading
 from collections import OrderedDict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, timedelta
 from typing import Any, Generic, TypeVar
 
@@ -80,9 +80,93 @@ def squash(text: str) -> str:
 def is_about(company: str, title: str, text: str) -> bool:
     """기사가 이 회사 이야기인가: 이름이 제목에 있거나 본문에 두 번 이상 나온다. "가나(GANA)"는 둘 중 하나면 된다.
     검색이 이름이 비슷한 다른 회사의 기사를 돌려주는 일이 있어, 모델의 판단과 별도로 코드가 본다."""
-    names = [squash(n) for n in re.split(r"[()\[\]/,]", _CORP_RE.sub(" ", company[:100]))]
     head, body = squash(title), squash(text)
-    return any(len(n) >= 2 and (n in head or body.count(n) >= MIN_NAME_MENTIONS) for n in names)
+    return any(n in head or body.count(n) >= MIN_NAME_MENTIONS for n in company_names(company))
+
+
+# ---------------------------------------------------------------- 관련 문단만 보내기 (A58)
+
+FOCUS_CHARS = 3000  # 기사 하나에서 요약에 보내는 글자 상한
+MAX_FOCUS_TERMS = 30
+_LONG_LINE = 600  # 이보다 긴 줄은 문장으로 나눠 고른다
+_SENT_SPLIT_RE = re.compile(r"(?<=[.!?。])\s+")
+_TERM_RE = re.compile(r"[0-9A-Za-z가-힣+#]{2,30}")
+# 신호 이름에 흔한 말: 기사 어디에나 나와 관련 문단을 가르지 못한다
+_GENERIC_TERMS = frozenset({
+    "경험", "역량", "관련", "기반", "능력", "이해", "개발", "업무", "운영", "활용", "설계", "구축", "담당",
+    "and", "the", "for", "with",
+})
+
+
+def company_names(company: str) -> list[str]:
+    """비교용 회사 이름들: "가나(GANA)" → ["가나", "gana"]. 법인 표시는 뺀다."""
+    names = [squash(n) for n in re.split(r"[()\[\]/,]", _CORP_RE.sub(" ", company[:100]))]
+    return [n for n in names if len(n) >= 2]
+
+
+def focus_terms(signal_names: Iterable[str]) -> list[str]:
+    """신호 이름에서 문단을 고를 낱말을 뽑는다. 순서는 처음 나온 순 (같은 입력이면 같은 출력)."""
+    out: list[str] = []
+    for name in signal_names:
+        for m in _TERM_RE.finditer(name[:200]):
+            t = m.group().casefold()
+            if t not in _GENERIC_TERMS and t not in out:
+                out.append(t)
+    return out[:MAX_FOCUS_TERMS]
+
+
+def _pieces(text: str) -> list[str]:
+    out: list[str] = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if len(line) <= _LONG_LINE:
+            out.append(line)
+        else:
+            out.extend(p for p in (x.strip() for x in _SENT_SPLIT_RE.split(line)) if p)
+    return out
+
+
+def focus_text(text: str, company: str, terms: Sequence[str], limit: int = FOCUS_CHARS) -> str:
+    """기사에서 회사 이름과 신호 낱말이 나오는 문단만 원래 순서대로 남긴다 (A58).
+
+    - 글이 limit 이하면 그대로 돌려준다.
+    - 첫 문단(제목·첫 문장)은 늘 남긴다. 나머지는 점수(회사 이름 ×3 + 신호 낱말 수) 높은 순, 같으면 앞의 것.
+    - 점수가 0인 문단은 넣지 않는다. 고른 문단이 하나도 없으면 앞에서부터 limit까지.
+    - 이어지지 않는 문단 사이에는 "…" 줄을 둔다. 문단은 원문의 일부라 인용 검사(V2)는 원문으로 그대로 한다.
+    """
+    if len(text) <= limit:
+        return text
+    pieces = _pieces(text)
+    if not pieces:
+        return text[:limit]
+    names = company_names(company)
+
+    def score(p: str) -> int:
+        sq, low = squash(p), p.casefold()
+        return 3 * sum(n in sq for n in names) + sum(t in low for t in terms)
+
+    scores = [score(p) for p in pieces]
+    chosen = {0}
+    used = len(pieces[0])
+    for i in sorted(range(1, len(pieces)), key=lambda i: (-scores[i], i)):
+        if scores[i] <= 0:
+            break
+        if used + len(pieces[i]) + 1 > limit:
+            continue
+        chosen.add(i)
+        used += len(pieces[i]) + 1
+    if len(chosen) == 1 and max(scores[1:], default=0) <= 0:
+        return text[:limit]
+    out: list[str] = []
+    prev = -1
+    for i in sorted(chosen):
+        if prev >= 0 and i != prev + 1:
+            out.append("…")
+        out.append(pieces[i])
+        prev = i
+    return "\n".join(out)[:limit]
 
 
 V = TypeVar("V")

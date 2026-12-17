@@ -12,6 +12,7 @@
 | JDLENS_RATE_LIMIT_PER_MIN | 20 (IP당 분당 요청) |
 | JDLENS_ALLOW_FETCH | true (URL 가져오기·동향과 회사 페이지 열기 허용) |
 | JDLENS_MAX_INPUT_CHARS | 50000 |
+| JDLENS_TRENDS_FOCUS | true (동향 요약에 기사의 관련 문단만 보낸다, A58) |
 """
 from __future__ import annotations
 
@@ -49,6 +50,9 @@ class Settings(BaseModel):
         description="키 대신 `ant auth login` 프로필로 AI 모드를 켠다 (JDLENS_USE_CLI_PROFILE=true, A15)",
     )
 
+    trends_focus: bool = Field(
+        default=True, description="동향 요약에 기사의 관련 문단만 보낸다 (JDLENS_TRENDS_FOCUS=false로 끄고 비교, A58)"
+    )
     dev_mode: bool = Field(
         default=False, description="개발자 화면(사용량·비용)을 보인다 (JDLENS_DEV_MODE=true, A18)"
     )
@@ -82,6 +86,8 @@ class Settings(BaseModel):
             data["allow_fetch"] = _parse_bool(env["JDLENS_ALLOW_FETCH"])
         if "JDLENS_USE_CLI_PROFILE" in env:
             data["use_cli_profile"] = _parse_bool(env["JDLENS_USE_CLI_PROFILE"])
+        if "JDLENS_TRENDS_FOCUS" in env:
+            data["trends_focus"] = _parse_bool(env["JDLENS_TRENDS_FOCUS"])
         if "JDLENS_DEV_MODE" in env:
             data["dev_mode"] = _parse_bool(env["JDLENS_DEV_MODE"])
         if env.get("JDLENS_MAX_INPUT_CHARS", "").strip():

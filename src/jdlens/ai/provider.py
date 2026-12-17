@@ -13,11 +13,14 @@ import base64
 import copy
 import json
 import threading
+import time
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
+from jdlens import trace
 from jdlens.config import Settings
 from jdlens.models import Usage
 
@@ -50,6 +53,8 @@ WEB_SEARCH_TOOL_TYPE = "web_search_20250305"
 SUBMIT_TOOL_NAME = "submit_result"
 # PDF 조각 하나의 입력 토큰 보수 추정: 쪽 이미지 최대 1,568 + 글자 최대 3,000 (PDF support 문서, 2026-12 확인)
 PDF_INPUT_TOKENS = 5000
+# 검색 지역 (A58): 국내 기사·회사 페이지가 먼저 나오게 한다. 나라는 ISO 3166-1 두 글자.
+SEARCH_LOCATION: dict[str, str] = {"type": "approximate", "country": "KR", "timezone": "Asia/Seoul"}
 MAX_PAUSE_CONTINUATIONS = 2  # web_search의 pause_turn 재요청 상한
 
 
@@ -477,6 +482,10 @@ def _get(obj: Any, name: str, default: Any = None) -> Any:
     return getattr(obj, name, default)
 
 
+def _ms(t0: float | None) -> int:
+    return int((time.perf_counter() - t0) * 1000) if t0 is not None else -1
+
+
 def _to_date(value: Any) -> date | None:
     if value is None or value == "":
         return None
@@ -515,6 +524,7 @@ class AnthropicProvider:
             daily_cap_usd=settings.daily_max_cost_usd,
         )
         self._fetcher = fetcher
+        self.run_id = uuid.uuid4().hex[:8]  # 추적 로그에서 한 분석의 줄을 묶는다 (A58)
         if client is None:
             import anthropic  # 지연 import: 기본 모드에서는 불러오지 않는다
 
@@ -526,21 +536,21 @@ class AnthropicProvider:
         self._client = client
 
     # -- 공통 --
-    def _record(self, response: Any, model: str) -> None:
+    def _record(self, response: Any, model: str, task: str = "-", t0: float | None = None) -> None:
         u = _get(response, "usage")
         if u is None:
             self.meter.record(0, 0, model=model)
             return
         stu = _get(u, "server_tool_use")
         searches = int(_get(stu, "web_search_requests", 0) or 0) if stu is not None else 0
-        self.meter.record(
-            int(_get(u, "input_tokens", 0) or 0),
-            int(_get(u, "output_tokens", 0) or 0),
-            cache_read=int(_get(u, "cache_read_input_tokens", 0) or 0),
-            cache_write=int(_get(u, "cache_creation_input_tokens", 0) or 0),
-            web_searches=searches,
-            model=model,
-        )
+        inp = int(_get(u, "input_tokens", 0) or 0)
+        out = int(_get(u, "output_tokens", 0) or 0)
+        cache_read = int(_get(u, "cache_read_input_tokens", 0) or 0)
+        cache_write = int(_get(u, "cache_creation_input_tokens", 0) or 0)
+        self.meter.record(inp, out, cache_read=cache_read, cache_write=cache_write, web_searches=searches, model=model)
+        usd = self.meter.cost_of(inp, out, cache_read, cache_write, model) + searches * WEB_SEARCH_USD
+        trace.step(self.run_id, task, model=model, ms=_ms(t0), input=inp, output=out,
+                   cache_read=cache_read, searches=searches, usd=round(usd, 6))
 
     def _base_params(self, max_tokens: int, model: str) -> dict[str, Any]:
         """model·max_tokens(답 + 생각 토큰 여유)·모델별 thinking/effort. 예산 검사는 이 max_tokens로 한다."""
@@ -568,6 +578,7 @@ class AnthropicProvider:
         return self._complete_with_tool(task, system, content, schema, params)
 
     def _complete_structured(self, task: str, system: str, user: Any, schema: dict, params: dict) -> dict:
+        t0 = time.perf_counter()
         output_config = dict(params.pop("output_config", {}))
         output_config["format"] = {"type": "json_schema", "schema": strict_json_schema(schema)}
         response = self._client.messages.create(
@@ -576,7 +587,7 @@ class AnthropicProvider:
             system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             messages=[{"role": "user", "content": user}],
         )
-        self._record(response, params["model"])
+        self._record(response, params["model"], task, t0)
         stop = _get(response, "stop_reason")
         if stop == "refusal":
             raise ProviderError(f"{task}: 모델이 요청을 거절했습니다")
@@ -595,6 +606,7 @@ class AnthropicProvider:
     def _complete_with_tool(self, task: str, system: str, user: Any, schema: dict, params: dict) -> dict:
         """구조화 출력을 지원한다고 확인되지 않은 모델: 제출 도구 하나로 받는다.
         강제 tool_choice는 받는다고 확인된 모델에만 쓰고, 나머지(모르는 모델 포함)는 auto + 지시문."""
+        t0 = time.perf_counter()
         tool = {
             "name": SUBMIT_TOOL_NAME,
             "description": f"'{task}' 작업 결과를 JSON으로 제출한다. 답은 반드시 이 도구 호출 하나로만 낸다.",
@@ -612,7 +624,7 @@ class AnthropicProvider:
             tools=[tool],
             tool_choice=tool_choice,
         )
-        self._record(response, params["model"])
+        self._record(response, params["model"], task, t0)
         stop = _get(response, "stop_reason")
         if stop == "refusal":
             raise ProviderError(f"{task}: 모델이 요청을 거절했습니다")
@@ -659,7 +671,8 @@ class AnthropicProvider:
         """웹 검색 1회 (값싼 모델, A48) → [{title, url, page_age}]. pause_turn이면 최대 MAX_PAUSE_CONTINUATIONS번 이어 받는다."""
         model = self.settings.news_model
         params = self._base_params(1024, model)
-        tool: dict[str, Any] = {"type": WEB_SEARCH_TOOL_TYPE, "name": "web_search", "max_uses": 1}
+        tool: dict[str, Any] = {"type": WEB_SEARCH_TOOL_TYPE, "name": "web_search", "max_uses": 1,
+                                "user_location": dict(SEARCH_LOCATION)}
         if domains:
             tool["allowed_domains"] = list(domains)
         tools = [tool]
@@ -670,6 +683,7 @@ class AnthropicProvider:
         chars = len(query) + 200
         self.meter.check(chars=chars, max_tokens=params["max_tokens"], extra_usd=WEB_SEARCH_USD,
                          extra_input_tokens=WEB_RESULT_INPUT_TOKENS, model=model)
+        t0 = time.perf_counter()
         results, response = self._search_once(chars, WEB_RESULT_INPUT_TOKENS,
                                               **params, messages=list(messages), tools=tools)
         container_id = _get(_get(response, "container"), "id")
@@ -685,6 +699,8 @@ class AnthropicProvider:
             results, response = self._search_once(chars, 2 * WEB_RESULT_INPUT_TOKENS,
                                                   **params, messages=list(messages), tools=tools, **extra)
             container_id = _get(_get(response, "container"), "id") or container_id
+        trace.step(self.run_id, "web_search", model=model, ms=_ms(t0), results=len(results),
+                   scoped=bool(domains))
         return results
 
     def _search_once(self, chars: int, result_tokens: int, **request: Any) -> tuple[list[dict], Any]:
@@ -702,7 +718,7 @@ class AnthropicProvider:
                                       web_searches=1, model=request["model"])
                     return results, None
             response = stream.get_final_message()
-        self._record(response, request["model"])
+        self._record(response, request["model"], "web_search_empty")
         return [], response
 
     def fetch_page(self, url: str) -> dict:

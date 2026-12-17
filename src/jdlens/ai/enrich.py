@@ -22,7 +22,8 @@ from typing import Any, Generic, Literal, TypeVar
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from jdlens.ai import prompts
-from jdlens.ai.news import NEWS_SITES, NewsCache, is_about, recent_results, usable
+from jdlens import trace
+from jdlens.ai.news import NEWS_SITES, NewsCache, focus_terms, focus_text, is_about, recent_results, usable
 from jdlens.ai.provider import BudgetExceeded, LLMProvider, WebTools, _to_date
 from jdlens.engine.materials import is_label_line
 from jdlens.engine.propose import PROPOSAL_COUNT
@@ -907,30 +908,41 @@ def ai_trends(
     *,
     cache: NewsCache | None = None,
     found: Callable[[], dict[str, dict]] | None = None,
+    focus: bool = True,
 ) -> Enriched[Trends]:
     """AI 전용 단계 (A48): 기사 찾기(find_news) → 사실 추출 → V2·V3 검사.
 
     cache가 있으면 같은 회사의 기사를 그날 동안 다시 쓴다. 사실과 가설은 공고마다 새로 쓴다.
-    found: 먼저 시작해 둔 find_news의 결과를 기다려 돌려준다 (A53). 없으면 여기서 찾는다."""
+    found: 먼저 시작해 둔 find_news의 결과를 기다려 돌려준다 (A53). 없으면 여기서 찾는다.
+    focus: 기사에서 회사 이름·신호 낱말이 나오는 문단만 보낸다 (A58). 끄면 앞에서부터 자른다 (비교용)."""
     label = STEP_LABELS["trends"]
     if web is None or not company:
         reason = "웹 도구 없음" if web is None else "회사 이름 없음"
         return Enriched(Trends(), notices=[f"{label}: {reason}으로 건너뛰었습니다."])
     sig_text = _signals_block(signals) or "(없음)"
+    run = str(getattr(provider, "run_id", "-"))
     try:
         pages = found() if found is not None else find_news(provider, web, company, signals, today, cache)
         if not pages:
             return Enriched(Trends(), notices=[f"{label}: 최근 12개월 안의 기사를 찾지 못했습니다."])
 
-        page_block = "\n\n".join(
-            f"### URL: {u}\n{normalize_ws(p['text'])[:PAGE_CHARS_FOR_LLM]}" for u, p in pages.items())
+        terms = focus_terms(s.name for s in signals)
+        bodies = {u: focus_text(p["text"], company, terms) if focus else p["text"] for u, p in pages.items()}
+        bodies = {u: normalize_ws(b)[:PAGE_CHARS_FOR_LLM] for u, b in bodies.items()}
+        page_block = "\n\n".join(f"### URL: {u}\n{b}" for u, b in bodies.items())
+        trace.step(run, "trends_input", focus=focus, pages=len(pages),
+                   page_chars=sum(len(p["text"]) for p in pages.values()), sent_chars=sum(map(len, bodies.values())))
         draft = _call(provider, "trends", "trends",
                       f"## 회사\n{company}\n\n## 공고 신호\n{sig_text}\n\n## 이번에 읽은 페이지\n{page_block}",
                       TrendsDraft, max_tokens=2000)
     except _Fallback as f:
         return Enriched(Trends(), notices=[f.notice])
 
-    return _check_trends(draft, pages, signals, today)
+    out = _check_trends(draft, pages, signals, today)
+    rules = [v.rule for v in out.violations]
+    trace.step(run, "trends_check", focus=focus, drafted=len(draft.facts), facts=len(out.value.facts),
+               hypotheses=len(out.value.hypotheses), v1=rules.count("V1"), v2=rules.count("V2"), v3=rules.count("V3"))
+    return out
 
 
 def _check_trends(draft: TrendsDraft, pages: dict[str, dict], signals: Sequence[Signal], today: date) -> Enriched[Trends]:
