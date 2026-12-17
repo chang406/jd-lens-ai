@@ -977,9 +977,7 @@ a.sig-chip:hover { box-shadow: 0 0 0 2px var(--ink); }
 .diag-group { margin-top: 10px; padding-top: 6px; font-size: .85rem; font-weight: 800; color: var(--muted); letter-spacing: .02em; }
 .diag-group:first-child { margin-top: 0; padding-top: 0; }
 .diag-group + .diag { border-top: 0; padding-top: 4px; }
-.check-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.check-status { flex: none; font-size: .78rem; font-weight: 700; color: var(--proven); }
-.check-missing .check-status { color: var(--muted); }
+.check-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
 .check-tier-preferred h5 { color: var(--muted); }
 /* 채울 순서: 묶음 제목에 ①②③ 번호와, 같은 묶음 항목을 잇는 세로선 (설명 문장 없이 순서를 읽게) */
 #diagnosis-list, #checks { counter-reset: step; }

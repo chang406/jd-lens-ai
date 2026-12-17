@@ -9,7 +9,7 @@
   var LEVEL = { strong: "강함", medium: "보통" };
   var CLS = { unique: "고유", common: "공통", info: "정보" };
   // 판정은 "자료에 근거 문장이 보이는가"만 본다: 실력 평가처럼 읽히지 않게 쓴다 (A47)
-  var VERDICT = { proven: "내 자료에 있음", partial: "일부 있음", missing: "안 적혀 있음" };
+  var VERDICT = { proven: "자료에 있음", partial: "일부만 있음", missing: "자료에 없음" };
   var LINES_SHOWN = 2; // 근거 줄은 이만큼만 먼저 보이고 나머지는 접는다
   var HIRING_KIND = { entry: "지원 자격", employment: "고용 형태" };
   var GATE_KIND = { experience: "경력", education: "학력", other: "조건" };
@@ -1268,7 +1268,7 @@
     show($("checks-empty"), !checks.length);
     $("checks-empty").textContent = "자격 요건·주요 업무·우대 사항에서 확인할 공통 요건을 찾지 못했습니다.";
     if (!checks.length) return;
-    // 필수 요건 → 주요 업무 → 우대 사항 묶음 (F13). 묶음 안에서는 보임 → 안 보임.
+    // 필수 요건 → 주요 업무 → 우대 사항 묶음 (F13). 묶음 안에서는 있음 → 없음.
     function group(tier, list) {
       var ul = el("ul", { className: "check-list" });
       var found = list.filter(function (c) { return c.status === "found"; });
@@ -1278,12 +1278,12 @@
         ul.appendChild(el("li", { className: "check " + (ok ? "check-found" : "check-missing") },
           el("div", { className: "check-head" },
             el("strong", null, c.item),
-            el("span", { className: "check-status" }, ok ? "내 자료에 보임" : "안 보임")),
+            verdictTag(ok ? "proven" : "missing")),
           src !== null ? el("p", { className: "check-src" }, el("span", { className: "section-tag" }, "공고: "), el("q", null, src)) : null,
           ok ? materialLines(report, c.line_ids) : null));
       });
       return el("div", { className: "check-group check-tier-" + tier },
-        el("h5", { className: "step-head" }, (REQ_GROUP[tier] || SECTION[tier] || tier) + " (" + list.length + "개 중 " + found.length + "개 보임)"), ul);
+        el("h5", { className: "step-head" }, (REQ_GROUP[tier] || SECTION[tier] || tier) + " (" + list.length + "개 중 " + found.length + "개 있음)"), ul);
     }
     var groups = 0;
     TIER_ORDER.forEach(function (tier) {

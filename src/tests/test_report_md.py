@@ -109,7 +109,7 @@ def test_ai_sections(ai_report):
     assert "<details>" in md and "</details>" in md
     assert "LLM 호출: " in md and "비용: 약 $" in md
     assert "최소 버전" in md and "확장 (시간이 되면)" in md and "- [ ] " in md and "주차" not in md
-    assert "강한 신호 1개 중 내 자료에 있음 0개, 일부 있음 1개" in md
+    assert "강한 신호 1개 중 자료에 있음 0개, 일부만 있음 1개" in md
 
 
 def test_common_list_uses_posting_text(basic_report):
@@ -184,8 +184,8 @@ def test_gates_render_before_signals_and_requirement_checks():
     assert md.index("## 지원 전에 확인할 조건") < md.index("## 이 공고만의 신호")
     assert "**경력 5년 이상**" in md and "> 관련 경력 5년 이상 `[required-1]`" in md
     assert "## 공통 요건과 내 자료" in md
-    assert "[내 자료에 보임] 컨테이너: Docker 등 컨테이너 사용 경험" in md
-    assert "[내 자료에 안 보임] Kubernetes" in md
+    assert "[자료에 있음] 컨테이너: Docker 등 컨테이너 사용 경험" in md
+    assert "[자료에 없음] Kubernetes" in md
 
 
 def test_coverage_without_strong_signals_wording():
