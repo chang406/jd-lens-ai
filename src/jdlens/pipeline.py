@@ -548,11 +548,14 @@ def analyze(
     return report
 
 
+# 복사가 막혔거나 본문이 이미지인 공고 (A60). 캡처는 AI가 읽으므로 AI 모드에서만 된다.
+CAPTURE_TIP = ("복사가 막혔거나 본문이 이미지인 공고는 본문을 화면 캡처(윈도우 Win+Shift+S, 맥 ⌘+Ctrl+Shift+4)해서 "
+               "공고 칸에 붙여넣거나 이미지로 올려 주세요(AI 모드).")
 TRIM_NOTICE = "{origin}에서 메뉴·추천 공고 등 {dropped}줄을 빼고 공고 본문 {kept}줄로 분석했어요."
 NO_BODY_HINT = (
     "공고 본문(주요 업무·자격 요건)을 찾지 못했어요. 일부 채용 사이트는 본문이 따로 떨어진 칸에 있어 페이지 전체 복사에 안 담겨요. "
     "공고 본문 글자 위를 한 번 클릭한 뒤 Ctrl+A(맥은 ⌘A)로 다시 복사해 붙여넣어 주세요. "
-    "본문이 통째로 이미지인 공고는 아직 읽지 못해요(이미지 올리기는 준비 중이에요)."
+    + CAPTURE_TIP
 )
 
 
@@ -565,7 +568,7 @@ NO_BODY_HINT_FILE = (
 NO_BODY_HINT_URL = (
     "이 주소에서 공고 본문(주요 업무·자격 요건)을 찾지 못했어요. 본문이 따로 떨어진 칸에 있거나 이미지로 된 공고일 수 있어요. "
     "공고 본문 글자 위를 한 번 클릭한 뒤 Ctrl+A(맥은 ⌘A)로 복사해 붙여넣어 주세요. "
-    "복사가 막힌 페이지면 브라우저 인쇄(Ctrl+P, 맥은 ⌘P)에서 'PDF로 저장'을 골라 그 파일을 올려 주세요."
+    + CAPTURE_TIP
 )
 _NO_BODY = {"paste": NO_BODY_HINT, "url": NO_BODY_HINT_URL, "file": NO_BODY_HINT_FILE}
 

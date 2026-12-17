@@ -39,7 +39,9 @@ from jdlens.ai.transcribe import transcribe_pdf
 from jdlens.config import Settings
 from jdlens.engine.materials import join_materials
 from jdlens.intake.fetch import FetchResult, fetch_url
-from jdlens.intake.files import PDF_TIME_BUDGET_S, FileReadError, FileText, NoTextError, read_file
+from jdlens.intake.files import (
+    IMAGE_EXTS, PDF_TIME_BUDGET_S, FileReadError, FileText, NoTextError, extension, image_to_pdf, read_file,
+)
 from jdlens.intake.posting import MAX_SENTENCE_CHARS
 from jdlens.intake.source import links_only, material_link, posting_body_url
 from jdlens.models import AnalyzeOptions, MaterialSource, Posting, Report, Usage
@@ -86,8 +88,8 @@ MSG = {
 }
 
 
-AI_READ_POSTING = "이미지로 된 PDF라 AI가 글자를 읽어 옮겼어요. 잘못 읽은 글자가 있을 수 있으니, 중요한 조건은 원본 파일에서 확인해 주세요."
-AI_READ_MATERIALS = "{names}: 이미지로 된 PDF라 AI가 글자를 읽어 옮겼어요. 잘못 읽은 글자가 있을 수 있어요."
+AI_READ_POSTING = "이미지(캡처·이미지 PDF)라 AI가 글자를 읽어 옮겼어요. 잘못 읽은 글자가 있을 수 있으니, 중요한 조건은 원본 공고에서 확인해 주세요."
+AI_READ_MATERIALS = "{names}: 이미지(캡처·이미지 PDF)라 AI가 글자를 읽어 옮겼어요. 잘못 읽은 글자가 있을 수 있어요."
 FELL_BACK = "기본 결과를 썼습니다"  # AI 단계가 빠졌을 때의 안내에 늘 들어가는 말 (enrich·pipeline)
 SIMPLE_ANALYSIS = "지금은 일부를 간단 분석으로 보여 드려요. 잠시 뒤 다시 분석하면 더 자세히 볼 수 있어요."
 SIMPLE_ANSWER = "지금은 공고에서 찾은 문장으로 간단히 답해 드려요."
@@ -652,9 +654,11 @@ def create_app(
             finally:
                 spent[0] += time.monotonic() - t0
             if got is None or (got.image_based and settings.ai_enabled):
-                emit({"event": "note", "step": "files", "text": f"{name}: 이미지로 된 PDF라 AI가 글자를 읽는 중 (10초 넘게 걸릴 수 있어요)"})
+                image = extension(name) in IMAGE_EXTS
+                kind = "캡처 이미지" if image else "이미지로 된 PDF"
+                emit({"event": "note", "step": "files", "text": f"{name}: {kind}라 AI가 글자를 읽는 중 (10초 넘게 걸릴 수 있어요)"})
                 try:
-                    got, used = _transcribe(data)
+                    got, used = _transcribe(image_to_pdf(data) if image else data)
                     reading.append(used)
                 except FileReadError:
                     if got is None:  # 글자가 조금이라도 있으면 그것으로 계속한다

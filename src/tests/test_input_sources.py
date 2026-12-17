@@ -149,7 +149,7 @@ def test_link_without_body_stops_before_analysis(monkeypatch):
     for page in ("홈\n채용\n로그인", "자격 요건\n경력\n5년 이상\n대졸"):
         r = _client(_page(page)).post("/api/analyze", json={"text": "https://jobs.example.com/1"})
         assert r.status_code == 422, page
-        assert r.json()["need_text"] and r.json()["field"] == "posting" and "PDF로 저장" in r.json()["error"]
+        assert r.json()["need_text"] and r.json()["field"] == "posting" and "화면 캡처" in r.json()["error"]
 
 
 SARAMIN = "https://www.saramin.co.kr/zf_user/jobs/relay/view?view_type=list&rec_idx=12345&t_ref=x#seq=0"

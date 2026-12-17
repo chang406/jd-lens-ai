@@ -9,3 +9,4 @@ pyyaml==6.0.4
 python-multipart==0.0.34
 anthropic==2.20.0   # AI 모드에서만 import (키 없으면 쓰지 않음)
 pypdf==7.3.1
+pillow==13.0.0   # 캡처 이미지를 AI 읽기용 PDF로 감싼다 (A60)
