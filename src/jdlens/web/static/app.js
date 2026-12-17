@@ -15,8 +15,7 @@
   var GATE_KIND = { experience: "경력", education: "학력", other: "조건" };
   var SECTION = { intro: "회사·팀 소개", duties: "주요 업무", required: "자격 요건", preferred: "우대 사항", etc: "기타" };
   var SECTION_ORDER = ["intro", "duties", "required", "preferred", "etc"];
-  // 필수/우대 구분 (F13): 근거 문장 섹션 중 가장 무거운 것. 소개·기타는 배지 없음.
-  var TIER = { required: "필수", duties: "주요 업무", preferred: "우대" };
+  // 필수/우대 구분 (F13): 근거 문장 섹션 중 가장 무거운 것. 내 자료 탭에서 묶음 제목으로만 보인다.
   var TIER_ORDER = ["required", "duties", "preferred", "intro", "etc"];
   var REQ_GROUP = { required: "필수 요건", duties: "주요 업무", preferred: "우대 사항" };
   var BREAKDOWN = {
@@ -170,11 +169,6 @@
   function tierRank(tier) {
     var i = TIER_ORDER.indexOf(tier);
     return i < 0 ? TIER_ORDER.length : i;
-  }
-
-  function tierBadge(tier) {
-    var label = TIER[tier];
-    return label ? el("span", { className: "tier-badge tier-" + tier, title: SECTION[tier] + "에 나온 요구" }, label) : null;
   }
 
   function byTier(list, tierOf) {
@@ -971,7 +965,7 @@
       var signal = signalById(report, point.signal_id);
       var quote = ((signal && signal.sent_ids) || []).map(function (id) { return sentText(report, id); }).find(Boolean);
       list.appendChild(el("li", { className: "result-point" },
-        quote === point.name ? tierBadge(point.tier) : el("h4", null, point.name, tierBadge(point.tier)),
+        quote === point.name ? null : el("h4", null, point.name),
         quote ? el("q", { className: "result-quote" }, quote) : null));
     });
     if (!points.length) list.appendChild(el("li", { className: "muted" }, "뚜렷한 신호를 찾지 못했어요."));
@@ -999,7 +993,7 @@
       var q = sig ? sentText(report, sig.sent_ids[0]) : null;
       if (q && q.length > 90) q = q.slice(0, 89) + "…";
       sigs.appendChild(el("div", { className: "op-sig" },
-        el("strong", null, (pt.level === "strong" ? "■■■ " : "■■□ ") + pt.name + (TIER[pt.tier] ? " [" + TIER[pt.tier] + "]" : "")),
+        el("strong", null, (pt.level === "strong" ? "■■■ " : "■■□ ") + pt.name),
         sig && sig.meaning ? el("p", null, el("b", null, "의미 "), sig.meaning) : el("p", null, pt.reason || ""),
         sig && sig.action ? el("p", { className: "op-do" }, el("b", null, "할 일 "), sig.action) : null,
         q ? el("blockquote", null, "근거: " + q) : null));
@@ -1073,8 +1067,7 @@
       },
         el("div", { className: "signal-head" },
           el("span", { className: "lv-badge " + (s.level === "strong" ? "lv-strong" : "lv-medium") }, LEVEL[s.level] || "보통"),
-          el("h4", null, el("span", { className: "mark" + (s.level === "strong" ? "" : " mark-medium") }, s.name)),
-          tierBadge(s.tier)),
+          el("h4", null, el("span", { className: "mark" + (s.level === "strong" ? "" : " mark-medium") }, s.name))),
         guideLines(s),
         el("details", { className: "evidence-fold" },
           el("summary", null, "근거 보기 (" + quotes.childNodes.length + "문장)"),
@@ -1248,9 +1241,21 @@
     var listBox = $("diagnosis-list");
     clear(listBox);
     function sigTier(d) { var s = signalById(report, d.signal_id); return s ? s.tier : "etc"; }
-    byTier(diags, sigTier).forEach(function (d) {
+    // 신호 카드는 강도(이 공고만의 정도)만 보이고, 여기서는 공고의 어느 칸에서 나왔는지로 묶어 채울 순서를 보인다 (A54).
+    // 배지 대신 묶음 제목을 쓴다: 강도 배지와 한 줄에 섞이면 무엇이 더 중요한지 헷갈린다.
+    var groupKey = function (d) { var t = sigTier(d); return REQ_GROUP[t] ? t : "other"; };
+    var sorted = byTier(diags, sigTier);
+    var keys = sorted.map(groupKey).filter(function (k, i, a) { return a.indexOf(k) === i; });
+    var lastKey = null;
+    sorted.forEach(function (d) {
+      var k = groupKey(d);
+      if (keys.length > 1 && k !== lastKey) {
+        var n = sorted.filter(function (x) { return groupKey(x) === k; }).length;
+        listBox.appendChild(el("li", { className: "diag-group" }, (REQ_GROUP[k] || "그 밖의 내용") + "에서 나온 신호 " + n + "개"));
+      }
+      lastKey = k;
       listBox.appendChild(el("li", { className: "diag" },
-        el("div", { className: "diag-head" }, el("h5", null, signalName(report, d.signal_id), tierBadge(sigTier(d))), verdictTag(d.verdict)),
+        el("div", { className: "diag-head" }, el("h5", null, signalName(report, d.signal_id)), verdictTag(d.verdict)),
         d.note ? el("p", { className: "diag-note" }, leadText(d.note, d.focus)) : null,
         materialLines(report, d.line_ids),
         d.gap ? el("p", { className: "diag-gap" }, el("span", { className: "gap-label" }, "보강할 점"), el("span", null, d.gap)) : null));

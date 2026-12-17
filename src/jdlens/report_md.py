@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from jdlens.brief import make_brief
-from jdlens.engine.tier import TIER_LABELS, TIER_ORDER, tier_rank
+from jdlens.engine.tier import TIER_ORDER, tier_rank
 from jdlens.models import SECTION_LABELS, Brief, Report
 
 DISCLAIMER = "회사 공식 입장이 아니며, 기준일 기준의 공개 자료 분석입니다."
@@ -96,10 +96,9 @@ def _quote_line(report: Report, line_id: int) -> str | None:
 REQ_GROUP_LABELS = {"required": "필수 요건", "duties": "주요 업무", "preferred": "우대 사항"}
 
 
-def tier_tag(tier: str) -> str:
-    """이름 뒤에 붙이는 필수/업무/우대 표시 (F13). 소개·기타는 빈칸."""
-    label = TIER_LABELS.get(tier)
-    return f" [{label}]" if label else ""
+def group_of(tier: str) -> str:
+    """진단 묶음 이름 (F13). 소개·기타는 '그 밖의 내용'."""
+    return REQ_GROUP_LABELS.get(tier, "그 밖의 내용")
 
 
 def coverage_line(report: Report) -> str:
@@ -147,7 +146,7 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
     w(f"**{_esc(b.headline)}**")
     w("")
     for pt in b.points:
-        line = f"- {LEVEL_LABELS.get(pt.level, pt.level)} · **{_esc(pt.name)}**{tier_tag(pt.tier)} — {_esc(pt.reason)}"
+        line = f"- {LEVEL_LABELS.get(pt.level, pt.level)} · **{_esc(pt.name)}** — {_esc(pt.reason)}"
         if pt.verdict:
             line += f" (내 자료: {VERDICT_LABELS.get(pt.verdict, pt.verdict)})"
         w(line)
@@ -199,7 +198,7 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
         w("이 공고에서 다른 공고와 뚜렷이 다른 신호를 찾지 못했습니다.")
         w("")
     for s in report.signals:
-        w(f"### {_esc(s.signal_id)}. {_esc(s.name)}{tier_tag(s.tier)} — {LEVEL_LABELS.get(s.level, s.level)}")
+        w(f"### {_esc(s.signal_id)}. {_esc(s.name)} — {LEVEL_LABELS.get(s.level, s.level)}")
         w("")
         if s.meaning:
             w(f"- **의미**: {_esc(s.meaning)}")
@@ -225,11 +224,18 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
         if line:
             w(line)
             w("")
-        # 필수 → 업무 → 우대 순 (F13). 같은 구분 안에서는 원래 순서.
-        for d in sorted(report.diagnoses, key=lambda d: tier_rank(sig_tier.get(d.signal_id, "etc"))):
+        # 필수 요건 → 주요 업무 → 우대 사항 묶음 (F13). 같은 묶음 안에서는 원래 순서.
+        # 배지 대신 묶음 제목: 신호의 강도 표시와 한 줄에 섞지 않는다 (A54).
+        diags = sorted(report.diagnoses, key=lambda d: tier_rank(sig_tier.get(d.signal_id, "etc")))
+        keys = [group_of(sig_tier.get(d.signal_id, "etc")) for d in diags]
+        last = None
+        for d, key in zip(diags, keys):
+            if len(set(keys)) > 1 and key != last:
+                w(f"**{key}에서 나온 신호 {keys.count(key)}개**")
+                w("")
+            last = key
             name = sig_name.get(d.signal_id, d.signal_id)
-            tag = tier_tag(sig_tier.get(d.signal_id, "etc"))
-            w(f"### {_esc(d.signal_id)}. {_esc(name)}{tag} — {VERDICT_LABELS.get(d.verdict, d.verdict)}")
+            w(f"### {_esc(d.signal_id)}. {_esc(name)} — {VERDICT_LABELS.get(d.verdict, d.verdict)}")
             w("")
             if d.note:
                 w(_html(d.note))

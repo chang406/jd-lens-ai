@@ -104,11 +104,14 @@ def test_reverify_recomputes_tampered_tier():
     assert [s.tier for s in again.signals] == [s.tier for s in r.signals]
 
 
-def test_markdown_shows_tier_badges():
+def test_markdown_groups_by_tier():
     text = (FIX / "posting_synthetic_a.txt").read_text(encoding="utf-8")
     r = analyze_text(text, materials_text=MAT, today=TODAY)
     md = to_markdown(r)
-    assert "[주요 업무]" in md and "[우대]" in md
+    # 강도 표시와 섞지 않게 배지는 없고, 진단은 묶음 제목으로 나눈다
+    heads = [ln for ln in md.splitlines() if ln.startswith("### S") or ln.startswith("- 강함") or ln.startswith("- 보통")]
+    assert heads and not any("[주요 업무]" in ln or "[우대]" in ln or "[필수]" in ln for ln in heads)
+    assert "**주요 업무에서 나온 신호 1개**" in md and "**우대 사항에서 나온 신호 1개**" in md
     assert "### 필수 요건" in md and "### 우대 사항" in md
     # 공통 요건 묶음 순서: 필수 → 업무 → 우대
     assert md.index("### 필수 요건") < md.index("### 주요 업무") < md.index("### 우대 사항")
