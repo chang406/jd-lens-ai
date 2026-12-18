@@ -149,7 +149,52 @@ def test_link_without_body_stops_before_analysis(monkeypatch):
     for page in ("홈\n채용\n로그인", "자격 요건\n경력\n5년 이상\n대졸"):
         r = _client(_page(page)).post("/api/analyze", json={"text": "https://jobs.example.com/1"})
         assert r.status_code == 422, page
-        assert r.json()["need_text"] and r.json()["field"] == "posting" and "PDF로 저장" in r.json()["error"]
+        assert r.json()["need_text"] and r.json()["field"] == "posting" and "화면 캡처" in r.json()["error"]
+
+
+SARAMIN = "https://www.saramin.co.kr/zf_user/jobs/relay/view?view_type=list&rec_idx=12345&t_ref=x#seq=0"
+SARAMIN_DETAIL = "https://www.saramin.co.kr/zf_user/jobs/relay/view-detail?rec_idx=12345"
+
+
+def test_body_url_for_script_loaded_board():
+    from jdlens.intake.source import posting_body_url
+
+    assert posting_body_url(SARAMIN) == SARAMIN_DETAIL
+    assert posting_body_url("https://m.saramin.co.kr/zf_user/jobs/view?rec_idx=7") == SARAMIN_DETAIL.replace("12345", "7")
+    for other in (SARAMIN_DETAIL, "https://www.saramin.co.kr/zf_user/jobs/view?xrec_idx=7",
+                  "https://saramin.co.kr.example.com/zf_user/jobs/view?rec_idx=7",
+                  "https://jobs.example.com/?next=https://www.saramin.co.kr/zf_user/jobs/view?rec_idx=7"):
+        assert posting_body_url(other) is None, other
+
+
+def _site(pages: dict[str, tuple[str, str | None, str | None]]):
+    seen: list[str] = []
+
+    def fetch(url: str) -> FetchResult:
+        seen.append(url)
+        text, title, error = pages.get(url, ("", None, "없음"))
+        return FetchResult(url=url, final_url=url, fetched_at=datetime.now(timezone.utc), title=title,
+                           text=text, error=error)
+
+    fetch.seen = seen  # type: ignore[attr-defined]
+    return fetch
+
+
+def test_board_link_reads_body_url_and_keeps_given_link():
+    fetch = _site({SARAMIN: ("홈\n채용\n로그인", "배치 플랫폼 엔지니어 - 사람인", None), SARAMIN_DETAIL: (POSTING, "채용공고 상세", None)})
+    r = _client(fetch).post("/api/analyze", json={"text": SARAMIN})
+    assert r.status_code == 200, r.text
+    rep = r.json()
+    assert fetch.seen == [SARAMIN_DETAIL, SARAMIN]
+    assert rep["posting"]["source_url"] == SARAMIN and rep["posting"]["title"] == "배치 플랫폼 엔지니어 - 사람인"
+    assert any("재시도 규칙" in t for t in _texts(rep))
+
+
+def test_board_link_falls_back_when_body_url_fails():
+    fetch = _site({SARAMIN: (POSTING, "공고", None)})
+    r = _client(fetch).post("/api/analyze", json={"url": SARAMIN})
+    assert r.status_code == 200, r.text
+    assert fetch.seen == [SARAMIN_DETAIL, SARAMIN]
 
 
 def test_link_to_headingless_posting_still_analyzed():

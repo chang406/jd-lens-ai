@@ -52,3 +52,18 @@ def material_link(line: str, *, labeled: bool = False) -> str | None:
     """내 자료의 한 줄이 링크 줄이면 주소. labeled면 "포트폴리오: https://…"도 받는다."""
     m = _LINK_LINE_RE.match(line) or (_LABELED_LINE_RE.match(line) if labeled else None)
     return m.group(1) if m else None
+
+
+# 본문을 스크립트로 따로 불러오는 채용 사이트: 같은 공고의 본문 주소로 바꿔 읽는다 (DECISION A59).
+# 사이트 구조에 맞춘 규칙이지 특정 공고·회사에 맞춘 규칙이 아니다. 주소 모양이 다르면 그대로 둔다.
+_SARAMIN_RE = re.compile(
+    r"^https?://(?:www\.|m\.)?saramin\.co\.kr/zf_user/jobs/(?:relay/)?view\?(?:[^#]{0,1500}&)?rec_idx=(\d{1,12})(?:[&#]|$)",
+    re.IGNORECASE,
+)
+SARAMIN_DETAIL = "https://www.saramin.co.kr/zf_user/jobs/relay/view-detail?rec_idx={rec_idx}"
+
+
+def posting_body_url(url: str) -> str | None:
+    """공고 링크의 본문이 다른 주소에 있으면 그 주소, 아니면 None."""
+    m = _SARAMIN_RE.match(url.strip()[:2048])
+    return SARAMIN_DETAIL.format(rec_idx=m.group(1)) if m else None
