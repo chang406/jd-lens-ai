@@ -1,0 +1,2330 @@
+# PM / 서비스 기획 기준선 (A62). 공고 문서 빈도 통계로 만들고 ai_infra 손 기준선을 씨앗으로 합쳤다.
+# 공고 원문은 저장소 밖 자료 폴더에 있다. 이 파일은 손으로 고치지 않고 다시 만든다.
+name: pm
+role: PM / 서비스 기획 (공고 22건 문서 빈도 통계 + ai_infra 손 기준선, A62)
+emphasis_words:
+- 가장
+- 반드시
+- 핵심
+- 중요하게
+- 중요시
+- 무엇보다
+- 특히
+- 꼭 필요
+- 최우선
+- must
+- most important
+- above all
+- critical
+- crucial
+- essential
+- especially
+- top priority
+deliverable_words:
+- 도구
+- 툴
+- 스크립트
+- 대시보드
+- 가이드
+- 매뉴얼
+- 런북
+- 플레이북
+- 리포트
+- 보고서
+- 교육 자료
+- 템플릿
+- 라이브러리
+- 플러그인
+- 오퍼레이터
+- 벤치마크
+- 문서
+- 체크리스트
+- 포털
+- 콘솔
+- cli
+- sdk
+- tool
+- tooling
+- dashboard
+- script
+- guide
+- runbook
+- playbook
+- report
+- postmortem
+- template
+- library
+- plugin
+- operator
+- benchmark
+- documentation
+- checklist
+- portal
+making_words:
+- 개발
+- 만들
+- 만드
+- 만들어
+- 작성
+- 제작
+- 구축
+- 구현
+- 정리
+- 남겨
+- 남기
+- 표준화
+- 자동화
+- 설계
+- 공유
+- build*
+- built
+- create*
+- writ*
+- wrote
+- develop*
+- design*
+- implement*
+- author*
+- publish*
+generic_making_phrases:
+- 쉘 스크립트
+- 셸 스크립트
+- shell script
+- bash script
+- python 스크립트
+- 파이썬 스크립트
+- 기술 문서
+- 문서화
+- api 문서
+- technical documentation
+context_words:
+- 폐쇄망
+- 에어갭
+- air-gapped
+- airgapped
+- air gap
+- 망분리
+- 망 분리
+- 온프레미스
+- 온프렘
+- on-prem*
+- 소버린
+- sovereign
+- 공공기관
+- 공공 부문
+- 공공 클라우드
+- 금융권
+- 국방
+- 고객사
+- 고객 사이트
+- 고객 환경
+- 고객 현장
+- 현장 설치
+- 상주
+- 출장
+- 멀티 테넌트
+- 멀티테넌트
+- multi-tenant
+- multi-tenancy
+- 테넌트
+- tenant*
+- 격리
+- isolation
+- 규제
+- 컴플라이언스
+- compliance
+- csap
+- isms
+- 보안 인증
+- 데이터 주권
+- npu
+- 국산 칩
+- 자체 칩
+- 엣지
+- 온디바이스
+- on-device
+- edge device*
+- edge computing
+- 하이브리드
+- hybrid
+- 멀티 리전
+- multi-region
+- regions
+- 리전
+- 24/7
+- 온콜
+- on-call
+- 자체 데이터센터
+- 데이터센터
+- data center
+- datacenter
+- idc
+- 베어메탈
+- bare-metal
+- bare metal
+- 저지연
+- low-latency
+- 해외 법인
+- 글로벌 고객
+- 사내 플랫폼
+- 자사 플랫폼
+- 자사 제품
+- 자사 서비스
+- in-house
+- internal platform
+- 수천 대
+- 수천 장
+- 수만
+- 슈퍼컴퓨터
+- supercomputer
+- cost per
+domain_words:
+- 문서 ai
+- 문서 이해
+- document ai
+- ocr
+- 음성 인식
+- 음성 합성
+- 추천 시스템
+- 검색 엔진
+- 자율주행
+- 로보틱스
+- 로봇
+- 의료 영상
+- 의료
+- 헬스케어
+- 금융
+- 보험사
+- 은행
+- 커머스
+- 게임
+- 제조
+- 반도체
+- 위성
+- 국방
+- 공공
+- 통신사
+- 디지털 트윈
+- 컴퓨터 비전
+- 비전 ai
+- 멀티모달
+value_words:
+- 중요하게 생각
+- 중요하게 여
+- 중요시
+- 지향합니다
+- 지향하는
+- 원칙
+- 철학
+- 집착
+- 끝까지
+- we value
+- we care
+- we believe
+- we obsess
+info_markers:
+  benefits:
+  - 복지
+  - 복리후생
+  - 혜택
+  - 연차
+  - 휴가
+  - 리프레시
+  - 식대
+  - 식사 제공
+  - 점심
+  - 간식
+  - 스낵
+  - 건강검진
+  - 스톡옵션
+  - 보험 가입
+  - 4대보험
+  - 4대 보험
+  - 유연근무
+  - 유연 근무
+  - 자율 출퇴근
+  - 자율출퇴근
+  - 재택근무
+  - 재택 근무
+  - 원격 근무
+  - 시차 출근
+  - 도서 구입
+  - 도서 지원
+  - 교육비
+  - 컨퍼런스 참가
+  - 경조사
+  - 명절
+  - 장비 지원
+  - 최신 장비
+  - 맥북
+  - 사내 카페
+  - 주차
+  - 통근
+  - 동호회
+  - 생일
+  - benefit*
+  - perks
+  - pto
+  - paid time off
+  - health insurance
+  - equity
+  - stock option*
+  - 401k
+  - remote friendly
+  - remote-friendly
+  - work from home
+  - flexible hours
+  - wellness
+  process:
+  - 전형
+  - 서류
+  - 면접
+  - 인터뷰
+  - 코딩테스트
+  - 코딩 테스트
+  - 과제 전형
+  - 처우 협의
+  - 최종 합격
+  - 레퍼런스 체크
+  - 평판 조회
+  - 수습
+  - 지원서
+  - 이력서
+  - 포트폴리오 제출
+  - 접수
+  - 마감
+  - 채용 시
+  - 상시 채용
+  - 문의
+  - 지원 방법
+  - 제출 서류
+  - interview*
+  - hiring process
+  - apply
+  - application
+  - recruit*
+  conditions:
+  - 정규직
+  - 계약직
+  - 인턴십
+  - 고용 형태
+  - 근무지
+  - 근무 장소
+  - 근무 시간
+  - 근무 형태
+  - 근무 조건
+  - 근무 요일
+  - 주 5일
+  - 연봉
+  - 급여
+  - 보상
+  - 회사 내규
+  - 내규에 따
+  - 협의 후 결정
+  - 서울
+  - 경기
+  - 판교
+  - 강남
+  - 역삼
+  - 성수
+  - 본사
+  - 사무실
+  - full-time
+  - full time
+  - salary
+  - compensation
+  - location
+  - visa
+  - office
+  legal:
+  - 보훈
+  - 장애인
+  - 병역
+  - 허위
+  - 채용절차법
+  - 개인정보
+  - 취업보호
+  - 군필
+  - equal opportunity
+  - equal employment
+  marketing:
+  - 설립
+  - 투자 유치
+  - 투자를 유치
+  - 시리즈
+  - 누적 투자
+  - 선도하는
+  - 선도 기업
+  - 리딩 컴퍼니
+  - 유니콘
+  - 수상
+  - 매출
+  - 상장
+  - 기업입니다
+  - 회사입니다
+  - 스타트업입니다
+  - 기업으로
+  - 고객사를 보유
+  - 고객을 보유
+  - 파트너십
+  - 우리의 미션
+  - 비전은
+  - 미션은
+  - founded
+  - backed by
+  - funding
+  - series
+  - leading
+  - our mission
+  - unicorn
+  - award*
+  culture:
+  - 수평적
+  - 자율적인 문화
+  - 문화를 가진
+  - 분위기
+  - 워라밸
+heading_words:
+- 주요 업무
+- 담당 업무
+- 자격 요건
+- 지원 자격
+- 필수 요건
+- 우대 사항
+- 우대 요건
+- 복지
+- 혜택
+- 전형 절차
+- 채용 절차
+- 근무 조건
+- 이런 일을
+- 이런 분
+- 함께할 팀
+- 팀 소개
+- 회사 소개
+- 포지션 소개
+- 기타 사항
+- 포지션 상세
+- 상세 내용
+- 모집 부문
+- 모집 분야
+- 혜택 및 복지
+- 복지 및 혜택
+- 참고 사항
+- about
+- responsibilities
+- requirements
+- qualifications
+- what you'll do
+- what you will do
+- nice to have
+- preferred
+- benefits
+- perks
+- the role
+- who we are
+- about the team
+- about us
+requirement_cues:
+- 경험
+- 역량
+- 능력
+- 이해
+- 지식
+- 능숙
+- 익숙
+- 가능한 분
+- 있는 분
+- 하신 분
+- 본 분
+- 분을 찾
+- 분을 모
+- 우대
+- 담당
+- 수행
+- 하게 됩니다
+- 맡게
+- 맡아
+- experience
+- ability
+- familiar*
+- proficien*
+- knowledge
+- understanding
+- you will
+- you'll
+- you have
+- we're looking
+- we are looking
+- responsible
+- must
+- should
+role_markers:
+- 팀은
+- 팀에서
+- 팀이
+- 팀의
+- 우리 팀
+- 저희 팀
+- 포지션
+- 역할
+- 직무
+- 합류
+- 함께할
+- 함께 할
+- 이 자리
+- 엔지니어는
+- 엔지니어가
+- 담당
+- 맡
+- team
+- role
+- position
+- you
+- your
+- we run
+- we build
+- we operate
+duty_verbs:
+- 운영
+- 개발
+- 구축
+- 설계
+- 개선
+- 자동화
+- 최적화
+- 해결
+- 지원합니다
+- 돕
+- 만들
+- 관리
+- operate
+- run
+- build*
+- design*
+- improve*
+- automate*
+- optimiz*
+- maintain*
+- own
+common_items:
+- item: Python
+  keywords:
+  - python
+  - 파이썬
+- item: 프로그래밍 언어
+  keywords:
+  - golang
+  - go언어
+  - go 언어
+  - java
+  - c++
+  - rust
+  - scala
+  - 프로그래밍 언어
+  - programming language*
+  - 언어 중 하나
+  - coding
+  - 코딩
+  - 개발 언어
+- item: 셸 스크립트
+  keywords:
+  - bash
+  - shell
+  - 쉘
+  - 셸
+- item: 컨테이너
+  keywords:
+  - docker
+  - 도커
+  - 컨테이너
+  - container*
+  - podman
+  - containerd
+- item: Kubernetes
+  keywords:
+  - kubernetes
+  - k8s
+  - 쿠버네티스
+  - helm
+  - eks
+  - gke
+  - aks
+  - 오케스트레이션
+  - orchestration
+- item: Linux
+  keywords:
+  - linux
+  - 리눅스
+  - unix
+  - 운영체제
+  - os
+- item: 클라우드
+  keywords:
+  - aws
+  - gcp
+  - azure
+  - 클라우드
+  - cloud
+  - public cloud
+  - 퍼블릭 클라우드
+- item: CI/CD
+  keywords:
+  - ci/cd
+  - cicd
+  - ci
+  - cd
+  - jenkins
+  - github actions
+  - gitlab ci
+  - argocd
+  - argo cd
+  - gitops
+  - flux
+  - 선언적 배포
+  - 롤백
+  - rollback*
+  - 카나리
+  - canary
+  - 블루그린
+  - blue-green
+  - 배포 자동화
+  - 지속적 통합
+  - 지속적 배포
+  - continuous integration
+  - continuous delivery
+  - continuous deployment
+  - 배포 파이프라인
+- item: Git
+  keywords:
+  - git
+  - github
+  - gitlab
+  - 버전 관리
+  - version control
+  - 형상 관리
+- item: IaC
+  keywords:
+  - terraform
+  - ansible
+  - iac
+  - infrastructure as code
+  - pulumi
+  - 코드형 인프라
+- item: 모니터링
+  keywords:
+  - 드리프트
+  - drift
+  - 모니터링
+  - monitoring
+  - prometheus
+  - grafana
+  - observability
+  - 관측
+  - 로깅
+  - logging
+  - 로그 수집
+  - 로그 분석
+  - 로그를
+  - alerting
+  - 알림
+  - elk
+  - datadog
+  - opentelemetry
+  - loki
+  - 메트릭
+  - metric*
+- item: ML 파이프라인
+  keywords:
+  - 파이프라인
+  - pipeline*
+  - kubeflow
+  - airflow
+  - mlflow
+  - 워크플로
+  - workflow*
+  - 실험 관리
+  - experiment tracking
+  - feature store
+  - 피처 스토어
+- item: 모델 서빙
+  keywords:
+  - 서빙
+  - serving
+  - serve
+  - 추론
+  - inference
+  - 모델 배포
+  - model deploy*
+  - triton
+  - vllm
+  - tensorrt
+  - torchserve
+  - bentoml
+  - kserve
+  - 엔드포인트
+  - endpoint*
+- item: ML 프레임워크
+  keywords:
+  - pytorch
+  - tensorflow
+  - jax
+  - 딥러닝 프레임워크
+  - hugging face
+  - huggingface
+  - transformers
+  - onnx
+  - scikit-learn
+- item: GPU
+  keywords:
+  - gpu
+  - cuda
+  - nvidia
+  - 가속기
+  - accelerator*
+  - a100
+  - h100
+  - hpc
+  - 고성능 컴퓨팅
+  - high performance computing
+- item: 분산 학습
+  keywords:
+  - 분산 학습
+  - distributed training
+  - ddp
+  - deepspeed
+  - fsdp
+  - megatron
+  - 병렬 학습
+  - multi-node
+  - 멀티 노드
+- item: LLM·생성형 AI
+  keywords:
+  - llm
+  - llms
+  - 대규모 언어 모델
+  - 언어 모델
+  - 생성형 ai
+  - genai
+  - generative ai
+  - rag
+  - foundation model*
+  - 파운데이션 모델
+- item: ML/MLOps 일반
+  keywords:
+  - mlops
+  - ml 시스템
+  - ml 플랫폼
+  - ml platform
+  - 머신러닝
+  - 머신 러닝
+  - machine learning
+  - ml
+  - 딥러닝
+  - deep learning
+  - 모델 학습
+  - 학습 환경
+  - training
+  - model*
+  - 모델
+  - ai 서비스
+  - ai 모델
+  - ai 시스템
+  - ai 인프라
+  - ai infrastructure
+  - 연구자
+  - researcher*
+  - 학습
+  - 실험
+  - experiment*
+- item: 모델 수명주기·거버넌스
+  keywords:
+  - 거버넌스
+  - governance
+  - 계보
+  - lineage
+  - 재현성
+  - 재현 가능
+  - reproducib*
+  - 생애주기
+  - 수명주기
+  - lifecycle
+  - 모델 레지스트리
+  - model registry
+  - 모델 버전
+  - 데이터 버전
+  - versioning
+  - 모범 사례
+  - best practice*
+- item: 인프라 운영
+  keywords:
+  - 인프라
+  - infrastructure
+  - infra
+  - 운영
+  - operat*
+  - 클러스터
+  - cluster*
+  - 서버
+  - server*
+  - 장애
+  - incident*
+  - 트러블슈팅
+  - troubleshoot*
+  - 안정성
+  - 안정적
+  - reliability
+  - sre
+  - 가용성
+  - availability
+  - 플랫폼
+  - platform*
+  - 시스템 운영
+  - devops
+  - 데브옵스
+- item: 성능·확장성
+  keywords:
+  - 최적화
+  - optimiz*
+  - 성능
+  - performance
+  - scaling
+  - scalab*
+  - 확장성
+  - 확장
+  - 대용량
+  - 대규모
+  - large-scale
+  - large scale
+  - 고가용성
+  - high availability
+  - 리소스
+  - resource*
+  - 자원
+  - 비용 최적화
+  - 효율
+- item: 시스템 설계
+  keywords:
+  - 시스템 설계
+  - 아키텍처
+  - architecture
+  - 설계
+  - design*
+  - 분산 시스템
+  - distributed system*
+  - 마이크로서비스
+  - microservice*
+- item: 데이터·스토리지
+  keywords:
+  - 데이터
+  - data
+  - sql
+  - database*
+  - 데이터베이스
+  - db
+  - spark
+  - kafka
+  - etl
+  - elt
+  - 스키마
+  - schema*
+  - 데이터 모델링
+  - 스토리지
+  - storage
+  - s3
+  - nosql
+  - redis
+  - postgresql
+  - mysql
+  - 데이터셋
+  - dataset*
+- item: 백엔드·API
+  keywords:
+  - api
+  - apis
+  - rest
+  - restful
+  - grpc
+  - fastapi
+  - flask
+  - django
+  - 백엔드
+  - backend
+  - back-end
+  - 웹 서비스
+- item: 네트워크
+  keywords:
+  - 네트워크
+  - network*
+  - tcp/ip
+  - dns
+  - 로드밸런서
+  - 로드 밸런서
+  - load balanc*
+- item: 보안 기본
+  keywords:
+  - 보안
+  - security
+  - 인증
+  - 권한
+  - iam
+  - rbac
+  - 접근 제어
+  - access control
+- item: 자동화
+  keywords:
+  - 자동화
+  - automation
+  - automate*
+  - 반복 작업
+  - 효율화
+- item: 테스트·품질
+  keywords:
+  - 테스트
+  - test*
+  - 코드 리뷰
+  - code review*
+  - 품질
+  - quality
+  - 디버깅
+  - debug*
+- item: 문서화
+  keywords:
+  - 문서화
+  - documentation
+  - 기술 문서
+  - document*
+- item: 경력 연차
+  keywords:
+  - 경력
+  - 신입
+  - 연차
+  - experience in
+  - years of
+  patterns:
+  - (?<!\d)\d{1,3}\s{0,5}년\s{0,5}(이상|차|이하)
+  - (?<!\d)\d{1,3}\s{0,5}\+?\s{0,5}years?
+  - (?<!\d)\d{1,3}\s{0,5}~\s{0,5}\d{1,3}\s{0,5}년
+- item: 학력·전공
+  keywords:
+  - 학사
+  - 석사
+  - 박사
+  - 전공
+  - 학위
+  - 관련 학과
+  - 컴퓨터공학
+  - 컴퓨터 공학
+  - 전산
+  - degree
+  - bachelor*
+  - master's
+  - phd
+  - computer science
+  - b.s.
+  - m.s.
+- item: CS 기초
+  keywords:
+  - 자료구조
+  - 알고리즘
+  - 운영 체제
+  - 컴퓨터 구조
+  - cs 기초
+  - cs 지식
+  - 컴퓨터 과학
+  - 기초 지식
+  - fundamentals
+  - data structure*
+  - algorithm*
+- item: 커뮤니케이션·협업
+  keywords:
+  - 커뮤니케이션
+  - 소통
+  - 의사소통
+  - communicat*
+  - 협업
+  - collaborat*
+  - 협력
+  - 팀워크
+  - teamwork
+  - cross-functional
+  - 유관 부서
+  - 다른 팀
+  - 동료
+  - 함께 일
+  - 함께 성장
+  - work with
+  - 공유
+- item: 학습 태도
+  keywords:
+  - 배우
+  - 배움
+  - 성장
+  - 새로운 기술
+  - 호기심
+  - curiosity
+  - curious
+  - learn*
+  - 습득
+  - 자기 주도
+  - 자기주도
+  - 주도적
+  - 능동적
+  - 적극적
+  - proactive
+  - ownership
+  - 오너십
+  - 책임감
+  - 열정
+  - passion*
+  - self-motivated
+  - growth
+- item: 관심·문화 적합
+  keywords:
+  - 관심
+  - 흥미
+  - 개발문화
+  - 개발 문화
+  - 조직 문화
+  - 문화에
+  - 가치관
+  - 공감
+  - interested in
+  - interest in
+  - culture fit
+  - our culture
+- item: 문제 해결
+  keywords:
+  - 문제 해결
+  - 문제를 해결
+  - 문제해결
+  - problem solving
+  - problem-solving
+  - solve problems
+  - 분석력
+  - 논리적
+  - 원인 분석
+  - root cause
+- item: 영어
+  keywords:
+  - 영어
+  - english
+  - 영문
+- item: 오픈소스
+  keywords:
+  - 오픈소스
+  - 오픈 소스
+  - open source
+  - open-source
+  - oss
+  - 기여
+  - contribut*
+- item: 제품 기획·요구사항 정의
+  keywords:
+  - 기획
+  - 요구사항
+  - requirement*
+  - prd
+  - 기획서
+  - 스펙
+  - 유저 스토리
+  - user story
+  - 화면 설계
+  - 정책 설계
+  - 서비스 정책
+  - 기능 정의
+  - 와이어프레임
+  - 스토리보드
+  patterns: []
+- item: 기획
+  keywords:
+  - 기획
+- item: 로드맵·우선순위 결정
+  keywords:
+  - 로드맵
+  - 우선순위
+  - prioritiz*
+  - 백로그
+  - 의사결정
+  - 트레이드오프
+  - 스코프
+  - 범위 결정
+  patterns: []
+- item: 데이터 분석·지표 관리
+  keywords:
+  - 지표
+  - metric*
+  - kpi
+  - 데이터 분석
+  - 데이터 기반
+  - sql
+  - 대시보드
+  - 퍼널
+  - 리텐션
+  - 전환율
+  - 코호트
+  - north star
+  patterns: []
+- item: 출시·실행 관리
+  keywords:
+  - 출시
+  - launch*
+  - 런칭
+  - 론칭
+  - release*
+  - 릴리즈
+  - 일정 관리
+  - 마일스톤
+  - milestone*
+  - 딜리버리
+  - 일정 조율
+  - 출시 일정
+  - 실행 계획
+  patterns: []
+- item: 고객
+  keywords:
+  - 고객
+- item: 출시
+  keywords:
+  - 출시
+- item: 수립
+  keywords:
+  - 수립
+- item: 정의
+  keywords:
+  - 정의
+- item: 비즈니스·시장 분석
+  keywords:
+  - 비즈니스
+  - 시장
+  - 경쟁사
+  - 경쟁 분석
+  - 수익
+  - 매출
+  - 비즈니스 모델
+  - 수익화
+  - monetiz*
+  - 가격 정책
+  - 사업 모델
+  - 성장 전략
+  - 사업 계획
+  - 신사업
+  patterns: []
+- item: 로드맵
+  keywords:
+  - 로드맵
+- item: 우선순위
+  keywords:
+  - 우선순위
+- item: 사용자·고객 리서치
+  keywords:
+  - customer*
+  - user*
+  - 리서치
+  - 인터뷰
+  - interview*
+  - 페인 포인트
+  - pain point*
+  - voc
+  - 니즈
+  - 사용성
+  - 사용자 경험
+  - ux
+  - 고객 여정
+  - 페르소나
+  - 고객 니즈
+  - 고객 문제
+  - 고객 피드백
+  - 고객 인터뷰
+  - 사용자 조사
+  patterns: []
+- item: 이해관계자·부서 간 조율
+  keywords:
+  - 이해관계자
+  - stakeholder*
+  - 조율
+  - 유관 부서
+  - 유관부서
+  - 부서 간
+  - 얼라인
+  - align*
+  - 합의
+  patterns: []
+- item: pm
+  keywords:
+  - pm
+- item: 신규
+  keywords:
+  - 신규
+- item: 5년
+  keywords:
+  - 5년
+- item: 문제 정의·가설 검증
+  keywords:
+  - 문제 정의
+  - 가설
+  - 가설 검증
+  - 실험
+  - experiment*
+  - a/b 테스트
+  - a/b test*
+  - 프로토타입
+  - prototype*
+  - 디스커버리
+  - 린 스타트업
+  - 검증 가능한
+  - 실험 설계
+  patterns: []
+- item: 기능
+  keywords:
+  - 기능
+- item: 사업
+  keywords:
+  - 사업
+- item: 주도
+  keywords:
+  - 주도
+- item: 지표
+  keywords:
+  - 지표
+- item: 프로젝트
+  keywords:
+  - 프로젝트
+- item: b2b
+  keywords:
+  - b2b
+- item: B2B·SaaS 제품
+  keywords:
+  - b2b
+  - saas
+  - 엔터프라이즈
+  - 고객사
+  - 세일즈
+  - 온보딩
+  - 구독
+  - b2b saas
+  patterns: []
+- item: 애자일·프로덕트 운영 프로세스
+  keywords:
+  - 애자일
+  - 스크럼
+  - 스프린트
+  - 칸반
+  - 지라
+  - 운영 프로세스
+  - 개발 프로세스
+  - 협업 프로세스
+  - 프로세스 개선
+  - 워크플로
+  patterns: []
+- item: 정책·운영 설계
+  keywords:
+  - 정책
+  - 운영 정책
+  - 운영 기획
+  - 어드민
+  - 백오피스
+  - cs
+  - 운영 효율
+  patterns: []
+- item: 가설
+  keywords:
+  - 가설
+- item: 디자인
+  keywords:
+  - 디자인
+- item: 문제 정의
+  patterns:
+  - 문제\S{0,4}\s{1,3}정의
+- item: 사용자
+  keywords:
+  - 사용자
+- item: 기존
+  keywords:
+  - 기존
+- item: 기준
+  keywords:
+  - 기준
+- item: 도출
+  keywords:
+  - 도출
+- item: 요구사항
+  keywords:
+  - 요구사항
+- item: 정책
+  keywords:
+  - 정책
+- item: 프로세스
+  keywords:
+  - 프로세스
+- item: 성과 측정·개선 사이클
+  keywords:
+  - 회고
+  - 임팩트
+  - 효과 측정
+  - 사후 분석
+  - 반복 개선
+  - iterat*
+  - 피드백 반영
+  - 성과 측정
+  - 피드백 루프
+  - 출시 후
+  - 개선 사이클
+  - 정량 성과
+  - 성과 지표
+  patterns: []
+- item: prd
+  keywords:
+  - prd
+- item: 고도화
+  keywords:
+  - 고도화
+- item: 과정
+  keywords:
+  - 과정
+- item: 성과
+  keywords:
+  - 성과
+- item: 일정
+  keywords:
+  - 일정
+- item: 경력 5년
+  patterns:
+  - 경력\S{0,4}\s{1,3}5년
+- item: 과제
+  keywords:
+  - 과제
+- item: 근거
+  keywords:
+  - 근거
+- item: 대상
+  keywords:
+  - 대상
+- item: 데이터 분석
+  patterns:
+  - 데이터\S{0,4}\s{1,3}분석
+- item: 바탕
+  keywords:
+  - 바탕
+- item: 반영
+  keywords:
+  - 반영
+- item: 발굴
+  keywords:
+  - 발굴
+- item: 비즈니스
+  keywords:
+  - 비즈니스
+- item: 설정
+  keywords:
+  - 설정
+- item: 실행
+  keywords:
+  - 실행
+- item: 의사결정
+  keywords:
+  - 의사결정
+- item: 판단
+  keywords:
+  - 판단
+- item: 현장
+  keywords:
+  - 현장
+- item: 기획 출시
+  patterns:
+  - 기획\S{0,4}\s{1,3}출시
+- item: b2b saas
+  patterns:
+  - (?<![a-z0-9])b2b\S{0,4}\s{1,3}saas(?![a-z0-9])
+- item: 기획 경력
+  patterns:
+  - 기획\S{0,4}\s{1,3}경력
+known_common_tech:
+- ai
+- ml
+- mlops
+- devops
+- llmops
+- dl
+- nlp
+- cv
+- gpu
+- gpus
+- cpu
+- cpus
+- tpu
+- api
+- sdk
+- cli
+- ci
+- cd
+- ci/cd
+- sre
+- saas
+- paas
+- iaas
+- b2b
+- b2c
+- it
+- sw
+- hw
+- os
+- qa
+- ui
+- ux
+- sla
+- slo
+- sli
+- kpi
+- okr
+- poc
+- cs
+- phd
+- ms
+- bs
+- etc
+- e.g
+- i.e
+- vs
+- json
+- yaml
+- http
+- https
+- ssh
+- vm
+- vms
+- vpc
+- ec2
+- gcs
+- sagemaker
+- vertex
+- bigquery
+- jupyter
+- numpy
+- pandas
+- c
+- c#
+- go
+- javascript
+- typescript
+- node.js
+- react
+- nginx
+- istio
+- envoy
+- argo
+- argo workflows
+- tekton
+- fluentd
+- fluent
+- elasticsearch
+- kibana
+- logstash
+- jaeger
+- sentry
+- cloudwatch
+- mongodb
+- mongo
+- rabbitmq
+- celery
+- hadoop
+- hive
+- minio
+- nfs
+- ceph
+- lustre
+- harbor
+- ecr
+- gcr
+- vault
+- linux
+- ubuntu
+- centos
+- rhel
+- wandb
+- weights
+- biases
+- dvc
+- kserve
+- knative
+- seldon
+- kustomize
+- openai
+- langchain
+- llamaindex
+- gpt
+- bert
+- llama
+- agent
+- agents
+- agentic
+- embedding
+- embeddings
+- vector
+- fine-tuning
+- finetuning
+- lora
+- quantization
+- batch
+- streaming
+- real-time
+- realtime
+- latency
+- throughput
+- autoscaling
+- hpa
+- nccl
+- cudnn
+- mig
+- dcgm
+- pm
+- prd
+- po
+- sql
+- figma
+- a/b
+- llm
+- manager
+- md
+- o2o
+- product
+- voc
+- python
+- aws
+- kubernetes
+- docker
+- airflow
+- kafka
+- js
+- code
+- data
+- pytorch
+- java
+- claude
+- git
+- next
+- redis
+- cloud
+- end-to-end
+- postgresql
+- model
+- spark
+- spring
+- db
+- engineer
+- engineering
+- grafana
+- mlflow
+- rest
+- gcp
+- kotlin
+- observability
+- rag
+- rdbms
+- fastapi
+- iac
+- tensorflow
+- terraform
+- vllm
+- html
+- mcp
+- mysql
+- platform
+- triton
+- ai/ml
+- boot
+- css
+- learning
+- prometheus
+- s3
+- ui/ux
+- design
+- github
+- kubeflow
+- modeling
+- node
+- nosql
+- nvidia
+- vue
+- workflow
+- cursor
+- infrastructure
+- vision
+- websocket
+- azure
+- etl/elt
+- google
+- production
+- serving
+- to
+- actions
+- architecture
+- business
+- databricks
+- datadog
+- dataset
+- detection
+- distributed
+- e2e
+- experience
+- framework
+- inference
+- monitoring
+- orchestration
+- pipeline
+- shell
+- system
+- technical
+- training
+- vlm
+- web
+- 3d
+- ansible
+- apache
+- argocd
+- as
+- backend
+- bi
+- codex
+- computer
+- container
+- core
+- deep
+- for
+- helm
+- in
+- knowledge
+- lake
+- lineage
+- management
+- onnx
+- opentelemetry
+- query
+- restful
+- seo
+- slurm
+- storage
+- tensorrt-llm
+- vite
+- and
+- catalog
+- collaboration
+- crm
+- database
+- edge
+- eks
+- frontend
+- grpc
+- hdfs
+- iceberg
+- jpa
+- k8s
+- machine
+- msa
+- nestjs
+- object
+- of
+- on-premise
+- performance
+- playwright
+- quality
+- service
+- snowflake
+- software
+- storybook
+- support
+- tailwind
+- the
+- tool
+- vitals
+- with
+- workflows
+- action
+- analytics
+- be
+- c++
+- can
+- cdc
+- cdp
+- chatgpt
+- clickhouse
+- cluster
+- cto
+- cuda
+- dbt
+- development
+- docker/kubernetes
+- dw
+- enterprise
+- evaluation
+- flow
+- gitops
+- glue
+- graph
+- graphql
+- hands-on
+- iot
+- jenkins
+- language
+- lead
+- library
+- llm/vlm
+- loki
+- metadata
+- native
+- or
+- pc
+- physical
+- processing
+- proficiency
+- public
+- related
+- reliability
+- rust
+- scikit-learn
+- script
+- security
+- server
+- sglang
+- sso
+- such
+- systems
+- tableau
+- teams
+- tech
+- tensorrt
+- testing
+- tools
+- top-tier
+- understanding
+- ux/ui
+- validation
+- work
+- years
+- you
+- zustand
+- adas
+- amazon
+- android
+- app
+- back-end
+- build
+- building
+- calling
+- camera
+- case
+- causal
+- communication
+- copilot
+- cost
+- cross-functional
+- curation
+- cvpr
+- cx
+- d2c
+- datasets
+- developer
+- distillation
+- django
+- dns
+- ecs
+- emr
+- english
+- event
+- express
+- flask
+- foundation
+- frameworks
+- full-stack
+- ga4
+- gitlab
+- gnss/imu
+- good
+- governance
+- how
+- i/o
+- iam
+- icml
+- including
+- infra
+- into
+- ios
+- ip
+- isaac
+- java/kotlin
+- jotai
+- jvm
+- korean
+- lakehouse
+- langgraph
+- lifecycle
+- mart
+- memory
+- mining
+- ml/dl
+- models
+- mujoco
+- multi-agent
+- mvp
+- neurips
+- office
+- offline
+- 'on'
+- ontology
+- opencv
+- opensearch
+- operator
+- optimize
+- oracle
+- ownership
+- pipelines
+- platforms
+- precision
+- production-grade
+- professional
+- protocol
+- raw
+- ray
+- rdb
+- rds
+- redshift
+- resource
+- robotics
+- ros
+- runtime
+- scala
+- scalable
+- science
+- search
+- services
+- solutions
+- ssr
+- stakeholder
+- strong
+- tcp/ip
+- team
+- temporal
+- that
+- tracking
+- trade-off
+- transformation
+- transformers
+- troubleshooting
+- usage
+- use
+- versioning
+- vitest
+- vla
+- warehouse
+- webpack
+- what
+- working
+- world
+generic_english_words:
+- a
+- an
+- the
+- and
+- or
+- of
+- to
+- in
+- 'on'
+- for
+- with
+- at
+- by
+- from
+- as
+- is
+- are
+- be
+- we
+- our
+- us
+- you
+- your
+- this
+- that
+- these
+- it
+- its
+- who
+- what
+- how
+- why
+- will
+- can
+- have
+- has
+- all
+- every
+- any
+- more
+- most
+- plus
+- nice
+- good
+- great
+- strong
+- solid
+- deep
+- hands-on
+- hands
+- level
+- senior
+- junior
+- lead
+- staff
+- principal
+- engineer
+- engineers
+- engineering
+- developer
+- developers
+- scientist
+- scientists
+- manager
+- managers
+- architect
+- architects
+- intern
+- interns
+- internship
+- specialist
+- specialists
+- consultant
+- consultants
+- analyst
+- analysts
+- director
+- head
+- associate
+- trainee
+- leader
+- leads
+- mid
+- mid-level
+- entry
+- entry-level
+- research
+- product
+- products
+- service
+- services
+- system
+- systems
+- solution
+- solutions
+- tools
+- tool
+- stack
+- environment
+- environments
+- production
+- prod
+- dev
+- staging
+- team
+- teams
+- company
+- customer
+- customers
+- user
+- users
+- client
+- clients
+- project
+- projects
+- work
+- working
+- job
+- role
+- position
+- year
+- years
+- month
+- months
+- etc
+- like
+- such
+- other
+- new
+- large
+- small
+- high
+- low
+- fast
+- quality
+- knowledge
+- skills
+- skill
+- experience
+- experienced
+- understanding
+- ability
+- plus
+- bonus
+- about
+- requirements
+- responsibilities
+- qualifications
+- preferred
+- benefits
+- remote
+- friendly
+- region
+- regions
+- two
+- three
+- one
+- each
+- across
+- per
+- request
+- requests
+- cost
+- reports
+- report
+- writing
+- internal
+- dashboard
+- shows
+- run
+- care
+- nvidia
+- ai-native
+- native
+- end-to-end
+- e2e
+- full-stack
+- backend
+- frontend
+- open
+- source
+- modern
+- best
+- practices
+- practice
+- core
+- key
+- platform
+- platforms
+- infra
+- pipeline
+- pipelines
+- cluster
+- clusters
+- serving
+- inference
+- training
+- model
+- models
+- data
+- cloud
+- gpu
+- via
+- using
+- use
+- based
+- driven
+- level
+- tech
+- technology
+- technologies
+- framework
+- frameworks
+- library
+- libraries
+- language
+- languages
+- native
+- multi
+- single
+- global
+- korea
+- korean
+- seoul
+- k
+- x
+- vs
+- ok
+- tbd
+- n/a
+- q&a
+- faq
+- r&d
+- rnd
+- ceo
+- cto
+- hr
+- tcp
+- ip
+concepts:
+- name: 모니터링
+  terms:
+  - 모니터링
+  - monitoring
+  - 알림
+  - 알람
+  - alert*
+  - alarm*
+  - nvidia-smi
+  - dcgm
+  - 메트릭
+  - metric*
+  - 지표
+  - prometheus
+  - grafana
+  - 대시보드
+  - dashboard*
+  - 관측
+  - observab*
+  - 헬스체크
+  - health check*
+  - 상태 점검
+  - 상태 확인
+  - 로그 수집
+- name: 문서화
+  deliverable: true
+  terms:
+  - 문서화
+  - 문서
+  - 런북
+  - runbook*
+  - 가이드
+  - guide*
+  - 매뉴얼
+  - manual*
+  - readme
+  - 위키
+  - wiki
+  - 절차서
+  - documentation
+  - 플레이북
+  - playbook*
+  - 기술 블로그
+- name: 배포 자동화
+  terms:
+  - ci/cd
+  - cicd
+  - github actions
+  - gitlab ci
+  - jenkins
+  - argocd
+  - argo cd
+  - gitops
+  - 배포 자동화
+  - 배포 파이프라인
+  - ci 파이프라인
+  - 릴리스 파이프라인
+  - 배포
+  - deploy*
+  - 릴리스
+  - release*
+- name: 설치
+  terms:
+  - 설치
+  - installer*
+  - install*
+  - 셋업
+  - setup
+  - set up
+  - provisioning
+  - provision*
+  - 프로비저닝
+  - 부트스트랩
+  - bootstrap*
+  - preflight
+  - 사전 점검
+  - 사전점검
+  - 업그레이드
+- name: 자동화
+  terms:
+  - 자동화
+  - automat*
+  - 스크립트
+  - script*
+  - cron
+  - 크론
+  - 배치 작업
+- name: 표준화
+  terms:
+  - 표준화
+  - 표준
+  - standardiz*
+  - 템플릿
+  - template*
+  - 체크리스트
+  - checklist*
+- name: 도구
+  deliverable: true
+  terms:
+  - 도구
+  - 툴
+  - tool
+  - tools
+  - tooling
+  - cli
+  - 유틸리티
+  - utility
+  - 내부 시스템
+  - 사내 시스템
+- name: 리포트
+  deliverable: true
+  terms:
+  - 리포트
+  - report*
+  - 보고서
+- name: 컨테이너
+  terms:
+  - docker
+  - 도커
+  - 컨테이너
+  - container*
+  - podman
+  - dockerfile
+- name: Kubernetes
+  terms:
+  - kubernetes
+  - k8s
+  - 쿠버네티스
+  - 쿠베
+  - helm
+  - kubectl
+- name: API 서버
+  terms:
+  - fastapi
+  - flask
+  - django
+  - rest api
+  - api 서버
+  - 백엔드
+  - backend
+- name: GPU 스케줄링
+  terms:
+  - kueue
+  - volcano
+  - slurm
+  - 스케줄링
+  - 스케줄러
+  - scheduling
+  - scheduler*
+  - 큐잉
+  - queueing
+  - 공정 분배
+  - 우선순위
+- name: 멀티테넌시
+  terms:
+  - 멀티테넌트
+  - 멀티 테넌트
+  - multi-tenan*
+  - 테넌트
+  - tenant*
+  - 격리
+  - isolation
+  - 네임스페이스
+  - namespace*
+  - 쿼터
+  - quota*
+- name: 모델 서빙
+  terms:
+  - 서빙
+  - serving
+  - 추론 서버
+  - inference server*
+  - vllm
+  - triton
+  - kserve
+  - torchserve
+  - bentoml
+  - 모델 서버
+- name: 벤치마크
+  terms:
+  - 벤치마크
+  - benchmark*
+  - 부하 테스트
+  - load test*
+  - 성능 테스트
+  - 성능 측정
+  - locust
+  - k6
+  - jmeter
+  - 스트레스 테스트
+- name: 데이터 파이프라인
+  terms:
+  - 데이터 파이프라인
+  - etl
+  - elt
+  - 데이터 수집
+  - 수집·가공
+  - 적재
+  - ingestion
+  - airflow
+  - 데이터 처리
+  - 전처리
+- name: 멀티모달 데이터
+  terms:
+  - 멀티모달
+  - multimodal
+  - multi-modal
+  - 이미지
+  - 영상
+  - 비디오
+  - 센서
+- name: 폐쇄망·온프레미스
+  terms:
+  - 폐쇄망
+  - 에어갭
+  - air-gap*
+  - airgap*
+  - 오프라인 설치
+  - 온프레미스
+  - 온프렘
+  - on-prem*
+  - 망분리
+  - 망 분리
+- name: 고객 현장
+  terms:
+  - 고객사
+  - 고객 환경
+  - 고객 현장
+  - 고객 사이트
+  - 기술 지원
+  - 고객 지원
+  - 현장 대응
+  - 상주
+  - 출장
+- name: AI 코딩 도구
+  terms:
+  - claude code
+  - cursor
+  - copilot
+  - 코딩 어시스턴트
+  - ai 코딩
+- name: 데이터 버전 관리
+  terms:
+  - 데이터 버전
+  - dvc
+  - 라벨링
+  - labeling
+  - 어노테이션
+  - annotation*
+- name: 비용
+  terms:
+  - 비용
+  - cost*
+  - 과금
+  - 예산
+  - finops
+soft_items:
+- ML/MLOps 일반
+- 인프라 운영
+- 성능·확장성
+- 시스템 설계
+- 경력 연차
+- 학력·전공
+- 커뮤니케이션·협업
+- 학습 태도
+- 관심·문화 적합
+- 문제 해결
