@@ -102,9 +102,9 @@
                 <ul id="posting-files" class="file-list" aria-label="올린 파일" hidden></ul>
                 <div class="drop-bar">
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4"/></svg>
-                  <p class="drop-text"><b class="when-mouse">파일 끌어놓기</b><b class="when-touch">파일 올리기</b><span>PDF, DOCX, TXT, MD · 1개</span></p>
+                  <p class="drop-text"><b class="when-mouse">파일 끌어놓기</b><b class="when-touch">파일 올리기</b><span id="posting-kinds">PDF, DOCX, TXT, MD · 1개</span></p>
                   <button type="button" id="posting-pick" class="btn">파일 고르기</button>
-                  <input type="file" id="posting-input" class="visually-hidden" tabindex="-1" aria-hidden="true" accept=".pdf,.docx,.txt,.md">
+                  <input type="file" id="posting-input" class="visually-hidden" tabindex="-1" aria-hidden="true" accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp">
                 </div>
                 <p class="drop-veil" aria-hidden="true">여기에 놓으면 올라가요</p>
               </div>
@@ -123,14 +123,14 @@
                 <ul id="materials-files" class="file-list" aria-label="올린 파일" hidden></ul>
                 <div class="drop-bar">
                   <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4"/></svg>
-                  <p class="drop-text"><b class="when-mouse">파일 끌어놓기</b><b class="when-touch">파일 올리기</b><span>PDF, DOCX, TXT, MD · 5개, 합계 20MB</span></p>
+                  <p class="drop-text"><b class="when-mouse">파일 끌어놓기</b><b class="when-touch">파일 올리기</b><span id="materials-kinds">PDF, DOCX, TXT, MD · 5개, 합계 20MB</span></p>
                   <button type="button" id="materials-pick" class="btn">파일 고르기</button>
-                  <input type="file" id="materials-input" class="visually-hidden" tabindex="-1" aria-hidden="true" accept=".pdf,.docx,.txt,.md" multiple>
+                  <input type="file" id="materials-input" class="visually-hidden" tabindex="-1" aria-hidden="true" accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp" multiple>
                 </div>
                 <p class="drop-veil" aria-hidden="true">여기에 놓으면 올라가요</p>
               </div>
               <div id="materials-error" class="field-error" role="alert" hidden></div>
-              <p id="image-pdf-hint" class="hint" hidden>이미지로 된 PDF는 파일 속 연락처가 가려지지 않은 채 AI에 전달돼요.</p>
+              <p id="image-pdf-hint" class="hint" hidden>캡처 이미지와 이미지로 된 PDF는 그 속의 연락처가 가려지지 않은 채 AI에 전달돼요.</p>
 
               <details id="wizard-options" class="wizard-options">
                 <summary>분석 옵션</summary>

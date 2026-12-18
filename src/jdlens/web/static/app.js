@@ -276,6 +276,11 @@
     if (trends.disabled) trends.checked = false;
     show($("trends-row"), state.mode === "ai");
     show($("image-pdf-hint"), state.mode === "ai");
+    // 캡처 이미지는 AI만 읽는다 (A60): 기본 모드에서는 권하지 않는다
+    var ai = state.mode === "ai";
+    $("posting-text").placeholder = ai ? "공고 링크나 본문, 본문 캡처를 붙여넣으세요." : "공고 링크나 본문을 붙여넣으세요.";
+    $("posting-kinds").textContent = "PDF, DOCX, TXT, MD" + (ai ? ", 캡처 이미지" : "") + " · 1개";
+    $("materials-kinds").textContent = "PDF, DOCX, TXT, MD" + (ai ? ", 캡처 이미지" : "") + " · 5개, 합계 20MB";
     syncOptionRows();
   }
 
@@ -290,6 +295,7 @@
   // 공고와 내 자료가 같은 입력 상자를 쓴다: 글·링크는 칸에, 파일은 끌어다 놓거나 고르기 (DECISION A41).
   // 링크인지 글인지는 서버(intake/source.py)가 정한다. 여기 정규식은 "링크로 읽을게요" 안내용이다.
   var FILE_EXTS = [".pdf", ".docx", ".txt", ".md"];
+  var IMAGE_EXTS = [".png", ".jpg", ".jpeg", ".webp"];  // 화면 캡처: AI 모드에서만 AI가 읽는다 (A60)
   var MAX_FILES = { posting: 1, materials: 5 };
   var MAX_TOTAL_BYTES = 20 * 1024 * 1024 - 256 * 1024;  // 서버 상한에서 글 칸 몫을 남긴다
   var MAX_LINKS = 3;
@@ -340,10 +346,12 @@
   /** 올리기 전에 알 수 있는 문제는 바로 알려 준다. 괜찮으면 null. */
   function fileProblem(file) {
     var ext = fileExt(file.name);
-    if (FILE_EXTS.indexOf(ext) < 0) {
-      if (/^\.(png|jpe?g|webp|gif|heic)$/.test(ext)) return "이미지 속 글자는 아직 읽지 못해요. 내용을 글로 붙여넣어 주세요.";
+    if (IMAGE_EXTS.indexOf(ext) >= 0) {
+      if (state.mode !== "ai") return "캡처 이미지는 AI 모드에서만 읽어요. 공고 내용을 글로 붙여넣어 주세요.";
+    } else if (FILE_EXTS.indexOf(ext) < 0) {
+      if (/^\.(gif|heic)$/.test(ext)) return "이 이미지 형식은 읽지 못해요. PNG나 JPG 캡처로 올려 주세요.";
       if (/^\.(hwpx?|doc|pptx?|key|pages)$/.test(ext)) return "이 형식은 아직 바로 읽지 못해요. PDF로 저장해서 올려 주세요.";
-      return "PDF, Word(.docx), txt, md 파일만 읽을 수 있어요.";
+      return "PDF, Word(.docx), txt, md, 캡처 이미지(PNG·JPG) 파일만 읽을 수 있어요.";
     }
     if (!file.size) return "빈 파일이에요.";
     return null;

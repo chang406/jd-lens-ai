@@ -100,6 +100,11 @@ def test_join_removes_overlap_but_keeps_real_repeats():
     cut, full = "검산으로 예매한 자리 11건 복구, 합이 어긋나면 자동", "검산으로 애매한 자리 11건 복구, 합이 어긋나면 자동 입력을 멈춤"
     assert T._join([[cut], [full]]) == full
     assert T._join([["도구 A", "도구 B"], ["도구 A"]]) == "도구 A\n도구 B\n도구 A"
+    # 긴 문장이 조각 경계에서 잘리면 잘린 줄과 온전한 줄이 90% 넘게 같다: 온전한 쪽을 남긴다 (A60)
+    cut = "합성 배치 서버와 사내 학습 클러스터를 함께 운영하며 매주 되풀이되는 장애 점검, 사용량 집계, 주간 보고서 작성 같은 반복 작업은 스크립트나 AI"
+    full = cut + " 에이전트로 자동화합니다."
+    assert T._join([["앞 줄", cut], [full, "다음 줄"]]) == f"앞 줄\n{full}\n다음 줄"
+    assert T._join([["앞 줄", full], [cut[5:], "다음 줄"]]) == f"앞 줄\n{full}\n다음 줄"
 
 
 def test_partial_failure_is_noted_and_total_failure_raises():
@@ -176,7 +181,7 @@ def test_materials_image_pdf_is_read_labeled_and_masked():
 def test_posting_image_pdf_is_read_and_warned():
     r = _upload(_client(ocr=lines(*POSTING.splitlines())), field="posting_file")
     assert r.status_code == 200, r.text
-    assert any("원본 파일에서 확인" in n for n in r.json()["notices"])
+    assert any("원본 공고에서 확인" in n for n in r.json()["notices"])
 
 
 def test_basic_mode_keeps_guidance_and_ai_failure_names_file():
@@ -211,3 +216,53 @@ def test_mode_is_not_shown_to_regular_users():
     assert 'id="mode-badge" class="badge badge-mode" hidden' in html
     assert "AI 모드" not in html and "기본 모드" not in html
     assert "show(badge, state.dev)" in js and "if (state.dev) parts.push(" in js
+
+
+# ------------------------------------------------------------------ 화면 캡처 이미지 (A60)
+
+
+def capture(width: int, height: int, fmt: str = "PNG", mode: str = "RGB") -> bytes:
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new(mode, (width, height), "white").save(buf, fmt)
+    return buf.getvalue()
+
+
+def test_capture_becomes_one_page_pdf_of_same_size():
+    from jdlens.intake.files import image_to_pdf
+
+    for data in (capture(800, 2400), capture(800, 2400, "PNG", "RGBA"), capture(800, 2400, "JPEG"),
+                 capture(800, 2400, "WEBP")):
+        page = pypdf.PdfReader(io.BytesIO(image_to_pdf(data))).pages[0]
+        assert (round(float(page.mediabox.width)), round(float(page.mediabox.height))) == (800, 2400)
+    tall = pypdf.PdfReader(io.BytesIO(image_to_pdf(capture(800, 2400))))
+    assert len(T._plan(tall)[0]) == 5  # 세로로 긴 캡처는 조각으로 나눠 읽는다
+
+
+def test_bad_or_huge_capture_is_refused_before_decoding():
+    from jdlens.intake.files import image_to_pdf
+
+    with pytest.raises(FileReadError):
+        image_to_pdf(b"\x89PNG not really")
+    with pytest.raises(FileReadError) as e:
+        image_to_pdf(capture(10_000, 5_000, "PNG", "1"))
+    assert e.value.status == 413
+
+
+def _upload_capture(c: TestClient, name: str = "image.png", data: bytes | None = None, field: str = "posting_file"):
+    return c.post("/api/analyze/upload", files=[(field, (name, data or capture(600, 900), "image/png"))])
+
+
+def test_posting_capture_is_read_by_ai_and_warned():
+    r = _upload_capture(_client(ocr=lines(*POSTING.splitlines())))
+    assert r.status_code == 200, r.text
+    assert any("캡처" in n and "원본 공고에서 확인" in n for n in r.json()["notices"])
+
+
+def test_capture_needs_ai_mode_and_odd_formats_are_named():
+    basic = _client(Settings(rate_limit_per_min=1000))
+    r = _upload_capture(basic)
+    assert r.status_code == 415 and "AI 모드" in r.json()["error"] and r.json()["file"] == "image.png"
+    r = _upload_capture(_client(ocr=OCR), name="사진.heic", data=b"x")
+    assert r.status_code == 415 and "PNG나 JPG" in r.json()["error"]

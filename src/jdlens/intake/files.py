@@ -33,9 +33,14 @@ _HELP_BY_EXT = {
     **dict.fromkeys((".hwp", ".hwpx"), f"한글 파일은 아직 바로 읽지 못해요. {SAVE_AS_PDF}"),
     ".doc": f"예전 Word 형식(.doc)은 읽지 못해요. .docx나 {SAVE_AS_PDF}",
     **dict.fromkeys((".ppt", ".pptx", ".key", ".pages"), f"이 형식은 아직 바로 읽지 못해요. {SAVE_AS_PDF}"),
-    **dict.fromkeys((".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic"),
-                    "이미지 속 글자는 아직 읽지 못해요. 내용을 글로 붙여넣어 주세요."),
+    **dict.fromkeys((".gif", ".heic"), "이 이미지 형식은 읽지 못해요. PNG나 JPG 캡처로 올려 주세요."),
 }
+
+# 화면 캡처 이미지 (A60): 코드로는 글자를 꺼낼 수 없어 AI 모드에서만 AI가 옮겨 적는다.
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+IMAGE_MAX_PIXELS = 40_000_000  # 1920×20,000 정도. 압축이 크게 풀리는 "이미지 폭탄"은 풀기 전에 거른다
+IMAGE_JPEG_QUALITY = 90  # 작은 본문 글자가 뭉개지지 않는 값
+IMAGE_NEEDS_AI = "캡처 이미지는 AI 모드에서만 읽어요. 공고 내용을 글로 붙여넣어 주세요."
 
 
 class FileReadError(Exception):
@@ -280,6 +285,42 @@ def read_docx(data: bytes) -> FileText:
     return FileText(text=text)
 
 
+def image_available() -> bool:
+    try:
+        import PIL  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def image_to_pdf(data: bytes) -> bytes:
+    """캡처 이미지를 같은 크기의 한 쪽 PDF로 감싼다. 이미지 PDF와 같은 AI 읽기(조각 나누기·잇기)를 쓰기 위해서다."""
+    if not image_available():
+        raise FileReadError(IMAGE_NEEDS_AI, 415)
+    from PIL import Image
+
+    bad = FileReadError("이미지를 열지 못했어요. PNG나 JPG로 다시 저장해 올려 주세요.")
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            w, h = im.size  # 머리말만 읽은 크기: 픽셀을 풀기 전에 상한을 본다
+            if w < 1 or h < 1 or w * h > IMAGE_MAX_PIXELS:
+                raise FileReadError("이미지가 너무 커요. 공고 본문 부분만 나눠 캡처해 주세요.", 413)
+            im.seek(0)
+            if im.mode in ("RGBA", "LA", "P"):
+                rgba = im.convert("RGBA")
+                rgb = Image.new("RGB", rgba.size, "white")  # 투명한 곳은 흰 바탕으로
+                rgb.paste(rgba, mask=rgba.getchannel("A"))
+            else:
+                rgb = im.convert("RGB")
+            buf = io.BytesIO()
+            rgb.save(buf, "PDF", resolution=72.0, quality=IMAGE_JPEG_QUALITY)  # 72dpi: 1픽셀 = 1pt
+            return buf.getvalue()
+    except FileReadError:
+        raise
+    except Exception as e:  # 깨진 파일, 확장자만 이미지인 파일, Pillow의 폭탄 경고 등
+        raise bad from e
+
+
 def read_file(name: str, data: bytes, max_chars: int, *, time_budget_s: float = PDF_TIME_BUDGET_S) -> FileText:
     """파일 이름의 확장자로 형식을 골라 읽는다. 못 읽으면 FileReadError."""
     ext = extension(name)
@@ -287,6 +328,8 @@ def read_file(name: str, data: bytes, max_chars: int, *, time_budget_s: float = 
         return read_pdf(data, max_chars, time_budget_s=time_budget_s)
     if ext == ".docx":
         return read_docx(data)
+    if ext in IMAGE_EXTS:
+        raise NoTextError(IMAGE_NEEDS_AI, 415)  # AI 모드면 웹 층이 image_to_pdf → AI 읽기로 넘긴다
     if ext in TEXT_EXTS:
         text = clean_chars(decode_text(data))
         if not text.strip():

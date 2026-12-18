@@ -39,9 +39,11 @@ from jdlens.ai.transcribe import transcribe_pdf
 from jdlens.config import Settings
 from jdlens.engine.materials import join_materials
 from jdlens.intake.fetch import FetchResult, fetch_url
-from jdlens.intake.files import PDF_TIME_BUDGET_S, FileReadError, FileText, NoTextError, read_file
+from jdlens.intake.files import (
+    IMAGE_EXTS, PDF_TIME_BUDGET_S, FileReadError, FileText, NoTextError, extension, image_to_pdf, read_file,
+)
 from jdlens.intake.posting import MAX_SENTENCE_CHARS
-from jdlens.intake.source import links_only, material_link
+from jdlens.intake.source import links_only, material_link, posting_body_url
 from jdlens.models import AnalyzeOptions, MaterialSource, Posting, Report, Usage
 from jdlens.web.ratelimit import SlidingWindowLimiter, client_key
 
@@ -86,8 +88,8 @@ MSG = {
 }
 
 
-AI_READ_POSTING = "이미지로 된 PDF라 AI가 글자를 읽어 옮겼어요. 잘못 읽은 글자가 있을 수 있으니, 중요한 조건은 원본 파일에서 확인해 주세요."
-AI_READ_MATERIALS = "{names}: 이미지로 된 PDF라 AI가 글자를 읽어 옮겼어요. 잘못 읽은 글자가 있을 수 있어요."
+AI_READ_POSTING = "이미지(캡처·이미지 PDF)라 AI가 글자를 읽어 옮겼어요. 잘못 읽은 글자가 있을 수 있으니, 중요한 조건은 원본 공고에서 확인해 주세요."
+AI_READ_MATERIALS = "{names}: 이미지(캡처·이미지 PDF)라 AI가 글자를 읽어 옮겼어요. 잘못 읽은 글자가 있을 수 있어요."
 FELL_BACK = "기본 결과를 썼습니다"  # AI 단계가 빠졌을 때의 안내에 늘 들어가는 말 (enrich·pipeline)
 SIMPLE_ANALYSIS = "지금은 일부를 간단 분석으로 보여 드려요. 잠시 뒤 다시 분석하면 더 자세히 볼 수 있어요."
 SIMPLE_ANSWER = "지금은 공고에서 찾은 문장으로 간단히 답해 드려요."
@@ -447,6 +449,20 @@ def create_app(
         _check_sentences(posting)
         return posting, notices
 
+    def _fetch_posting(url: str) -> FetchResult:
+        """본문이 따로 있는 채용 사이트면 본문 주소를 먼저 읽는다 (A59). 못 읽으면 받은 링크로 돌아간다."""
+        body_url = posting_body_url(url)
+        if body_url is None:
+            return user_fetch(url)
+        fr = user_fetch(body_url)
+        if fr.error or not fr.text.strip():
+            log.info("posting body fetch failed: %s", _fetch_error_kind(fr.error))
+            return user_fetch(url)
+        page = user_fetch(url)  # 본문 칸의 제목은 "채용공고 상세" 같은 일반 이름이다: 제목만 원래 페이지에서
+        if not page.error and (page.title or "").strip():
+            fr = fr.model_copy(update={"title": page.title})
+        return fr
+
     def _posting_from_url(url: str) -> tuple[Posting, list[str]]:
         from jdlens import pipeline
 
@@ -454,13 +470,13 @@ def create_app(
             raise ApiError(400, "URL이 너무 깁니다.", field="posting")
         if not settings.allow_fetch:
             raise ApiError(400, MSG["no_fetch"], need_text=True, field="posting")
-        fr = user_fetch(url)
+        fr = _fetch_posting(url)
         if fr.error or not fr.text.strip():
             # 자세한 사유(해석된 IP 등 내부 정보)는 응답에 싣지 않고 종류만 서버 로그에 남긴다.
             log.info("fetch failed: %s", _fetch_error_kind(fr.error))
             raise ApiError(422, MSG["fetch_fail"], need_text=True, reason=MSG["fetch_reason"], field="posting")
         posting, notices = pipeline.intake_paste(
-            fr.text[: settings.max_input_chars], source_url=fr.final_url or url,
+            fr.text[: settings.max_input_chars], source_url=url if fr.url != url else (fr.final_url or url),
             provider_factory=_trimmer, origin="url", title=fr.title)
         if pipeline.page_lacks_posting(posting, notices):
             # 메뉴·요약 칸만 읽혔다: 엉뚱한 글로 분석(과 AI 비용)을 시작하지 않고 다른 방법을 안내한다.
@@ -638,9 +654,11 @@ def create_app(
             finally:
                 spent[0] += time.monotonic() - t0
             if got is None or (got.image_based and settings.ai_enabled):
-                emit({"event": "note", "step": "files", "text": f"{name}: 이미지로 된 PDF라 AI가 글자를 읽는 중 (10초 넘게 걸릴 수 있어요)"})
+                image = extension(name) in IMAGE_EXTS
+                kind = "캡처 이미지" if image else "이미지로 된 PDF"
+                emit({"event": "note", "step": "files", "text": f"{name}: {kind}라 AI가 글자를 읽는 중 (10초 넘게 걸릴 수 있어요)"})
                 try:
-                    got, used = _transcribe(data)
+                    got, used = _transcribe(image_to_pdf(data) if image else data)
                     reading.append(used)
                 except FileReadError:
                     if got is None:  # 글자가 조금이라도 있으면 그것으로 계속한다
