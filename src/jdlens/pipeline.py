@@ -25,7 +25,8 @@ from jdlens.ai.company import CompanyCache, ai_company, find_company
 from jdlens.ai.news import NewsCache
 from jdlens.ai.provider import LLMProvider, NullProvider, WebTools
 from jdlens.ai.site import posting_sites
-from jdlens.engine.baseline import Baseline, load_baseline
+from jdlens.engine.baseline import Baseline
+from jdlens.engine.role import baseline_for
 from jdlens.engine.classify import classify, looks_like_posting
 from jdlens.engine.chat import starter_questions
 from jdlens.engine.diagnose import coverage as engine_coverage
@@ -308,7 +309,7 @@ def analyze(
     progress: 단계(rules, signals, materials, company, trends, rewrites, proposals)가 시작하고 끝날 때 부른다.
     끝날 때는 그때까지의 리포트를 함께 준다. 중간 리포트도 검증(F9)을 거치고, 아직 없는 부분은 `pending`에 적는다."""
     today = today or date.today()
-    baseline = baseline or load_baseline()
+    baseline = baseline or baseline_for(posting)
     ai_mode = _is_ai(provider)
     runner = _AIRunner(provider) if ai_mode else None  # type: ignore[arg-type]
     notices: list[str] = []
@@ -645,7 +646,7 @@ def page_lacks_posting(posting: Posting, notices: list[str]) -> bool:
         return False
     if any(sn.section != "intro" for sn in posting.sentences):
         return True  # 요약 칸(경력·학력)만 있고 본문은 없는 페이지
-    baseline = load_baseline()
+    baseline = baseline_for(posting)
     return not looks_like_posting(posting, classify(posting, baseline), baseline)
 
 
@@ -676,7 +677,7 @@ def reverify(report: Report, *, baseline: Baseline | None = None) -> Report:
     - **V2는 건너뛴다**: 이번 실행에서 연 페이지 본문이 없어 동향 인용을 다시 증명할 수 없다.
       (동향 사실은 분석 때 V2를 통과한 것이며, 클라이언트가 바꿨는지는 여기서 알 수 없다.)
     """
-    baseline = baseline or load_baseline()
+    baseline = baseline or baseline_for(report.posting)
     r = report.model_copy(deep=True)
     r.judgements = classify(r.posting, baseline)
     extra: list[Violation] = []
@@ -740,7 +741,7 @@ def chat(
     else:
         posting = report_or_posting
         if judgements is None:
-            judgements = classify(posting, load_baseline())
+            judgements = classify(posting, baseline_for(posting))
 
     base = answer(question, posting, judgements)
     if verify_chat(base, posting):  # 엔진 계약 위반 방어: 없는 ID는 지운다
