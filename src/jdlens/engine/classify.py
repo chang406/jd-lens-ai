@@ -30,6 +30,8 @@
           (혼자서는 "핵심 타겟으로 사업을…", "전 과정을 자동화합니다" 같은 회사 홍보에도 흔하다)
         - 제작 근거가 회사 환경·제약(context) 또는 "직접"과 함께 있음 ("고객사 운영을 위한 도구를 직접 개발")
         - 팀·역할 단서(팀은, 포지션, you, team …)와 일 내용(공통 항목·기술명·업무 동사)이 함께 있음
+        - 팀이 하는 일을 말함 (A61): 기준선에 없는 기술명이나 회사 환경·제약이 있거나,
+          공통 항목과 업무 동사가 함께 있는 25자 이상 문장(제작 표현만 있는 줄은 빼고)
       단, 정보 표시어(마케팅·복지 등)가 있고 강조·가치·요건 단서가 없으면 info (제작 근거로도 뒤집지 않음).
       "~ 개발자를 모십니다" 같은 채용 안내 줄은 구체성 근거가 없으면 info.
    d. duties/required/preferred: 복리후생·전형·조건·법적 표시어가 있고, 요건 단서·공통 항목·구체성 근거가
@@ -52,6 +54,9 @@ from jdlens.models import Posting, Sentence, SentenceJudgement
 UNIQUE_KINDS = ("emphasis", "context", "domain", "value", "tech", "making", "metric", "focus")
 # 강도 규칙 §5.1 '회사 환경·제약 또는 기준선에 없는 기술명'에 해당하는 종류
 SPECIFIC_KINDS = ("context", "domain", "tech")
+
+# 소개 문장을 '팀이 하는 일'로 볼 최소 길이 (짧은 구호·제품 이름 줄은 빼려고)
+_INTRO_WORK_MIN_LEN = 25
 
 _HARD_INFO = ("benefits", "process", "conditions", "legal")
 _INFO_LABEL = {
@@ -403,6 +408,13 @@ def judge_sentence(sentence: Sentence, baseline: Baseline) -> SentenceJudgement:
         # 혼자 있는 제작 표현("전 과정을 자동화합니다")은 회사 홍보로 본다.
         making = "making" in kinds and (role or req_cue or "context" in kinds or _DIRECT.search(text) is not None)
         role_desc = wants or req_cue or making or (role and work)
+        # 팀이 하는 일을 말하는 소개 문장 (A61): 기준선에 없는 기술명이나 회사 환경·제약이 있거나,
+        # 공통 항목과 업무 동사가 함께 있는 충분히 긴 문장. 제작 표현만 있는 줄은 위 규칙대로 회사 홍보로 둔다.
+        does_work = bool(kinds & {"tech", "context"}) or (
+            bool(items) and bool(baseline.find("duty_verbs", text)) and len(text) >= _INTRO_WORK_MIN_LEN
+            and "making" not in kinds
+        )
+        role_desc = role_desc or does_work
         if info_cats and not (wants or req_cue):
             return info(f"정보: 소개 섹션의 {info_desc}")
         if _RECRUIT_LINE.search(_PUNCT_END.sub("", strip_bullet(text))) and not (

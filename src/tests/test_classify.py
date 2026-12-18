@@ -317,3 +317,21 @@ def test_intro_making_alone_stays_info(bl):
     # 팀·역할·환경 단서도 "직접"도 없는 제작 표현은 회사 홍보
     j = J(bl, "intro", "누리랩스의 솔루션은 문서 검수부터 보고서 작성까지 전 과정을 자동화합니다.")
     assert j.cls == "info"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "서비스 DB는 Debezium으로 데이터 웨어하우스에 준실시간 복제하고 있습니다.",  # 기준선에 없는 기술명
+        "저희 플랫폼은 폐쇄망 고객사 서버에 학습된 모델을 배포하고 운영합니다.",  # 회사 환경·제약
+    ],
+)
+def test_intro_team_work_is_not_info(bl, text):
+    """A61: 소개 섹션이라도 팀이 실제로 하는 일을 말하면 정보로 빼지 않는다."""
+    j = J(bl, "intro", text)
+    assert j.cls != "info", j.reason
+
+
+def test_intro_short_slogan_stays_info(bl):
+    j = J(bl, "intro", "AI로 더 나은 세상을 만듭니다.")
+    assert j.cls == "info", j.reason
