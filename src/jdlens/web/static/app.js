@@ -19,6 +19,15 @@
   var TIER_ORDER = ["required", "duties", "preferred", "intro", "etc"];
   // 증거 깊이 이름표 (F14, A55). 점수가 아니라 근거의 종류다: 더하거나 평균 내지 않는다.
   var DEPTH_LABELS = { 1: "L1 학습", 2: "L2 교육 실습", 3: "L3 독립 구현", 4: "L4 사용자 검증", 5: "L5 실측 성과" };
+  var DEPTH_MEANINGS = {
+    1: "배운 것만 적혀 있어요. 강의, 자격증 같은 줄이에요.",
+    2: "교육 과정 안에서 만들었어요. 부트캠프 과제, 수업 실습 같은 줄이에요.",
+    3: "교육 과정 밖에서 직접 만들었어요.",
+    4: "만든 것을 다른 사람이 썼어요.",
+    5: "만든 결과를 숫자로 쟀어요."
+  };
+  var DEPTH_GUIDE_TITLE = "증거 깊이 보는 법";
+  var DEPTH_GUIDE_LEAD = "근거 줄이 어떤 종류의 경험인지 알려 주는 이름표예요. 숫자는 순서일 뿐, 더하거나 견주는 값이 아니에요.";
   var DEPTH_LIMIT_NOTE = "증거 깊이는 적힌 글을 한 줄씩만 보고 정해요. 해 봤지만 적지 않은 경험은 알 수 없어요.";
   var REQ_GROUP = { required: "필수 요건", duties: "주요 업무", preferred: "우대 사항" };
   var BREAKDOWN = {
@@ -156,7 +165,7 @@
     (report.line_depths || []).forEach(function (x) { if (x.line_id === lid) ld = x; });
     if (!ld || !DEPTH_LABELS[ld.level]) return null;
     var words = (ld.cues || []).map(function (c) { return "'" + c.slice(c.indexOf(":") + 1) + "'"; });
-    return el("span", { className: "depth-tag depth-" + ld.level },
+    return el("span", { className: "depth-tag depth-" + ld.level, title: DEPTH_MEANINGS[ld.level] },
       el("b", null, DEPTH_LABELS[ld.level]), words.length ? " · 단서: " + words.join(", ") : "");
   }
 
@@ -1443,7 +1452,15 @@
     });
 
     if (diags.some(function (d) { return d.depth; })) {
-      listBox.appendChild(el("li", { className: "depth-limit" }, DEPTH_LIMIT_NOTE));
+      // 이름표 뜻을 접어 둔다: L 숫자만 보고는 처음 온 사람이 알 수 없다
+      listBox.appendChild(el("li", { className: "depth-limit" },
+        el("details", { className: "sub-fold depth-guide" },
+          el("summary", null, DEPTH_GUIDE_TITLE),
+          el("p", null, DEPTH_GUIDE_LEAD),
+          el("dl", null, [1, 2, 3, 4, 5].map(function (n) {
+            return el("div", null, el("dt", null, DEPTH_LABELS[n]), el("dd", null, DEPTH_MEANINGS[n]));
+          }))),
+        el("p", null, DEPTH_LIMIT_NOTE)));
     }
 
     // 공통 요건

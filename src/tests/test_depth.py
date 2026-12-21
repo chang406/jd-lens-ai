@@ -14,7 +14,7 @@ from jdlens.engine.materials import load_materials
 from jdlens.eval.depth_eval import load_lines, run, score
 from jdlens.models import Diagnosis, LineDepth
 from jdlens.pipeline import analyze_text, reverify
-from jdlens.report_md import DEPTH_LIMIT_NOTE, to_markdown
+from jdlens.report_md import DEPTH_GUIDE_LEAD, DEPTH_GUIDE_TITLE, DEPTH_LIMIT_NOTE, to_markdown
 from jdlens.verify import VerifyContext, verify
 
 FIX = Path(__file__).parent / "fixtures"
@@ -48,6 +48,7 @@ def _raw() -> dict:
 
 @pytest.mark.parametrize("breaker", [
     lambda d: d["depth"]["labels"].pop(5),
+    lambda d: d["depth"]["meanings"].pop(1),
     lambda d: d["depth"]["cues"].pop("learn"),
     lambda d: d["depth"]["cues"].update(extra=["x"]),
     lambda d: d["depth"]["cues"]["edu"].append("가" * 31),
@@ -208,7 +209,9 @@ def test_markdown_shows_depth_and_limit(report):
         if ld.line_id in shown and ld.level is not None:
             assert f"증거 깊이: {depth_note(ld)}" in md
     assert any(ld.level for ld in report.line_depths if ld.line_id in shown)
-    assert DEPTH_LIMIT_NOTE in md
+    assert DEPTH_LIMIT_NOTE in md and DEPTH_GUIDE_TITLE in md
+    for label, meaning in load_framework().depth_guide():
+        assert f"- {label}: {meaning}" in md
     assert "gap_v1" not in md  # 기준 버전은 내부 기록용
     assert DEPTH_LIMIT_NOTE not in to_markdown(analyze_text(
         (FIX / "posting_synthetic_a.txt").read_text(encoding="utf-8"), today=TODAY))
@@ -219,6 +222,9 @@ def test_screen_has_depth_labels():
     fw = load_framework()
     for level in (1, 2, 3, 4, 5):
         assert f'"{fw.depth_label(level)}"' in js
+    for _, meaning in fw.depth_guide():
+        assert f'"{meaning}"' in js  # 화면의 뜻은 기준 파일과 같은 글이다
+    assert DEPTH_GUIDE_TITLE in js and DEPTH_GUIDE_LEAD in js
     assert DEPTH_LIMIT_NOTE in js and "line_depths" in js
     assert "gap_v1" not in js
     assert ".depth-tag" in (STATIC / "style.css").read_text(encoding="utf-8")

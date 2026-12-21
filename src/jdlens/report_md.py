@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from jdlens.brief import make_brief
 from jdlens.engine.depth import depth_note
+from jdlens.engine.framework import load_framework
 from jdlens.engine.tier import TIER_ORDER, tier_rank
 from jdlens.models import SECTION_LABELS, Brief, Report
 
@@ -94,6 +95,8 @@ def _quote_line(report: Report, line_id: int) -> str | None:
 
 
 # 진단 절 끝의 한계 한 줄 (F14): 깊이는 적힌 글, 그것도 한 줄씩만 본 것이다
+DEPTH_GUIDE_TITLE = "증거 깊이 보는 법"
+DEPTH_GUIDE_LEAD = "근거 줄이 어떤 종류의 경험인지 알려 주는 이름표예요. 숫자는 순서일 뿐, 더하거나 견주는 값이 아니에요."
 DEPTH_LIMIT_NOTE = "증거 깊이는 적힌 글을 한 줄씩만 보고 정해요. 해 봤지만 적지 않은 경험은 알 수 없어요."
 
 
@@ -260,6 +263,11 @@ def to_markdown(report: Report, *, include_usage: bool = False) -> str:
                         w(f"증거 깊이: {_esc(note)}")
                         w("")
         if any(d.depth is not None for d in diags):
+            w(f"**{DEPTH_GUIDE_TITLE}**: {DEPTH_GUIDE_LEAD}")
+            w("")
+            for label, meaning in load_framework().depth_guide():
+                w(f"- {label}: {meaning}")
+            w("")
             w(f"_{DEPTH_LIMIT_NOTE}_")
             w("")
 

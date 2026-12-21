@@ -51,6 +51,7 @@ class DepthRules(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     labels: dict[int, str]
+    meanings: dict[int, str]
     ignore: _Words = Field(default_factory=list)
     cues: DepthCues
 
@@ -61,8 +62,9 @@ class DepthRules(BaseModel):
 
     @model_validator(mode="after")
     def _all_levels(self) -> "DepthRules":
-        if tuple(sorted(self.labels)) != DEPTH_LEVELS or not all(v.strip() for v in self.labels.values()):
-            raise ValueError("깊이 이름표는 1~5가 모두 있어야 합니다")
+        for table in (self.labels, self.meanings):
+            if tuple(sorted(table)) != DEPTH_LEVELS or not all(v.strip() for v in table.values()):
+                raise ValueError("깊이 이름표와 뜻은 1~5가 모두 있어야 합니다")
         return self
 
 
@@ -76,6 +78,11 @@ class Framework(BaseModel):
     def depth_label(self, level: int | None) -> str:
         """화면·Markdown 이름표. 예: 'L3 독립 구현'. 판정 없음이면 빈칸."""
         return f"L{level} {self.depth.labels[level]}" if level in self.depth.labels else ""
+
+
+    def depth_guide(self) -> list[tuple[str, str]]:
+        """(이름표, 뜻) 얕은 것부터. 화면·Markdown의 "증거 깊이 보는 법"."""
+        return [(self.depth_label(n), self.depth.meanings[n]) for n in DEPTH_LEVELS]
 
 
 def _path(name: str) -> Path | None:

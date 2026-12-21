@@ -925,6 +925,11 @@ body:has(.analysis-dialog[open]) { overflow: hidden; }
 .depth-tag { justify-self: start; padding: 1px 8px; border: 1px solid var(--border); border-radius: 999px; font-size: .75rem; color: var(--muted); }
 .depth-tag b { font-weight: 700; color: var(--text); }
 .depth-limit { list-style: none; margin-top: 10px; font-size: .8rem; color: var(--muted); }
+.depth-limit p { margin: 6px 0 0; }
+.depth-guide dl { margin: 6px 0 0; display: grid; gap: 4px; }
+.depth-guide dl div { display: grid; grid-template-columns: 8em minmax(0, 1fr); gap: 8px; }
+.depth-guide dt { font-weight: 700; color: var(--text); }
+.depth-guide dd { margin: 0; }
 .evidence-box .sub-fold { margin-top: 6px; }
 .evidence-box .sub-fold .evidence-lines { margin-top: 6px; }
 .diag-gap { display: flex; gap: 10px; align-items: baseline; margin: 10px 0 0; font-size: .95rem; }
