@@ -1,0 +1,293 @@
+{
+ "about": "지어낸 예시 줄 (F14, A55). 실제 이력서·회사 문구가 아니다. level은 규칙을 만들기 전에 정의만 보고 붙였다. 규칙은 dev만 보고 고치고 test는 마지막에 한 번 잰다.",
+ "levels": {
+  "1": "학습",
+  "2": "교육 실습",
+  "3": "독립 구현",
+  "4": "사용자 검증",
+  "5": "실측 성과",
+  "null": "경험 줄이 아님"
+ },
+ "lines": [
+  {
+   "id": 1,
+   "split": "dev",
+   "text": "Kubernetes 공식 문서와 온라인 강의로 학습",
+   "level": 1,
+   "note": "배운 것만 있고 만든 것이 없다"
+  },
+  {
+   "id": 2,
+   "split": "dev",
+   "text": "정보처리기사 자격증 취득 (2025.06)",
+   "level": 1,
+   "note": "자격증. 연도는 성과 숫자가 아니다"
+  },
+  {
+   "id": 3,
+   "split": "dev",
+   "text": "Completed an online course on distributed systems",
+   "level": 1,
+   "note": "강의 수료"
+  },
+  {
+   "id": 4,
+   "split": "dev",
+   "text": "부트캠프 팀 과제로 영화 추천 API를 FastAPI로 구현",
+   "level": 2,
+   "note": "교육 과정 안에서 만든 것"
+  },
+  {
+   "id": 5,
+   "split": "dev",
+   "text": "운영체제 수업 과제로 간단한 셸을 C로 작성",
+   "level": 2,
+   "note": "수업 과제. '운영체제'의 '운영'은 행동이 아니다"
+  },
+  {
+   "id": 6,
+   "split": "dev",
+   "text": "튜토리얼을 따라 Docker Compose로 블로그 서비스를 배포해 봄",
+   "level": 2,
+   "note": "튜토리얼 따라 하기"
+  },
+  {
+   "id": 7,
+   "split": "dev",
+   "text": "Built a to-do app as a bootcamp assignment using React",
+   "level": 2,
+   "note": "부트캠프 과제"
+  },
+  {
+   "id": 8,
+   "split": "dev",
+   "text": "개인 프로젝트로 GPU 사용률 알림 봇을 만들었다",
+   "level": 3,
+   "note": "혼자 만든 것. 쓰임·수치 없음"
+  },
+  {
+   "id": 9,
+   "split": "dev",
+   "text": "사이드 프로젝트: 논문 PDF를 요약하는 CLI 도구를 처음부터 설계하고 개발",
+   "level": 3,
+   "note": "처음부터 직접"
+  },
+  {
+   "id": 10,
+   "split": "dev",
+   "text": "Designed and built a log parser in Rust as a side project",
+   "level": 3,
+   "note": "사이드 프로젝트"
+  },
+  {
+   "id": 11,
+   "split": "dev",
+   "text": "사내 연구실 6명이 쓰는 학습 작업 대기열 도구를 만들어 운영",
+   "level": 4,
+   "note": "남이 쓴다. 6명은 성과 숫자가 아니다"
+  },
+  {
+   "id": 12,
+   "split": "dev",
+   "text": "동아리 출석 체크 웹앱을 개발해 회원 40명이 한 학기 동안 사용",
+   "level": 4,
+   "note": "회원이 한 학기 사용"
+  },
+  {
+   "id": 13,
+   "split": "dev",
+   "text": "Launched a browser extension now used by 300 users",
+   "level": 4,
+   "note": "사용자 수는 쓰임이지 개선 수치가 아니다"
+  },
+  {
+   "id": 14,
+   "split": "dev",
+   "text": "추론 서버 캐시를 도입해 p95 지연을 820ms에서 310ms로 줄였다",
+   "level": 5,
+   "note": "전후 수치"
+  },
+  {
+   "id": 15,
+   "split": "dev",
+   "text": "배치 파이프라인을 병렬화해 일일 처리 시간을 3시간에서 50분으로 단축",
+   "level": 5,
+   "note": "전후 수치"
+  },
+  {
+   "id": 16,
+   "split": "dev",
+   "text": "Reduced Docker image size by 60% by rewriting the build with multi-stage builds",
+   "level": 5,
+   "note": "개선 비율"
+  },
+  {
+   "id": 17,
+   "split": "dev",
+   "text": "Python, Docker, Kubernetes, MLflow",
+   "level": null,
+   "note": "기술 나열"
+  },
+  {
+   "id": 18,
+   "split": "dev",
+   "text": "기술 스택",
+   "level": null,
+   "note": "소제목"
+  },
+  {
+   "id": 19,
+   "split": "dev",
+   "text": "문제를 끝까지 파고드는 것을 좋아하는 개발자입니다",
+   "level": null,
+   "note": "자기소개 문장. '개발자'는 행동이 아니다"
+  },
+  {
+   "id": 20,
+   "split": "dev",
+   "text": "2024.03 ~ 2026.02 ○○대학교 컴퓨터공학과 재학",
+   "level": null,
+   "note": "학력 줄"
+  },
+  {
+   "id": 21,
+   "split": "test",
+   "text": "머신러닝 기초 강의 수강 및 정리 노트 작성",
+   "level": 1,
+   "note": "노트 작성은 만든 결과물이 아니다"
+  },
+  {
+   "id": 22,
+   "split": "test",
+   "text": "AWS Solutions Architect Associate 자격 취득",
+   "level": 1,
+   "note": "자격"
+  },
+  {
+   "id": 23,
+   "split": "test",
+   "text": "선형대수와 확률통계를 독학으로 공부",
+   "level": 1,
+   "note": "독학"
+  },
+  {
+   "id": 24,
+   "split": "test",
+   "text": "Studied transformer architectures through papers and lecture videos",
+   "level": 1,
+   "note": "공부"
+  },
+  {
+   "id": 25,
+   "split": "test",
+   "text": "캡스톤 디자인 수업에서 4인 팀으로 주차 안내 앱을 개발",
+   "level": 2,
+   "note": "학교 수업"
+  },
+  {
+   "id": 26,
+   "split": "test",
+   "text": "교육 과정 실습으로 Airflow DAG를 구성해 날씨 데이터를 수집",
+   "level": 2,
+   "note": "교육 과정 실습"
+  },
+  {
+   "id": 27,
+   "split": "test",
+   "text": "Implemented a ray tracer for a graphics course homework",
+   "level": 2,
+   "note": "수업 숙제"
+  },
+  {
+   "id": 28,
+   "split": "test",
+   "text": "혼자서 가계부 텔레그램 봇을 만들어 깃허브에 공개",
+   "level": 3,
+   "note": "혼자 만들어 공개. 남이 썼다는 말은 없다"
+  },
+  {
+   "id": 29,
+   "split": "test",
+   "text": "오픈소스 라이브러리에 한글 토크나이저 버그 수정 PR을 기여",
+   "level": 3,
+   "note": "오픈소스 기여"
+  },
+  {
+   "id": 30,
+   "split": "test",
+   "text": "Wrote a small key-value store from scratch to learn about LSM trees",
+   "level": 3,
+   "note": "배우려고 했어도 처음부터 직접 만들었다"
+  },
+  {
+   "id": 31,
+   "split": "test",
+   "text": "주말마다 라즈베리파이로 집 온습도 기록 장치를 직접 구성",
+   "level": 3,
+   "note": "직접 구성"
+  },
+  {
+   "id": 32,
+   "split": "test",
+   "text": "팀원들의 요청을 받아 배포 스크립트를 만들었고 지금도 팀에서 사용 중",
+   "level": 4,
+   "note": "팀이 쓰는 중"
+  },
+  {
+   "id": 33,
+   "split": "test",
+   "text": "학과 동기들이 쓰는 시간표 공유 서비스를 개발해 2학기째 운영",
+   "level": 4,
+   "note": "동기들이 쓴다"
+  },
+  {
+   "id": 34,
+   "split": "test",
+   "text": "Built an internal CLI adopted by three teams",
+   "level": 4,
+   "note": "세 팀이 채택"
+  },
+  {
+   "id": 35,
+   "split": "test",
+   "text": "검색 쿼리에 인덱스를 추가해 응답 시간을 2.4초에서 0.3초로 개선",
+   "level": 5,
+   "note": "전후 수치"
+  },
+  {
+   "id": 36,
+   "split": "test",
+   "text": "테스트 자동화를 도입해 배포 전 수동 점검을 주 5시간에서 1시간으로 줄임",
+   "level": 5,
+   "note": "전후 수치"
+  },
+  {
+   "id": 37,
+   "split": "test",
+   "text": "Cut cold-start latency from 9s to 2s by lazy-loading models",
+   "level": 5,
+   "note": "전후 수치"
+  },
+  {
+   "id": 38,
+   "split": "test",
+   "text": "AWS, GCP, Terraform, GitHub Actions 사용 가능",
+   "level": null,
+   "note": "기술 나열"
+  },
+  {
+   "id": 39,
+   "split": "test",
+   "text": "새로운 기술을 빠르게 익히고 공유하는 것을 즐깁니다",
+   "level": null,
+   "note": "자기소개 문장"
+  },
+  {
+   "id": 40,
+   "split": "test",
+   "text": "프로젝트 경험",
+   "level": null,
+   "note": "소제목"
+  }
+ ]
+}

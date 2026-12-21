@@ -217,6 +217,21 @@ def object_slots(text: str) -> tuple[list[str], list[str]]:
     return objs, acts
 
 
+def action_words(text: str) -> list[str]:
+    """줄에 나온 행동 낱말(글자 그대로). 증거 깊이(F14)가 '만든 것이 있는가'를 볼 때 쓴다."""
+    out: list[str] = []
+    for w in text[:600].split():
+        if has_hangul(w):
+            m = _ACTION_KO.search(w)
+            hit = m.group(0) if m else ""
+        else:
+            core = re.sub(r"[^a-z0-9+#/\-]", "", w.lower())
+            hit = re.sub(r"[^A-Za-z]", "", w) if _ACTION_EN.match(core) else ""
+        if hit and hit not in out:
+            out.append(hit)
+    return out
+
+
 class _LineScore:
     __slots__ = ("line_id", "score", "distinct", "making", "concepts", "obj_concepts", "tokens", "base", "cue")
 

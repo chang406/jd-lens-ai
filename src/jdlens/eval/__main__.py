@@ -1,4 +1,7 @@
-"""python -m jdlens.eval [--split dev|test|all] [--system ours|prototype|both] ..."""
+"""python -m jdlens.eval [--split dev|test|all] [--system ours|prototype|both] ...
+
+python -m jdlens.eval depth [--split dev|test] : 증거 깊이 라벨셋 (F14)
+"""
 from __future__ import annotations
 
 import argparse
@@ -45,6 +48,10 @@ def render(label: str, res: EvalResult, verbose: bool, show_errors: bool) -> str
 
 
 def run(argv: list[str] | None = None) -> int:
+    args_in = sys.argv[1:] if argv is None else argv
+    if args_in[:1] == ["depth"]:  # 증거 깊이 라벨셋 (F14)
+        from jdlens.eval.depth_eval import run as run_depth
+        return run_depth(args_in[1:])
     ap = argparse.ArgumentParser(prog="python -m jdlens.eval")
     ap.add_argument("--split", choices=["dev", "test", "all"], default="dev")
     ap.add_argument("--system", choices=["ours", "prototype", "both"], default="ours")

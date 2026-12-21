@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 
+from jdlens.engine.depth import depths, max_depth
 from jdlens.models import (
     MIN_EXTENSION_CRITERIA,
     MIN_MINIMUM_CRITERIA,
@@ -187,6 +188,7 @@ def _v5_diagnoses(report: Report, ctx: VerifyContext) -> list[Violation]:
     out: list[Violation] = []
     sig_ids = {s.signal_id for s in report.signals}
     line_ids = {ln.line_id for ln in ctx.materials.lines} if ctx.materials else set()
+    line_depths = depths(ctx.materials)
     for d in report.diagnoses:
         item = P_DIAG + d.signal_id
         if d.signal_id not in sig_ids:
@@ -200,6 +202,10 @@ def _v5_diagnoses(report: Report, ctx: VerifyContext) -> list[Violation]:
                 out.append(Violation(rule="V5", item_id=item, reason=f"없는 줄 번호: {', '.join(map(str, bad))}"))
         elif bad:
             out.append(Violation(rule="V5", item_id=item, reason=f"없는 줄 번호: {', '.join(map(str, bad))}"))
+        # V5-b: 적힌 깊이는 근거 줄을 코드로 다시 본 값과 같아야 한다. 비어 있는 것은 "아직 안 붙임"이라 넘긴다.
+        if d.depth is not None and not bad and d.depth != max_depth(d.line_ids, line_depths):
+            if not any(v.item_id == item for v in out):
+                out.append(Violation(rule="V5", item_id=item, reason="근거 줄과 맞지 않는 증거 깊이"))
     return out
 
 
