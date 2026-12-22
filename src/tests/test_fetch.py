@@ -284,3 +284,48 @@ def test_pinned_transport_ipv6_and_real_http_transport_default():
         assert c.get("http://v6.example.com:8080/p").status_code == 204
     assert seen == ["http://[2606:2800:220:1:248:1893:25c8:1946]:8080/p"]
     assert isinstance(PinnedTransport(resolver_for())._inner, httpx.HTTPTransport)
+
+
+# ---------------- robots.txt 판정 (RFC 9309, 가장 긴 규칙) ----------------
+
+from jdlens.intake.fetch import robots_can_fetch  # noqa: E402
+
+ROBOTS_ALLOW_FIRST = """User-agent: *
+Allow: /
+Disallow: /search
+Disallow: /api/
+Allow: /dashboard/b2b
+Disallow: /dashboard/
+Disallow: /*.pdf$
+"""
+
+
+@pytest.mark.parametrize("path, ok", [
+    ("/wd/123", True),
+    ("/search?query=ml", False),  # "Allow: /"가 앞에 있어도 더 긴 Disallow가 이긴다
+    ("/api/v4/jobs", False),
+    ("/dashboard/b2b/x", True),  # 더 긴 Allow
+    ("/dashboard/me", False),
+    ("/files/a.pdf", False),
+    ("/files/a.pdf?x=1", True),  # '$'는 경로 끝
+])
+def test_robots_longest_match(path, ok):
+    assert robots_can_fetch(ROBOTS_ALLOW_FIRST, "JDLensBot", f"https://site.example{path}") is ok
+
+
+def test_robots_agent_group_and_empty_disallow():
+    txt = "User-agent: GPTBot\nDisallow: /\n\nUser-agent: *\nDisallow:\n"
+    assert robots_can_fetch(txt, "JDLensBot", "https://a.example/x")
+    assert not robots_can_fetch(txt, "GPTBot", "https://a.example/x")
+    own = "User-agent: *\nAllow: /\n\nUser-agent: JDLensBot\nDisallow: /private\n"
+    assert not robots_can_fetch(own, "JDLensBot", "https://a.example/private/1")
+    assert robots_can_fetch(own, "JDLensBot", "https://a.example/public")
+    assert robots_can_fetch("", "JDLensBot", "https://a.example/x")
+
+
+def test_robots_many_wildcards_is_fast():
+    import time
+    txt = "User-agent: *\nDisallow: /" + "*a" * 200 + "b\n"
+    t = time.perf_counter()
+    assert robots_can_fetch(txt, "JDLensBot", "https://a.example/" + "a" * 3000)
+    assert time.perf_counter() - t < 0.5

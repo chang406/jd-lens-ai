@@ -20,8 +20,7 @@ from collections.abc import Callable
 from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any
-from urllib.parse import urljoin, urlsplit
-from urllib.robotparser import RobotFileParser
+from urllib.parse import unquote, urljoin, urlsplit
 from xml.etree import ElementTree
 
 import httpx
@@ -205,9 +204,79 @@ def _robots_allows(client: httpx.Client, url: str, resolver: Resolver) -> bool:
         return True
     if resp.status_code >= 400:
         return True
-    rp = RobotFileParser()
-    rp.parse(body.decode("utf-8", errors="replace").splitlines())
-    return rp.can_fetch(USER_AGENT, url)
+    return robots_can_fetch(body.decode("utf-8", errors="replace"), USER_AGENT, url)
+
+
+_MAX_ROBOTS_RULES = 2000
+_MAX_ROBOTS_PATTERN = 500
+
+
+def _robots_groups(text: str) -> list[tuple[list[str], list[tuple[bool, str]]]]:
+    """[(user-agent 목록, [(allow?, 경로 패턴)])]. 연속한 User-agent 줄은 한 묶음이다."""
+    groups: list[tuple[list[str], list[tuple[bool, str]]]] = []
+    agents: list[str] = []
+    rules: list[tuple[bool, str]] = []
+    n = 0
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if ":" not in line:
+            continue
+        key, _, val = line.partition(":")
+        key, val = key.strip().lower(), val.strip()
+        if key == "user-agent":
+            if rules:
+                groups.append((agents, rules))
+                agents, rules = [], []
+            agents.append(val.lower())
+        elif key in ("allow", "disallow") and agents:
+            n += 1
+            if n > _MAX_ROBOTS_RULES:
+                break
+            if val or key == "allow":
+                rules.append((key == "allow", val[:_MAX_ROBOTS_PATTERN]))
+    if agents:
+        groups.append((agents, rules))
+    return groups
+
+
+def _robots_match_len(pattern: str, path: str) -> int:
+    """패턴이 경로 앞부분에 맞으면 패턴 길이, 아니면 -1. '*'는 아무 글자, 끝의 '$'는 경로 끝."""
+    if not pattern:
+        return -1
+    anchored = pattern.endswith("$")
+    segs = (pattern[:-1] if anchored else pattern).split("*")
+    # 정규식 없이 맞춘다 (별표가 많은 패턴의 역추적 DoS 방지): 첫 조각은 앞부분, 나머지는 왼쪽부터 찾는다
+    if not path.startswith(segs[0]):
+        return -1
+    pos = len(segs[0])
+    middle, last = segs[1:-1], segs[-1] if len(segs) > 1 else None
+    for seg in middle:
+        i = path.find(seg, pos)
+        if i < 0:
+            return -1
+        pos = i + len(seg)
+    if last is None:
+        return len(pattern) if not anchored or pos == len(path) else -1
+    if anchored:
+        return len(pattern) if path.endswith(last) and len(path) - len(last) >= pos else -1
+    return len(pattern) if path.find(last, pos) >= 0 else -1
+
+
+def robots_can_fetch(text: str, agent: str, url: str) -> bool:
+    """RFC 9309 판정: 내 이름이 든 묶음(없으면 '*')에서 가장 길게 맞는 규칙을 따르고, 같으면 Allow.
+    (표준 라이브러리 RobotFileParser는 먼저 적힌 규칙을 따라 "Allow: /"가 앞에 있으면 모두 허용한다.)"""
+    parts = urlsplit(url)
+    path = unquote(parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+    groups = _robots_groups(text)
+    me = agent.lower()
+    mine = [r for ags, r in groups if any(a != "*" and a and a in me for a in ags)]
+    rules = [x for r in mine for x in r] if mine else [x for ags, r in groups if "*" in ags for x in r]
+    best_len, allowed = -1, True
+    for allow, pat in rules:
+        n = _robots_match_len(pat, path)
+        if n > best_len or (n == best_len and allow and n >= 0):
+            best_len, allowed = n, allow
+    return allowed
 
 
 def _get_limited_any(client: httpx.Client, url: str, resolver: Resolver):
