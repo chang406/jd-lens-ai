@@ -1,0 +1,161 @@
+# JD-Lens 내장 판정 기준 (F14 증거 깊이, DECISION A55). 규칙을 고치면 version을 올린다.
+# 낱말은 지어낸 예시 줄 라벨셋(src/tests/fixtures/depth_lines.json)의 dev 절반만 보고 고친다.
+version: "gap_v1"
+date: "2026-12"
+depth:
+  labels:
+    1: "학습"
+    2: "교육 실습"
+    3: "독립 구현"
+    4: "사용자 검증"
+    5: "실측 성과"
+  # 이름표 뜻 한 줄 (화면·Markdown의 "증거 깊이 보는 법")
+  meanings:
+    1: "배운 것만 적혀 있어요. 강의, 자격증 같은 줄이에요."
+    2: "교육 과정 안에서 만들었어요. 부트캠프 과제, 수업 실습 같은 줄이에요."
+    3: "교육 과정 밖에서 직접 만들었어요."
+    4: "만든 것을 다른 사람이 썼어요."
+    5: "만든 결과를 숫자로 쟀어요."
+  # 단서를 찾기 전에 줄에서 지우는 말: 행동·학습 낱말을 품었지만 그 뜻이 아닌 것
+  ignore:
+    - 개발자
+    - 개발팀
+    - 운영체제
+    - 운영진
+    - 설계자
+    - 모델 학습
+    - 분산 학습
+    - 강화 학습
+    - 강화학습
+    - 기계 학습
+    - 기계학습
+    - 지도 학습
+    - 사전 학습
+    - 학습 데이터
+    - 학습 작업
+    - 학습 파이프라인
+    - 학습 서버
+    - 학습률
+    - machine learning
+    - deep learning
+    - developer
+  cues:
+    learn:
+      - 수강
+      - 수료
+      - 이수
+      - 강의
+      - 공부
+      - 학습
+      - 스터디
+      - 자격증
+      - 취득
+      - 독학
+      - 읽고 정리
+      - course
+      - certificate
+      - certified
+      - studied
+      - learned
+    edu:
+      - 부트캠프
+      - 교육 과정
+      - 교육과정
+      - 과제
+      - 실습
+      - 튜토리얼
+      - 클론 코딩
+      - 클론코딩
+      - 따라 만들
+      - 수업
+      - 캡스톤
+      - bootcamp
+      - assignment
+      - tutorial
+      - coursework
+      - homework
+      - course
+      - capstone
+    own:
+      - 개인 프로젝트
+      - 사이드 프로젝트
+      - 토이 프로젝트
+      - 직접
+      - 스스로
+      - 혼자
+      - 처음부터
+      - 설계부터
+      - 오픈소스
+      - personal project
+      - side project
+      - from scratch
+      - open-source
+      - open source
+    # 남이 썼다는 표현. '사용자'·'고객' 낱말만으로는 걸지 않는다("사용자 인증 기능 구현"은 쓰임의 근거가 아니다).
+    users:
+      - 이 쓰는
+      - 가 쓰는
+      - 이 쓰고
+      - 가 쓰고
+      - 사용 중
+      - 운영 중
+      - 실서비스
+      - 실사용
+      - 출시
+      - 채택
+      - 피드백
+      - 다운로드
+      - 요청을 받아
+      - 고객사
+      - used by
+      - users
+      - customers
+      - adopted
+      - in production
+      - launched
+      - downloads
+    # 숫자와 같은 줄에 있으면 실측 성과로 보는 말
+    improve:
+      - 단축
+      - 절감
+      - 향상
+      - 개선
+      - 줄였
+      - 줄여
+      - 줄임
+      - 줄이
+      - 늘렸
+      - 늘려
+      - 늘었
+      - 높였
+      - 높여
+      - 낮췄
+      - 낮춰
+      - 감소
+      - 증가
+      - 빨라
+      - reduced
+      - improved
+      - cut
+      - increased
+      - decreased
+      - faster
+      - saved
+    # 숫자 바로 뒤에 붙으면 잰 값으로 보는 단위. 기간(개월)·인원(명)·개수(개)·버전 숫자는 성과로 세지 않는다.
+    metric_units: ["%", 퍼센트, 배, ms, 초, 분, 시간, 건, 원, 만, 천, x, s, sec, min, gb, mb, tps, qps, rps]
+    # 깊이 판정에는 쓰지 않는다. 3단계(GAP 유형)에서 "이미 잰 것"을 가르는 데 쓴다.
+    eval:
+      - 테스트셋
+      - 벤치마크
+      - 정확도
+      - 재현율
+      - 오류 분석
+      - 부하 테스트
+      - A/B
+      - test set
+      - benchmark
+      - accuracy
+      - recall
+      - ablation
+      - error analysis
+      - load test

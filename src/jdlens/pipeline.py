@@ -29,6 +29,8 @@ from jdlens.engine.baseline import Baseline
 from jdlens.engine.role import baseline_for
 from jdlens.engine.classify import classify, looks_like_posting
 from jdlens.engine.chat import starter_questions
+from jdlens.engine.depth import depths as engine_depths
+from jdlens.engine.depth import with_depth
 from jdlens.engine.diagnose import coverage as engine_coverage
 from jdlens.engine.diagnose import diagnose as engine_diagnose
 from jdlens.engine.gates import find_gates
@@ -331,6 +333,7 @@ def analyze(
     requirement_checks: list[RequirementCheck] = []
     if materials is not None:
         requirement_checks = check_requirements(posting, judgements, materials, baseline)
+    line_depths = engine_depths(materials)  # F14: 줄마다 한 번. 진단의 depth는 판정이 정해진 뒤 build()에서 붙인다
 
     diagnoses: list[Diagnosis] = []
     proposals: list[Proposal] = []
@@ -353,7 +356,7 @@ def analyze(
     def build(pending: Sequence[str] = ()) -> Report:
         """지금까지의 결과로 리포트를 만들고 검증한다. pending에 든 부분은 비워 둔다."""
         shown = [] if "signals" in pending else signals
-        diag = [] if "signals" in pending or "materials" in pending else diagnoses
+        diag = [] if "signals" in pending or "materials" in pending else with_depth(diagnoses, line_depths)
         report = Report(
             mode="ai" if ai_mode else "basic",
             generated_at=datetime.combine(today, datetime.now().time()),
@@ -362,6 +365,7 @@ def analyze(
             signals=shown,
             materials=materials,
             diagnoses=diag,
+            line_depths=line_depths,
             gates=gates,
             hiring=hiring,
             requirement_checks=requirement_checks,
@@ -673,6 +677,7 @@ def reverify(report: Report, *, baseline: Baseline | None = None) -> Report:
     report_md는 순수 렌더러라 받은 리포트를 그대로 그린다. 웹 층은 그리기 전에 이 함수를 불러야 한다.
     - 판정(judgements)은 믿지 않고 리포트의 공고로 **다시 분류**해 바꾼다 (같은 입력 → 같은 판정).
     - 신호 점수·강도는 PRD §5.1 규칙으로 다시 계산한다 (고유 문장만). 2점 이하가 되면 V4로 뺀다.
+    - 증거 깊이(줄·진단)는 리포트의 내 자료로 다시 계산한다 (F14).
     - V1·V3·V4·V5·V6·V7을 리포트 자신(공고·내 자료·준비 기간, 기준일 = generated_at 날짜)으로 검사한다.
     - **V2는 건너뛴다**: 이번 실행에서 연 페이지 본문이 없어 동향 인용을 다시 증명할 수 없다.
       (동향 사실은 분석 때 V2를 통과한 것이며, 클라이언트가 바꿨는지는 여기서 알 수 없다.)
@@ -693,6 +698,8 @@ def reverify(report: Report, *, baseline: Baseline | None = None) -> Report:
             sg.level = level  # type: ignore[assignment]
         kept.append(sg)
     r.signals = assign_tiers(fill_guides(kept, r.posting), r.posting)
+    r.line_depths = engine_depths(r.materials)  # 깊이도 믿지 않고 내 자료로 다시 정한다 (F14)
+    r.diagnoses = with_depth(r.diagnoses, r.line_depths)
     ctx = VerifyContext(
         posting=r.posting,
         judgements=r.judgements,

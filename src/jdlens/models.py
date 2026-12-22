@@ -21,6 +21,7 @@ SignalLevel = Literal["strong", "medium"]
 Verdict = Literal["proven", "partial", "missing"]
 ProposalKind = Literal["new", "reinforce"]
 Mode = Literal["basic", "ai"]
+Depth = Literal[1, 2, 3, 4, 5]  # 증거 깊이 (F14, A55). 점수가 아니라 근거의 종류다
 RuleId = Literal["V1", "V2", "V3", "V4", "V5", "V6", "V7"]
 
 SECTION_LABELS: dict[str, str] = {
@@ -119,6 +120,15 @@ class Materials(BaseModel):
         return None
 
 
+class LineDepth(BaseModel):
+    """내 자료 한 줄의 증거 깊이 (F14, A55). 코드가 단서 낱말로 정한다. 합계·평균으로 요약하지 않는다."""
+
+    line_id: int
+    level: Depth | None = Field(default=None, description="1 학습 · 2 교육 실습 · 3 독립 구현 · 4 사용자 검증 · 5 실측 성과. None = 경험 줄이 아님")
+    cues: list[str] = Field(default_factory=list, description="걸린 단서 '종류:글자'. 글자는 그 줄에 실제로 있는 것만. 예: 'edu:부트캠프'")
+    listing: bool = Field(default=False, description="행동·학습 단서 없이 기술 이름만 늘어놓은 줄")
+
+
 class Diagnosis(BaseModel):
     signal_id: str
     verdict: Verdict
@@ -127,6 +137,7 @@ class Diagnosis(BaseModel):
     gap: str = Field(default="", description="보강할 점. 없으면 빈칸")
     focus: str = Field(default="", description="note에서 형광펜을 칠할 구절. note에 그대로 있는 글만 (A47)")
     judged_by: Literal["engine", "ai"] = "engine"
+    depth: Depth | None = Field(default=None, description="근거 줄의 가장 깊은 증거 깊이. 코드가 채운다 (F14, V5)")
 
 
 class Coverage(BaseModel):
@@ -330,6 +341,7 @@ class Report(BaseModel):
         default=None, description="응답에만 담아 사용자에게 돌려준다. 서버는 저장하지 않는다 (PRD §8)"
     )
     diagnoses: list[Diagnosis] = Field(default_factory=list)
+    line_depths: list[LineDepth] = Field(default_factory=list, description="내 자료 줄마다의 증거 깊이. materials처럼 응답에만 담는다 (F14)")
     gates: list[Gate] = Field(default_factory=list, description="지원 걸림 조건 (맨 위 경고)")
     hiring: list[HiringNote] = Field(default_factory=list, description="신입 지원 가능·고용 형태 (A42)")
     requirement_checks: list[RequirementCheck] = Field(default_factory=list, description="공통 요건이 내 자료에 보이는가")
